@@ -8,6 +8,8 @@ import { preparerPayloadObservationSync } from "./observation-sync-payload";
 import { ecrireEmprise } from "./defauts.emprise";
 import { decider, delaiAvantReessai, type Decision, type OperationEntrante } from "./sync";
 import { ecrireSessionRoulage, preparerSessionRoulage, type PreparationSession } from "../roulage/session.service";
+import { proposer } from "../terrain/mises-a-jour.service";
+import { ErreurTerrain, schemaProposition } from "../terrain/regles";
 
 /**
  * Application des operations remontees du terrain.
@@ -25,7 +27,7 @@ import { ecrireSessionRoulage, preparerSessionRoulage, type PreparationSession }
  */
 
 /** Types que `push` sait appliquer. La liste grandira avec les services. */
-export const TYPES_ACCEPTES = new Set(["Observation", "Defaut", "Portion", "SessionRoulage"]);
+export const TYPES_ACCEPTES = new Set(["Observation", "Defaut", "Portion", "SessionRoulage", "MiseAJourTerrain"]);
 
 /** Operations actuellement prises en charge par type, exposees aux clients terrain. */
 export const OPERATIONS_ACCEPTEES: Record<string, readonly string[]> = {
@@ -38,6 +40,9 @@ export const OPERATIONS_ACCEPTEES: Record<string, readonly string[]> = {
   // Une session de roulage (paragraphe 7.13) arrive EN UNE OPERATION : trace, marqueurs, evenements
   // lineaires. CREATE seul : une session terminee ne se modifie pas, elle se rejoue a l'identique.
   SessionRoulage: ["CREATE"],
+  // Une PROPOSITION de mise a jour depuis un releve (lot F1) : CREATE seul. Valider et rejeter sont des decisions EN LIGNE d'un responsable.
+  // Elle n'ecrit aucune colonne officielle : superposition d'affichage (docs/terrain/CONTRAT-DERNIER-RELEVE.md, section 6).
+  MiseAJourTerrain: ["CREATE"],
 };
 
 export interface ResultatOperation {
@@ -148,6 +153,12 @@ async function versionEntite(entityType: string, entityId: string): Promise<numb
   // Meme raison : une session n'a pas de version, son idempotence vient de `clientOperationId` (unique
   // en base) et de l'identifiant de session, controle avant `decider` dans `appliquer`.
   if (entityType === "SessionRoulage") return null;
+  // Une proposition n'a pas de version : son idempotence vient de `clientOperationId` (unique en base). Une proposition qui existe deja sous
+  // CET identifiant et une operation NEUVE est un conflit (deux appareils, meme identifiant), comme pour les autres CREATE.
+  if (entityType === "MiseAJourTerrain") {
+    const m = await prisma.miseAJourTerrain.findUnique({ where: { id: entityId }, select: { id: true } });
+    return m ? 1 : null;
+  }
 
   const defaut = await prisma.defaut.findUnique({ where: { id: entityId }, select: { version: true } });
   return defaut?.version ?? null;
@@ -174,6 +185,8 @@ export function rejetRetentable(entityType: string, motif: string | null): boole
   // Un refus de droits peut etre leve par un changement de droits : un renvoi EXPLICITE est reevalue (le client ne
   // renvoie pas de lui-meme, voir `definitif`). Le contenu n'est pas conserve ; l'operation arrive de nouveau.
   if (motif !== null && (motif === MOTIF_DROITS_MODIFIES || motif.startsWith(`${MOTIF_DROITS_MODIFIES}:`))) return true;
+  // Un releve que le responsable peut encore rattacher : le refus est reevalue quand le telephone renvoie la meme operation.
+  if (entityType === "MiseAJourTerrain" && motif === "MISE_A_JOUR_REFUSEE:RELEVE_NON_RATTACHE") return true;
   return entityType === "Portion" && motif !== null && !refusDefinitif(motif);
 }
 
@@ -584,7 +597,9 @@ async function appliquerUneFois(
       // telephone n'est jamais acceptable.
       const serveur = op.entityType === "Observation"
         ? await tx.observation.findUnique({ where: { id: op.entityId } })
-        : await tx.defaut.findUnique({ where: { id: op.entityId } });
+        : op.entityType === "MiseAJourTerrain"
+          ? await tx.miseAJourTerrain.findUnique({ where: { id: op.entityId } })
+          : await tx.defaut.findUnique({ where: { id: op.entityId } });
       const conflit = await tx.conflitSync.create({
         data: {
           operationId: op.operationId,
@@ -652,6 +667,37 @@ async function appliquerUneFois(
         // La trace brute est dans `sessions_roulage` : operations_sync n'en garde que l'effectif.
         await trace("SYNCHRONISE", {}, { redacted: true, sessionId: r.sessionId, points: plan.payload.points.length, marqueurs: r.marqueurs, evenements: r.evenements });
         return { operationId: op.operationId, statut: "SYNCHRONISE" as const, entityId: r.sessionId };
+      }
+
+      if (op.entityType === "MiseAJourTerrain") {
+        // Le MEME service que la route en ligne, dans CETTE transaction (voir `terrain/mises-a-jour.service.ts`). Il ne touche aucune colonne
+        // officielle. Un refus de regle est RENDU, pas leve : lever ferait annuler la transaction et PERDRE la trace du refus.
+        const proposition = schemaProposition.safeParse(op.payload);
+        if (!proposition.success) {
+          const motif = "PAYLOAD_INVALIDE:MiseAJourTerrain";
+          await trace("REJETE", { derniereErreur: motif }, { redacted: true });
+          return { operationId: op.operationId, statut: "REJETE" as const, motif };
+        }
+        const compte = await tx.user.findUnique({ where: { id: contexte.userId }, select: { id: true, role: true } });
+        try {
+          if (!compte || !["ADMIN", "GESTIONNAIRE", "INSPECTEUR"].includes(compte.role)) throw new ErreurTerrain("ROLE_INSUFFISANT", "Rôle insuffisant pour proposer une mise à jour.");
+          const r = await proposer(tx, { id: op.entityId, clientOperationId: op.operationId, proposition: proposition.data }, compte);
+          await trace("SYNCHRONISE");
+          return r.cree
+            ? { operationId: op.operationId, statut: "SYNCHRONISE" as const, entityId: r.miseAJour.id }
+            // La meme operation avait deja ete acceptee par la route en ligne : aucun doublon, l'identifiant serveur est rendu.
+            : { operationId: op.operationId, statut: "REJOUEE" as const, entityId: r.miseAJour.id };
+        } catch (err) {
+          if (!(err instanceof ErreurTerrain)) throw err;
+          // Cible ou releve inconnus (pas ENCORE : l'observation de la meme file peut arriver plus tard) : reference inconnue, retentable.
+          const reference = typeof err.details.reference === "string" ? err.details.reference : "";
+          const motif = err.code === "INTROUVABLE" ? `REFERENCE_INCONNUE:${reference}` : `MISE_A_JOUR_REFUSEE:${err.code}`;
+          await trace("REJETE", { derniereErreur: motif }, { redacted: true });
+          return {
+            operationId: op.operationId, statut: "REJETE" as const, motif,
+            ...(rejetRetentable("MiseAJourTerrain", motif) ? { reessayerDansMs: 60_000 } : {}),
+          };
+        }
       }
 
       if (op.entityType === "Portion") {

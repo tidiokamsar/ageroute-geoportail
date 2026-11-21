@@ -74,6 +74,8 @@ export const MODULE_PAR_ENTITE: Record<string, ModuleKey | null> = {
   Poste: "postes",
   Chantier: "chantiers",
   Inspection: "inspections",
+  // Mises a jour depuis un releve de terrain (lot F1) : proposition, validation, rejet. Meme cle de module que la collecte (inspections).
+  MiseAJourTerrain: "inspections",
   OrdreTravaux: "ordres-travaux",
   OtPhoto: "ordres-travaux",
   Marche: "marches",

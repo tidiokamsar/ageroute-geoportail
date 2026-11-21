@@ -122,7 +122,7 @@ export async function porteeDuCompte(compte: { id: string; role: string }): Prom
  * Fragment de visibilite d'un releve `s`. Le commentaire SQL nomme la portee : il apparait dans les journaux
  * de la base et permet aux tests des routes de verifier la forme de la clause sans la reinterpreter.
  */
-function visibilite(p: Portee): Prisma.Sql {
+export function visibilite(p: Portee): Prisma.Sql {
   switch (p.type) {
     case "tous":
       return Prisma.sql`/* portee:tous */ TRUE`;

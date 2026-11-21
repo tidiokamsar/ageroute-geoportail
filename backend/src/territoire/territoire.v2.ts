@@ -45,6 +45,22 @@ export async function regionPortion(id: string): Promise<Region | undefined> {
 
 const liste = (r: Region | undefined): Region[] => (r === undefined ? [] : [r]);
 
+/** Region d'une mise a jour depuis un releve : celle de sa cible (troncon ou ouvrage). undefined si elle n'existe pas. */
+export async function regionMiseAJour(id: string): Promise<Region | undefined> {
+  const m = await prisma.miseAJourTerrain.findUnique({ where: { id }, select: { troncon: { select: { regionId: true } }, ouvrage: { select: { regionId: true } } } });
+  return m ? (m.troncon?.regionId ?? m.ouvrage?.regionId ?? null) : undefined;
+}
+
+/** Region de la cible designee par le contenu d'une proposition hors ligne (cible: { type, id }). Une cible mal formee est inconnue. */
+async function regionCibleMiseAJour(p: Record<string, unknown>): Promise<Region> {
+  const c = (p.cible && typeof p.cible === "object" ? p.cible : {}) as Record<string, unknown>;
+  const id = texte(c.id);
+  if (!id) return null;
+  if (c.type === "TRONCON") return regionDuTroncon(id);
+  if (c.type === "OUVRAGE") return (await regionsFiche("ouvrage", id))[0] ?? null;
+  return null;
+}
+
 /** Region d'une anomalie du registre du referentiel : celle de son troncon. */
 export async function regionAnomalie(id: string): Promise<Region | undefined> {
   const a = await prisma.anomalieReferentiel.findUnique({ where: { id }, select: { tronconId: true } });
@@ -110,6 +126,7 @@ export async function verdictOperationSync(
   const regions: Region[] = [];
   if (op.entityType === "Defaut") regions.push(await regionCreationDefaut(p));
   if (op.entityType === "Portion") regions.push(await regionDuTroncon(texte(p.tronconId)));
+  if (op.entityType === "MiseAJourTerrain") regions.push(await regionCibleMiseAJour(p));
   if (op.entityType === "Observation") {
     if (op.operation !== "CREATE") regions.push(...liste(await regionObservation(op.entityId)));
     const nouveaux = { tronconId: texte(p.tronconId), ouvrageId: texte(p.ouvrageId), chantierId: texte(p.chantierId), missionId: texte(p.missionId) };

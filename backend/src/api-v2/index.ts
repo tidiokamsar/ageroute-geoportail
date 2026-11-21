@@ -41,6 +41,7 @@ import { tachesInternesV2Router } from "./taches-internes.routes";
 import { correspondancesV2Router } from "./correspondances.routes";
 import { mobileV2Router } from "./mobile.routes";
 import { projetsVoirieV2Router } from "./projets-voirie.routes";
+import { terrainV2Router } from "./terrain.routes";
 import { requireAuth } from "../middleware/auth.middleware";
 
 /**
@@ -143,6 +144,8 @@ apiV2Router.use("/correspondances", correspondancesV2Router);
 apiV2Router.use("/mobile", mobileV2Router);
 // Projets de voirie et reseaux : module `projets-voirie`, donnees sensibles, jamais dans l'API publique.
 apiV2Router.use("/projets-voirie", projetsVoirieV2Router);
+// Dernier releve de terrain, superposition d'affichage et mises a jour depuis un releve (lot F1) : jamais lu par l'API publique ni par un calcul.
+apiV2Router.use("/terrain", terrainV2Router);
 
 /**
  * Inventaire de la surface v2, pour qu'un client sache ce qui existe reellement.
@@ -158,7 +161,7 @@ apiV2Router.use("/projets-voirie", projetsVoirieV2Router);
 apiV2Router.get("/", requireAuth, (_req, res) => {
   res.json({
     version: "v2",
-    domaines: ["geo", "sync", "devices", "missions", "observations", "defauts", "field", "portions", "referentiels", "qualite", "reseau", "imports", "exploitation", "teledetection", "aide-decision", "programmation", "baremes", "perimetres", "integrations", "tableau-de-bord", "fiche-360", "taches-internes", "correspondances", "roulage", "referentiel", "chantiers", "inspections", "projets-voirie"],
+    domaines: ["geo", "sync", "devices", "missions", "observations", "defauts", "field", "portions", "referentiels", "qualite", "reseau", "imports", "exploitation", "teledetection", "aide-decision", "programmation", "baremes", "perimetres", "integrations", "tableau-de-bord", "fiche-360", "taches-internes", "correspondances", "roulage", "referentiel", "chantiers", "inspections", "projets-voirie", "terrain"],
     aVenir: [
       "auth", "tracks",
       "assets", "offline", "intelligence", "ai",
