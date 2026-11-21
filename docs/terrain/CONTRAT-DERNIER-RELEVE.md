@@ -97,7 +97,7 @@ est consultée. La base refuse aussi l'auto-validation (contrainte CHECK).
   "vignette": { "mediaId": "uuid", "fichier": "a1b2c3.jpg" },
   "rattachement": "CONFIRME",
   "dateFuture": false,
-  "miseAJour": { "id": "uuid", "champ": "etat", "valeur": "MAUVAIS", "statut": "A_VALIDER" }
+  "misesAJour": [ { "id": "uuid", "champ": "etat", "valeur": "MAUVAIS", "statut": "A_VALIDER" } ]
 }
 ```
 
@@ -121,7 +121,7 @@ est consultée. La base refuse aussi l'auto-validation (contrainte CHECK).
   qu'à proximité (voir `aConfirmer`) ou, sur la carte, quand il n'est rattaché à aucun tronçon ni ouvrage. Le modèle ne
   distingue pas un lien posé par l'agent d'un lien confirmé par un responsable (`/v2/observations/:id/appariement/confirmation`) :
   `CONFIRME` veut dire « le lien existe dans la donnée », pas « un responsable l'a contrôlé ».
-- `miseAJour` : la proposition de mise à jour issue de ce relevé, s'il y en a une non rejetée, sinon `null`.
+- `misesAJour` : les propositions de mise à jour non rejetées issues de ce relevé (une par champ au plus : `etat`, `revetement`), tableau vide s'il n'y en a pas.
 
 ### 3.2 `ConstatAffiche` (la superposition d'un champ)
 
