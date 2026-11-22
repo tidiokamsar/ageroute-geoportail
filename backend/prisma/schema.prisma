@@ -5062,9 +5062,9 @@ model MiseAJourTerrain {
   /// "Troncon" ou "Ouvrage". Exactement un des deux liens ci-dessous est renseigne (contrainte `mut_cible`).
   entityType String
   tronconId  String?
-  troncon    Troncon? @relation(fields: [tronconId], references: [id])
+  troncon    Troncon? @relation(fields: [tronconId], references: [id], onDelete: Restrict)
   ouvrageId  String?
-  ouvrage    Ouvrage? @relation(fields: [ouvrageId], references: [id])
+  ouvrage    Ouvrage? @relation(fields: [ouvrageId], references: [id], onDelete: Restrict)
 
   /// Liste blanche : etat (troncon, ouvrage), revetement (troncon). Jamais de geometrie, d'identifiant ni de code.
   champ                 String
@@ -5087,7 +5087,7 @@ model MiseAJourTerrain {
   statut StatutValidation @default(A_VALIDER)
 
   decideParId                 String?
-  decidePar                   User?     @relation("MiseAJourDecideur", fields: [decideParId], references: [id])
+  decidePar                   User?     @relation("MiseAJourDecideur", fields: [decideParId], references: [id], onDelete: Restrict)
   decideLe                    DateTime?
   motifDecision               String?
   /// Valeur officielle que la validation a remplacee.
@@ -5109,7 +5109,7 @@ model MiseAJourTerrain {
 model MiseAJourTerrainHistorique {
   id                    String            @id @default(uuid())
   miseAJourId           String
-  miseAJour             MiseAJourTerrain  @relation(fields: [miseAJourId], references: [id])
+  miseAJour             MiseAJourTerrain  @relation(fields: [miseAJourId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   /// PROPOSEE, VALIDEE ou REJETEE.
   evenement             String
   statutAvant           StatutValidation?

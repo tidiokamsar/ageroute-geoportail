@@ -225,7 +225,7 @@ Paramètres : `type` (obligatoire : `OUVRAGE`, `POINT_NOIR`, `POSTE`, `CHANTIER`
 - `POINT_NOIR` et `POSTE` : le modèle n'a AUCUN lien de relevé vers ces actifs. `dernierReleve` est `null` avec
   `motifAbsence: "AUCUN_LIEN_DE_RELEVE_DANS_LE_MODELE"` ; les observations et défauts du même tronçon à moins de 50 m de
   l'actif sont proposés dans `aConfirmer` (3 au plus), jamais comptés comme dernier relevé.
-- `PORTION` : portions COURANTES du tronçon (non remplacées, non supprimées). Une portion de terrain est son propre relevé
+- `PORTION` : portions COURANTES du tronçon (non remplacées, non supprimées, non rejetées ; l'item porte aussi `portion` : abscisses, état, revêtement, praticabilité, origine). Une portion de terrain est son propre relevé
   (`dernierReleve` la décrit) ; une portion d'une autre origine rend `dernierReleve: null` et
   `motifAbsence: "PORTION_NON_ISSUE_DU_TERRAIN"`.
 - `motifAbsence` vaut `AUCUN_RELEVE` quand l'actif est lié mais qu'aucun relevé n'existe.
@@ -316,8 +316,8 @@ Liste blanche des champs (le schéma refuse tout autre : pas de géométrie, pas
 Règles, dans cet ordre :
 
 1. corps invalide : 400 `PARAMETRES_INVALIDES` (champ hors liste blanche compris) ;
-2. cible inconnue, supprimée, hors périmètre : 404 `INTROUVABLE` ;
-3. relevé inconnu, ou invisible du compte (INSPECTEUR : ni le sien ni celui d'une de ses missions) : 404 `INTROUVABLE` ;
+2. cible inconnue, supprimée, hors périmètre : 404 `INTROUVABLE` (corps avec `reference: "cible"` quand c'est le service qui répond ; le masque territorial répond sans `reference`) ;
+3. relevé inconnu, ou invisible du compte (INSPECTEUR : ni le sien ni celui d'une de ses missions) : 404 `INTROUVABLE` avec `reference: "releve"` ;
 4. relevé rattaché à une autre cible (ou à aucune) : 422 `RELEVE_NON_RATTACHE` (un responsable doit d'abord confirmer le
    rattachement, `/v2/observations/:id/appariement/confirmation`). Un relevé de portion ne vise qu'un tronçon ;
 5. relevé rejeté, brouillon, remplacé : 422 `RELEVE_NON_RETENU` ;

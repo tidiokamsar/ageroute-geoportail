@@ -402,6 +402,11 @@ async function main() {
   const parAuteurReleve = await post(T.chef, `/api/v2/terrain/mises-a-jour/${propDepuisReleveChef.body.id}/valider`, {});
   verifier("F4 l'auteur du RELEVE d'origine ne valide pas la proposition d'un collegue (403 AUTO_VALIDATION)", propDepuisReleveChef.status === 201 && parAuteurReleve.status === 403 && parAuteurReleve.body.code === "AUTO_VALIDATION", parAuteurReleve.body);
 
+  // Auteur de la PROPOSITION different de l'auteur du releve : seule la regle commune (governance/validation.ts) le retient.
+  const propChef2 = await proposer(T.chef2, { champ: "revetement", valeur: "TERRE", releve: { type: "OBSERVATION", id: obsPlusRecente.id } });
+  const autoVal2 = await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propChef2.body.id}/valider`, {});
+  verifier("F4b l'auteur de la proposition (releve d'un AUTRE) ne la valide pas : 403 AUTO_VALIDATION", propChef2.status === 201 && autoVal2.status === 403 && autoVal2.body.code === "AUTO_VALIDATION", autoVal2.body);
+
   // La BASE refuse aussi l'auto-validation : contournement direct du service.
   const idsDb = {
     m: randomUUID(),
