@@ -1,0 +1,103 @@
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  chargerActifs, chargerDernierReleve, chargerMiseAJour, chargerMisesAJour, chargerSuperposition,
+  rejeterMiseAJour, validerMiseAJour, type CorpsProposition,
+} from "./terrainApi";
+import type { CibleType, StatutMiseAJour, TypeActif } from "./terrain";
+
+/**
+ * Hooks React Query du dernier relevé de terrain. Toutes les clés commencent par `["terrain", ...]` : une décision
+ * (validation, rejet) ou une proposition invalide tout le préfixe, plus les lectures OFFICIELLES de la carte et des fiches
+ * (`troncons`, `ouvrages`, `troncon`), pour que l'état officiel se rafraîchisse à l'écran après une validation.
+ */
+
+export const CLE_TERRAIN = ["terrain"] as const;
+
+/** Rafraîchit tout ce qu'une décision change : le constaté, l'officiel de la carte, les fiches. */
+export function invaliderApresDecision(qc: ReturnType<typeof useQueryClient>): Promise<unknown> {
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: CLE_TERRAIN }),
+    qc.invalidateQueries({ queryKey: ["troncons"] }),
+    qc.invalidateQueries({ queryKey: ["ouvrages"] }),
+    qc.invalidateQueries({ queryKey: ["troncon"] }),
+    qc.invalidateQueries({ queryKey: ["dashboard"] }),
+  ]);
+}
+
+export function useSuperposition(opts: { actif: boolean; regionId?: number }) {
+  return useQuery({
+    queryKey: [...CLE_TERRAIN, "superposition", opts.regionId ?? "toutes"],
+    queryFn: ({ signal }) => chargerSuperposition({ regionId: opts.regionId, signal }),
+    enabled: opts.actif,
+    staleTime: 30_000,
+    retry: false,
+  });
+}
+
+export function useDernierReleve(tronconId: string | undefined, actif = true) {
+  return useQuery({
+    queryKey: [...CLE_TERRAIN, "dernier-releve", tronconId],
+    queryFn: ({ signal }) => chargerDernierReleve(tronconId!, signal),
+    enabled: actif && !!tronconId,
+    staleTime: 20_000,
+    retry: false,
+  });
+}
+
+export function useActifs(tronconId: string | undefined, type: TypeActif, actif: boolean) {
+  return useInfiniteQuery({
+    queryKey: [...CLE_TERRAIN, "actifs", tronconId, type],
+    queryFn: ({ pageParam, signal }) => chargerActifs(tronconId!, type, pageParam, signal),
+    initialPageParam: null as string | null,
+    getNextPageParam: (derniere) => derniere.suivant,
+    enabled: actif && !!tronconId,
+    staleTime: 20_000,
+    retry: false,
+  });
+}
+
+export function useMisesAJour(opts: { statut?: StatutMiseAJour; cibleType?: CibleType; cibleId?: string; actif?: boolean }) {
+  return useInfiniteQuery({
+    queryKey: [...CLE_TERRAIN, "mises-a-jour", opts.statut ?? "toutes", opts.cibleType ?? "", opts.cibleId ?? ""],
+    queryFn: ({ pageParam, signal }) => chargerMisesAJour({ statut: opts.statut, cibleType: opts.cibleType, cibleId: opts.cibleId, curseur: pageParam, signal }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (derniere) => derniere.suivant,
+    enabled: opts.actif ?? true,
+    staleTime: 10_000,
+    retry: false,
+  });
+}
+
+export function useMiseAJour(id: string | undefined) {
+  return useQuery({
+    queryKey: [...CLE_TERRAIN, "mise-a-jour", id],
+    queryFn: ({ signal }) => chargerMiseAJour(id!, signal),
+    enabled: !!id,
+    retry: false,
+  });
+}
+
+export function useValiderMiseAJour() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, commentaire }: { id: string; commentaire?: string }) => validerMiseAJour(id, commentaire),
+    // Après un refus (409 « plus récente déjà validée », 403) la liste est quand même relue : elle a peut-être changé.
+    onSettled: () => invaliderApresDecision(qc),
+  });
+}
+
+export function useRejeterMiseAJour() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, motif }: { id: string; motif: string }) => rejeterMiseAJour(id, motif),
+    onSettled: () => invaliderApresDecision(qc),
+  });
+}
+
+/** Après une proposition (en ligne ou rendue par la file hors ligne) : le constaté affiché doit se mettre à jour. */
+export function useInvaliderTerrain() {
+  const qc = useQueryClient();
+  return () => invaliderApresDecision(qc);
+}
+
+export type { CorpsProposition };

@@ -1,0 +1,466 @@
+import { hasModuleAccess } from "./modules";
+import { libelleEtat } from "../features/geoportail/map/symbology";
+import type { EtatPatrimoine } from "../types";
+
+/**
+ * Dernier relevé de terrain et mise à jour depuis un relevé (lot F2 : interface).
+ *
+ * Contrat : docs/terrain/CONTRAT-DERNIER-RELEVE.md. Ce fichier ne fait aucune requête : il porte les types du contrat,
+ * les libellés et les règles d'affichage, que les écrans, les couches de carte et les tests partagent.
+ *
+ * TROIS RÈGLES QUI SE LISENT ICI ET QUE LE CODE NE DOIT JAMAIS CONTREDIRE
+ *
+ *   1. Le « constaté » est une SUPERPOSITION D'AFFICHAGE. Il n'est jamais la valeur officielle : l'écran dit toujours
+ *      « non validé » tant qu'une AUTRE personne ne l'a pas validé.
+ *   2. `constateNonValide` (ce lot) et `etatDeclare` (état importé, non vérifié, voir `affichageTroncon.ts`) sont deux
+ *      drapeaux DISTINCTS qui ne disent pas la même chose. Aucune fonction d'ici ne les fusionne, aucun type ne les porte
+ *      ensemble.
+ *   3. L'état proposé est CHOISI par la personne qui relève. Aucune gravité n'est convertie en état : il n'existe pas de
+ *      fonction `gravite -> etat` dans ce fichier, et le test `terrain.regles.test.ts` le vérifie sur le source.
+ */
+
+// ---------------------------------------------------------------------------------------------------------
+// Types du contrat
+// ---------------------------------------------------------------------------------------------------------
+
+export type NatureReleve = "INSPECTION" | "OBSERVATION" | "DEFAUT" | "PORTION";
+export type SourceReleve = "INSPECTION" | "OBSERVATION_TERRAIN" | "DEFAUT_TERRAIN" | "ROULAGE" | "SAISIE_PORTION";
+export type ValidationReleve = "A_VALIDER" | "VALIDE" | "REJETE" | "A_CORRIGER" | null;
+export type Rattachement = "CONFIRME" | "A_CONFIRMER";
+export type StatutMiseAJour = "A_VALIDER" | "VALIDE" | "REJETE";
+export type ChampMiseAJour = "etat" | "revetement";
+export type CibleType = "TRONCON" | "OUVRAGE";
+export type TypeActif = "OUVRAGE" | "POINT_NOIR" | "POSTE" | "CHANTIER" | "PORTION";
+
+export interface PersonneRef { id: string; nom: string }
+
+export interface GraviteReleve { echelle: "FAIBLE_MOYENNE_FORTE" | "UN_A_CINQ"; valeur: string | number }
+
+export interface MiseAJourResumee { id: string; champ: ChampMiseAJour; valeur: string; statut: StatutMiseAJour }
+
+export interface ReleveResume {
+  nature: NatureReleve;
+  id: string;
+  constateLe: string;
+  ecritLe?: string;
+  auteur: PersonneRef | null;
+  source: SourceReleve;
+  libelle: string | null;
+  gravite: GraviteReleve | null;
+  validation: ValidationReleve;
+  nbPhotos: number;
+  vignette: { mediaId: string; fichier: string } | null;
+  rattachement: Rattachement;
+  dateFuture: boolean;
+  distanceM?: number;
+  misesAJour: MiseAJourResumee[];
+}
+
+export interface ConstatAffiche {
+  miseAJourId: string;
+  champ: ChampMiseAJour;
+  valeurOfficielle: string | null;
+  valeurConstatee: string;
+  constateLe: string;
+  constatePar: PersonneRef | null;
+  source: { type: NatureReleve; id: string };
+  validation: "A_VALIDER";
+  autresPropositions: number;
+}
+
+export interface DernierReleveTroncon {
+  genereLe: string;
+  troncon: {
+    id: string; code: string; nom: string; regionId: number | null;
+    etatOfficiel: EtatPatrimoine; revetementOfficiel: string | null; dateDerniereEvaluation: string | null;
+  };
+  dernierReleve: ReleveResume | null;
+  constats: { etat: ConstatAffiche | null; revetement: ConstatAffiche | null };
+  propositionsEnAttente: number;
+  aConfirmer: ReleveResume[];
+  limites: { rayonAConfirmerM: number; aConfirmerMax: number; tronque: boolean };
+}
+
+export interface ActifReleve {
+  id: string;
+  code: string | null;
+  libelle: string | null;
+  etatOfficiel: EtatPatrimoine | null;
+  dernierReleve: ReleveResume | null;
+  motifAbsence: string | null;
+  constat: ConstatAffiche | null;
+  aConfirmer: ReleveResume[];
+}
+
+export interface ReponseActifs {
+  tronconId: string;
+  type: TypeActif;
+  genereLe: string;
+  items: ActifReleve[];
+  suivant: string | null;
+}
+
+export interface Epingle {
+  nature: NatureReleve;
+  id: string;
+  lat: number;
+  lon: number;
+  constateLe: string;
+  auteur: PersonneRef | null;
+  libelle: string | null;
+  gravite: GraviteReleve | null;
+  validation: ValidationReleve;
+  nbPhotos: number;
+  vignette: { mediaId: string; fichier: string } | null;
+  tronconId: string | null;
+  ouvrageId: string | null;
+  rattachement: Rattachement;
+}
+
+export interface TraceRoulage {
+  sessionId: string;
+  debutA: string;
+  finA: string;
+  agent: PersonneRef | null;
+  nbPoints: number;
+  geometrie: { type: "MultiLineString" | "LineString"; coordinates: number[][][] | number[][] };
+  simplifiee: boolean;
+}
+
+export interface ReponseCarte {
+  genereLe: string;
+  bbox: [number, number, number, number];
+  depuis: string;
+  epingles: Epingle[];
+  suivant: string | null;
+  traces: TraceRoulage[];
+  tracesTronquees: boolean;
+}
+
+export interface ElementSuperposition {
+  entite: CibleType;
+  id: string;
+  code: string | null;
+  nom: string | null;
+  regionId: number | null;
+  etatOfficiel: EtatPatrimoine | null;
+  etatConstate: EtatPatrimoine | null;
+  /** Toujours vrai dans cette réponse. Distinct de `etatDeclare` (état importé non vérifié) : ne jamais les fusionner. */
+  constateNonValide: boolean;
+  champs: { etat?: ConstatAffiche | null; revetement?: ConstatAffiche | null };
+}
+
+export interface ReponseSuperposition {
+  genereLe: string;
+  elements: ElementSuperposition[];
+  suivant: string | null;
+}
+
+export interface DecisionMiseAJour {
+  par: PersonneRef;
+  le: string;
+  motif: string | null;
+  valeurOfficielleALaDecision: string | null;
+}
+
+export interface EvenementMiseAJour {
+  type: "PROPOSEE" | "VALIDEE" | "REJETEE";
+  acteur: PersonneRef | null;
+  le: string;
+  statutAvant: StatutMiseAJour | null;
+  statutApres: StatutMiseAJour;
+  valeurAvant?: string | null;
+  valeurApres?: string | null;
+  motif?: string | null;
+}
+
+export interface MiseAJour {
+  id: string;
+  clientOperationId: string;
+  cible: { type: CibleType; id: string; code: string | null };
+  champ: ChampMiseAJour;
+  valeurProposee: string;
+  valeurOfficielleAvant: string | null;
+  releve: { type: NatureReleve; id: string };
+  auteur: PersonneRef;
+  constateLe: string;
+  commentaire: string | null;
+  statut: StatutMiseAJour;
+  perimee: boolean;
+  decision: DecisionMiseAJour | null;
+  creeLe: string;
+  historique?: EvenementMiseAJour[];
+  officiel?: { champ: ChampMiseAJour; avant: string | null; apres: string | null };
+}
+
+export interface PageMisesAJour { items: MiseAJour[]; suivant: string | null }
+
+// ---------------------------------------------------------------------------------------------------------
+// Valeurs et libellés
+// ---------------------------------------------------------------------------------------------------------
+
+/** Valeurs d'état qu'un relevé peut proposer. `NON_EVALUE` n'est pas un constat : le serveur le refuse (422). */
+export const ETATS_PROPOSABLES = ["BON", "MOYEN", "MAUVAIS", "CRITIQUE"] as const satisfies readonly EtatPatrimoine[];
+export type EtatProposable = (typeof ETATS_PROPOSABLES)[number];
+export const REVETEMENTS_PROPOSABLES = ["BITUME", "TERRE", "LATERITE", "PAVE"] as const;
+export type RevetementProposable = (typeof REVETEMENTS_PROPOSABLES)[number];
+
+export const LIBELLE_REVETEMENT: Record<string, string> = {
+  BITUME: "Bitume", TERRE: "Terre", LATERITE: "Latérite", PAVE: "Pavé", NON_RENSEIGNE: "Non renseigné",
+};
+
+export const LIBELLE_NATURE: Record<NatureReleve, string> = {
+  INSPECTION: "Inspection", OBSERVATION: "Observation", DEFAUT: "Défaut", PORTION: "Portion de roulage",
+};
+
+export const LIBELLE_SOURCE: Record<SourceReleve, string> = {
+  INSPECTION: "Inspection de terrain",
+  OBSERVATION_TERRAIN: "Observation de terrain",
+  DEFAUT_TERRAIN: "Défaut relevé sur le terrain",
+  ROULAGE: "Relevé en roulant",
+  SAISIE_PORTION: "Portion saisie sur le terrain",
+};
+
+export const LIBELLE_VALIDATION_RELEVE: Record<string, string> = {
+  A_VALIDER: "À valider", VALIDE: "Validé", REJETE: "Rejeté", A_CORRIGER: "À corriger",
+};
+
+export const LIBELLE_STATUT_MAJ: Record<StatutMiseAJour, string> = {
+  A_VALIDER: "À valider", VALIDE: "Validée", REJETE: "Rejetée",
+};
+
+export const LIBELLE_ACTIF: Record<TypeActif, string> = {
+  OUVRAGE: "Ouvrages", POINT_NOIR: "Points noirs", POSTE: "Péages et pesages", CHANTIER: "Chantiers", PORTION: "Portions courantes",
+};
+
+export const LIBELLE_ECHELLE_GRAVITE = { FAIBLE_MOYENNE_FORTE: "gravité", UN_A_CINQ: "gravité sur 5" } as const;
+
+const MOTIF_ABSENCE: Record<string, string> = {
+  AUCUN_RELEVE: "Aucun relevé sur cet actif.",
+  AUCUN_LIEN_DE_RELEVE_DANS_LE_MODELE: "Le modèle de données ne relie aucun relevé à ce type d'actif : les relevés proches sont proposés ci-dessous, à confirmer.",
+  PORTION_NON_ISSUE_DU_TERRAIN: "Cette portion ne vient pas du terrain.",
+};
+export function libelleMotifAbsence(motif: string | null): string {
+  if (!motif) return "Aucun relevé.";
+  return MOTIF_ABSENCE[motif] ?? "Aucun relevé.";
+}
+
+export function libelleValeur(champ: ChampMiseAJour, valeur: string | null | undefined): string {
+  if (valeur == null || valeur === "") return "non renseigné";
+  return champ === "etat" ? libelleEtat(valeur as EtatPatrimoine) : (LIBELLE_REVETEMENT[valeur] ?? valeur);
+}
+
+export function libelleChamp(champ: ChampMiseAJour, cible: CibleType): string {
+  if (champ === "revetement") return "Revêtement";
+  return cible === "OUVRAGE" ? "État de l'ouvrage" : "État du tronçon";
+}
+
+export function libelleGravite(g: GraviteReleve | null): string | null {
+  if (!g) return null;
+  const mots: Record<string, string> = { FAIBLE: "faible", MOYENNE: "moyenne", FORTE: "forte" };
+  const valeur = g.echelle === "UN_A_CINQ" ? `${g.valeur} sur 5` : (mots[String(g.valeur)] ?? String(g.valeur));
+  return `gravité ${valeur}`;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Dates
+// ---------------------------------------------------------------------------------------------------------
+
+/** La Guinée est à GMT toute l'année : un constat du matin ne change pas de jour selon le poste qui l'affiche. */
+const FUSEAU = "UTC";
+
+export function jour(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "date inconnue";
+  return d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: FUSEAU });
+}
+
+/** « 03/11 » : le jour et le mois, pour les infobulles. */
+export function jourMois(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "date inconnue";
+  return d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", timeZone: FUSEAU });
+}
+
+export function jourHeure(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "date inconnue";
+  return `${jour(iso)} à ${d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: FUSEAU })}`;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Fenêtre temporelle, emprise, zoom
+// ---------------------------------------------------------------------------------------------------------
+
+export const FENETRES_JOURS = [7, 30, 90] as const;
+export type FenetreJours = (typeof FENETRES_JOURS)[number];
+export const FENETRE_PAR_DEFAUT: FenetreJours = 30;
+
+export function depuisIso(jours: number, maintenant: Date = new Date()): string {
+  return new Date(maintenant.getTime() - jours * 86_400_000).toISOString();
+}
+
+/** Sous ce zoom, l'emprise dépasse ce que le serveur accepte (12 degrés de côté) : rien ne se charge. */
+export const ZOOM_MINIMUM_RELEVES = 8;
+/** Étendue maximale acceptée par `GET /v2/terrain/carte`, en degrés. */
+export const ETENDUE_MAX_DEGRES = 12;
+/** Pages suivies automatiquement avant de dire que la vue est trop chargée (200 épingles par page, 500 au plus). */
+export const PAGES_MAX_CARTE = 3;
+export const LIMITE_PAGE_CARTE = 200;
+
+export type Bbox = readonly [ouest: number, sud: number, est: number, nord: number];
+
+/** Quatre décimales (environ 11 m) : de menus déplacements ne relancent pas la requête. */
+export function formaterBbox(b: Bbox): string {
+  return b.map((v) => v.toFixed(4)).join(",");
+}
+
+export function etendueAcceptable(b: Bbox): boolean {
+  return b[2] - b[0] <= ETENDUE_MAX_DEGRES && b[3] - b[1] <= ETENDUE_MAX_DEGRES && b[2] > b[0] && b[3] > b[1];
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Droits d'affichage (le serveur reste la référence ; ces règles évitent de proposer un bouton qui sera refusé)
+// ---------------------------------------------------------------------------------------------------------
+
+type Compte = { role?: string; modulesAutorises?: string[] } | null | undefined;
+const ROLES_RELEVES = ["ADMIN", "GESTIONNAIRE", "INSPECTEUR"];
+
+/** Lire les relevés (carte, dernier relevé) : un des trois rôles ET le module `inspections`. */
+export function peutVoirReleves(c: Compte): boolean {
+  return !!c?.role && ROLES_RELEVES.includes(c.role) && hasModuleAccess(c.modulesAutorises, c.role, "inspections");
+}
+
+/** La superposition est ouverte à tout compte qui a le module (elle ne porte ni photo ni texte libre). */
+export function peutVoirSuperposition(c: Compte): boolean {
+  return !!c?.role && hasModuleAccess(c.modulesAutorises, c.role, "inspections");
+}
+
+/** Proposer une mise à jour : ADMIN, GESTIONNAIRE et INSPECTEUR avec le module. Aucun autre rôle ne voit le bouton. */
+export function peutProposerMiseAJour(c: Compte): boolean {
+  return peutVoirReleves(c);
+}
+
+/** Trancher une proposition : ADMIN et GESTIONNAIRE seulement. */
+export function peutValiderMiseAJour(c: Compte): boolean {
+  return !!c?.role && (c.role === "ADMIN" || c.role === "GESTIONNAIRE") && hasModuleAccess(c.modulesAutorises, c.role, "inspections");
+}
+
+/** Vrai si ce compte a lui-même fait la proposition : le bouton « Valider » ne lui est pas proposé. */
+export function estAuteurDeLaProposition(m: Pick<MiseAJour, "auteur">, userId: string | undefined): boolean {
+  return !!userId && m.auteur.id === userId;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Phrases d'affichage
+// ---------------------------------------------------------------------------------------------------------
+
+/**
+ * « État officiel : Bon ; constaté le 03/11 par Agent Exemple : Mauvais (non validé) ».
+ *
+ * Les deux valeurs sont toujours dites ensemble : une carte qui n'afficherait que la valeur constatée la ferait lire comme
+ * officielle. Une personne inconnue est dite telle quelle, jamais inventée.
+ */
+export function phraseConstate(c: ConstatAffiche): string {
+  const tete = c.champ === "revetement" ? "Revêtement officiel" : "État officiel";
+  const par = c.constatePar?.nom ? ` par ${c.constatePar.nom}` : "";
+  return `${tete} : ${libelleValeur(c.champ, c.valeurOfficielle)} ; constaté le ${jourMois(c.constateLe)}${par} : ${libelleValeur(c.champ, c.valeurConstatee)} (non validé)`;
+}
+
+/** Une phrase par champ constaté d'un élément de la superposition (état puis revêtement). */
+export function phrasesSuperposition(e: ElementSuperposition): string[] {
+  const out: string[] = [];
+  if (e.champs.etat) out.push(phraseConstate(e.champs.etat));
+  if (e.champs.revetement) out.push(phraseConstate(e.champs.revetement));
+  return out;
+}
+
+/** Nom court d'un élément de la superposition pour une infobulle ou un libellé accessible. */
+export function nomElement(e: Pick<ElementSuperposition, "code" | "nom">): string {
+  return [e.code, e.nom].filter(Boolean).join(" ") || "élément sans nom";
+}
+
+/**
+ * Libellé accessible d'une épingle. La nature est dite en toutes lettres (jamais seulement par la forme ou la couleur).
+ */
+export function libelleEpingle(e: Pick<Epingle, "nature" | "libelle" | "constateLe" | "validation" | "nbPhotos" | "rattachement">): string {
+  const morceaux = [
+    LIBELLE_NATURE[e.nature],
+    e.libelle ? e.libelle.toLowerCase().replaceAll("_", " ") : null,
+    `constaté le ${jour(e.constateLe)}`,
+    e.validation === "A_VALIDER" ? "à valider" : null,
+    e.nbPhotos > 0 ? `${e.nbPhotos} photo${e.nbPhotos > 1 ? "s" : ""}` : null,
+    e.rattachement === "A_CONFIRMER" ? "tronçon à confirmer" : null,
+  ];
+  return morceaux.filter(Boolean).join(", ");
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Erreurs : les codes du contrat (section 7), en français, avec ce que la personne peut faire
+// ---------------------------------------------------------------------------------------------------------
+
+export interface ErreurTerrain {
+  /** Phrase prête à afficher. */
+  message: string;
+  statut: number | null;
+  code: string | null;
+  /** Vrai si le renvoi peut réussir plus tard (réseau, indisponibilité) : le brouillon est conservé. */
+  retentable: boolean;
+}
+
+const MESSAGES_CODE: Record<string, string> = {
+  PARAMETRES_INVALIDES: "La demande est incomplète ou invalide. Vérifiez l'état choisi et la justification.",
+  INTROUVABLE: "Cet élément n'existe plus ou n'est pas dans votre périmètre.",
+  VALEUR_NON_AUTORISEE: "Cette valeur n'est pas un constat : choisissez Bon, Moyen, Mauvais ou Critique.",
+  RELEVE_NON_RATTACHE: "Ce relevé n'est pas rattaché à cette cible. Un responsable doit d'abord confirmer le rattachement du relevé.",
+  RELEVE_NON_RETENU: "Ce relevé a été rejeté, remplacé ou n'est qu'un brouillon : il ne peut pas servir de base à une mise à jour.",
+  DATE_DE_CONSTAT_FUTURE: "La date de constat de ce relevé est dans le futur (horloge de l'appareil ?). Faites corriger le relevé avant de proposer.",
+  OFFICIEL_PLUS_RECENT: "Une valeur officielle plus récente existe déjà pour ce champ : la proposition n'a plus d'objet.",
+  DEJA_PROPOSEE: "Ce relevé a déjà une mise à jour proposée sur ce champ.",
+  CLE_REUTILISEE: "Cette demande a déjà été envoyée avec un contenu différent. Recommencez la proposition.",
+  OPERATION_NON_AUTORISEE: "Cette opération appartient à un autre compte.",
+  ROLE_INSUFFISANT: "Votre rôle ne permet pas cette action.",
+  AUTO_VALIDATION: "Vous ne pouvez pas trancher une mise à jour que vous avez proposée, ni issue d'un relevé que vous avez fait. Un autre responsable doit s'en charger.",
+  HORS_DELEGATION: "Un autre validateur est désigné pour ce domaine : seul lui peut trancher.",
+  HORS_PERIMETRE: "Cet élément est hors de votre périmètre territorial.",
+  TRANSITION_INTERDITE: "Cette mise à jour a déjà été tranchée par quelqu'un d'autre. Rechargez la liste.",
+  MISE_A_JOUR_PLUS_RECENTE_VALIDEE: "Une mise à jour plus récente a déjà été validée pour ce champ : celle-ci ne peut plus l'être. Vous pouvez la rejeter avec un motif.",
+  DECISION_CONCURRENTE: "Un autre responsable vient de trancher cette mise à jour. Rechargez la liste.",
+  COMMENTAIRE_REQUIS: "Le motif est obligatoire pour rejeter.",
+};
+
+/** Message affichable pour une réponse du serveur (400, 403, 404, 409, 422, 503) ou une coupure réseau. */
+export function erreurTerrain(e: unknown): ErreurTerrain {
+  const r = (e as { response?: { status?: number; data?: { error?: string; message?: string; code?: string; motif?: string; explication?: string } } })?.response;
+  if (!r) {
+    return { message: "Le serveur ne répond pas. Vérifiez le réseau ; votre saisie est conservée.", statut: null, code: null, retentable: true };
+  }
+  const statut = r.status ?? null;
+  const code = r.data?.code ?? r.data?.motif ?? null;
+  if (statut === 503 || statut === 502 || statut === 504) {
+    return { message: "Le service est momentanément indisponible. Réessayez dans un instant ; votre saisie est conservée.", statut, code, retentable: true };
+  }
+  if (statut === 429) return { message: "Trop de demandes : patientez quelques secondes puis réessayez.", statut, code, retentable: true };
+  const connu = code ? MESSAGES_CODE[code] : undefined;
+  // L'explication du serveur (refus de gouvernance, 409 « plus récent ») est plus précise que notre phrase : on la garde en complément.
+  const complement = r.data?.explication && connu !== r.data.explication ? ` ${r.data.explication}` : "";
+  if (connu) return { message: `${connu}${complement}`, statut, code, retentable: false };
+  const texte = r.data?.error ?? r.data?.message;
+  const parStatut: Record<number, string> = {
+    400: "La demande est invalide.", 401: "Votre session a expiré : reconnectez-vous.", 403: "Cette action vous est refusée.",
+    404: "Cet élément n'existe plus ou n'est pas dans votre périmètre.", 409: "Conflit avec une donnée plus récente.", 422: "La demande ne respecte pas les règles du référentiel.",
+  };
+  return { message: texte ?? (statut ? parStatut[statut] : undefined) ?? "La demande a échoué.", statut, code, retentable: false };
+}
+
+/** Libellé d'un refus renvoyé par la synchronisation (`MISE_A_JOUR_REFUSEE:<code>`). */
+export function messageRefusSynchro(motif: string | undefined): string {
+  const code = motif?.startsWith("MISE_A_JOUR_REFUSEE:") ? motif.slice("MISE_A_JOUR_REFUSEE:".length) : undefined;
+  if (code && MESSAGES_CODE[code]) return MESSAGES_CODE[code];
+  return `Le serveur a refusé cette proposition${motif ? ` (${motif})` : ""}.`;
+}
+
+/** Vrai pour le refus de synchronisation qui équivaut à un SUCCÈS : la proposition existe déjà côté serveur (contrat, section 6). */
+export function estDejaProposee(motif: string | undefined): boolean {
+  return motif === "MISE_A_JOUR_REFUSEE:DEJA_PROPOSEE";
+}
