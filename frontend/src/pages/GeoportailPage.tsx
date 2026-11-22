@@ -12,7 +12,7 @@ import {
   Search, ChevronDown,
   ChevronLeft, ChevronRight,
   Route, Landmark, ShieldAlert, Construction, AlertTriangle, MapPinned, Layers as LayersIcon,
-  Check, X, BarChart2, MapPin, Clock,
+  Check, X, BarChart2, MapPin, Clock, ClipboardList,
 } from "lucide-react";
 import { api } from "../lib/api";
 import { useEntityMutations } from "../hooks/useEntity";
@@ -57,6 +57,14 @@ import { ecranEtroit, longueurDeclareeKm, styleTroncon } from "./geoportail/affi
 import { TOPONYMES } from "./geoportail/toponymes";
 import { ouvrageIcon, pointNoirIcon, posteIcon, chantierApproxIcon, TYPE_OUVRAGE_LABEL } from "./geoportail/symbols";
 import { TronconPicker } from "../components/TronconPicker";
+import { ReleveTerrainLayer, ETAT_INITIAL_RELEVES, type EtatCoucheReleves } from "./geoportail/ReleveTerrainLayer";
+import { SuperpositionConstateLayer, elementsAffichables } from "./geoportail/SuperpositionConstateLayer";
+import { PanneauReleves, type EtatSuperposition } from "./geoportail/PanneauReleves";
+import { VoletReleveTerrain, type CibleDuReleve } from "./geoportail/VoletReleveTerrain";
+import { useSuperposition } from "../lib/terrainHooks";
+import {
+  FENETRE_PAR_DEFAUT, erreurTerrain, peutVoirReleves, peutVoirSuperposition, type ElementSuperposition, type Epingle, type FenetreJours,
+} from "../lib/terrain";
 import {
   ETAT_COLORS,
   ETAT_LABELS,
@@ -275,6 +283,16 @@ export function GeoportailPage() {
     [pontsOsm]
   );
   const [drawMode, setDrawMode] = useState(false);
+  // Lot F2 : releves de terrain (epingles, traces) et superposition « constate, non valide ». Rien de cet etat n'est ecrit dans
+  // l'adresse ni dans le stockage local : ce sont des donnees de terrain, relues du serveur a chaque ouverture.
+  const [relevesActifs, setRelevesActifs] = useState(true);
+  const [fenetreReleves, setFenetreReleves] = useState<FenetreJours>(FENETRE_PAR_DEFAUT);
+  // ARBITRAGE : actif par defaut. Les comptes internes veulent voir le dernier releve ; le marquage « constate » reste TOUJOURS visible,
+  // que l'on affiche l'etat constate ou l'etat officiel, et l'interrupteur se coupe d'un geste.
+  const [substituerConstate, setSubstituerConstate] = useState(true);
+  const [etatReleves, setEtatReleves] = useState<EtatCoucheReleves>(ETAT_INITIAL_RELEVES);
+  const [relanceReleves, setRelanceReleves] = useState(0);
+  const [releveSelectionne, setReleveSelectionne] = useState<Epingle | null>(null);
   // Replie par defaut sous le breakpoint `md` : ouvert, le panneau (18 rem) ne laisse presque rien
   // de la carte sur un telephone. Sur bureau, le comportement historique (ouvert) est inchange.
   const [sidebarOpen, setSidebarOpen] = useState(() => !ecranEtroit());
@@ -336,6 +354,8 @@ export function GeoportailPage() {
   }
 
   const { user } = useAuth();
+  const peutReleves = peutVoirReleves(user);
+  const peutSuperposition = peutVoirSuperposition(user);
   const { remove: removeOuvrage, create: createOuvrage } = useEntityMutations("ouvrages");
   const { remove: removePointNoir } = useEntityMutations("points-noirs");
   const { remove: removePoste } = useEntityMutations("postes");
@@ -428,6 +448,11 @@ export function GeoportailPage() {
     queryKey: ["chantiers", "geo"],
     queryFn: async () => (await api.get<ChantierGeoFeature[]>("/chantiers/geo")).data,
   });
+
+  // Le constate vient de /v2/terrain/superposition, JAMAIS de /troncons/geo : ce dernier reste le contrat de l'API publique.
+  const regionIdFiltre = regionFilter ? regions?.find((r) => r.nom === regionFilter)?.id : undefined;
+  const superpositionActive = relevesActifs && peutSuperposition && !focus;
+  const superposition = useSuperposition({ actif: superpositionActive, regionId: regionIdFiltre });
 
   // Arrivee depuis un lien externe (page Alertes/Rapports : "?select=ouvrage&id=...") :
   // une fois la couche correspondante chargee, on centre la carte et on ouvre la fiche
@@ -592,6 +617,25 @@ export function GeoportailPage() {
     if (focus.kind === "poste") return (postes ?? []).find((x) => x.id === focus.id)?.nom ?? "poste";
     return (pointsNoirs ?? []).find((x) => x.id === focus.id)?.description ?? "point noir";
   }, [focus, troncons, ouvrages, chantiers, postes, pointsNoirs]);
+
+  // Superposition « constate » : rapprochee des couches de reference deja chargees (la route ne porte pas de geometrie).
+  const tronconsParId = useMemo(() => new Map((troncons ?? []).map((t) => [t.id, t])), [troncons]);
+  const ouvragesParId = useMemo(() => new Map((ouvrages ?? []).map((o) => [o.id, o])), [ouvrages]);
+  const elementsConstates = useMemo<ElementSuperposition[]>(() => superposition.data?.elements ?? [], [superposition.data]);
+  const constatsOuvrages = useMemo(() => new Map(elementsConstates.filter((e) => e.entite === "OUVRAGE").map((e) => [e.id, e])), [elementsConstates]);
+  const etatSuperposition = useMemo<EtatSuperposition>(() => {
+    const a = elementsAffichables(elementsConstates, tronconsParId, ouvragesParId);
+    return {
+      chargement: superposition.isLoading,
+      erreur: superposition.isError ? erreurTerrain(superposition.error).message : null,
+      nbTroncons: elementsConstates.filter((e) => e.entite === "TRONCON").length,
+      nbOuvrages: constatsOuvrages.size,
+      horsCarte: a.horsCarte,
+      partiel: superposition.data?.partiel ?? false,
+    };
+  }, [elementsConstates, tronconsParId, ouvragesParId, constatsOuvrages, superposition.isLoading, superposition.isError, superposition.error, superposition.data]);
+  // L'etat d'un ouvrage affiche sur la carte : le constate quand l'interrupteur le demande, sinon l'officiel. Le marquage, lui, reste.
+  const etatOuvrageAffiche = (o: OuvrageGeoPoint) => (superpositionActive && substituerConstate ? constatsOuvrages.get(o.id)?.etatConstate : null) ?? o.etat;
 
   // Recherche unifiee (tous types confondus) : un utilisateur cherchant "Kindia" ou un nom
   // d'ouvrage ne devrait pas avoir a deviner dans quel module chercher. Chaque resultat
@@ -793,18 +837,49 @@ export function GeoportailPage() {
 
   const longueurDeclaree = useMemo(() => longueurDeclareeKm(troncons ?? []), [troncons]);
 
+  // Un seul volet a la fois : choisir un releve ferme la fiche d'un element, et inversement.
+  const selectionnerReleve = useCallback((e: Epingle) => { setSelectedFeature(null); setReleveSelectionne(e); setFlyTarget([e.lat, e.lon]); }, []);
+  useEffect(() => { if (selectedFeature) setReleveSelectionne(null); }, [selectedFeature]);
+  const cibleTronconPourVolet = (id: string): CibleDuReleve => {
+    const t = tronconsParId.get(id);
+    return { type: "TRONCON", id, libelle: t ? libelleTroncon(t.code, t.nom) : "ce tronçon", etatOfficiel: t?.etat ?? null, revetementOfficiel: t?.revetement ?? null };
+  };
+  const ciblesDuReleve: CibleDuReleve[] = releveSelectionne
+    ? [
+        ...(releveSelectionne.tronconId ? [cibleTronconPourVolet(releveSelectionne.tronconId)] : []),
+        ...(releveSelectionne.ouvrageId
+          ? [{ type: "OUVRAGE" as const, id: releveSelectionne.ouvrageId, libelle: ouvragesParId.get(releveSelectionne.ouvrageId)?.nom ?? "cet ouvrage", etatOfficiel: ouvragesParId.get(releveSelectionne.ouvrageId)?.etat ?? null }]
+          : []),
+      ]
+    : [];
+  function voirTronconDuReleve(id: string) {
+    setReleveSelectionne(null);
+    const t = tronconsParId.get(id);
+    if (!t) { void ouvrirTronconPromu(id); return; }
+    const pts = geoJsonToLatLngs(t.geometry);
+    if (pts.length) setFlyTarget(pts[Math.floor(pts.length / 2)]);
+    setSelectedFeature({ kind: "troncon", data: t });
+  }
+  function voirOuvrageDuReleve(id: string) {
+    const o = ouvragesParId.get(id);
+    if (!o) return;
+    setReleveSelectionne(null);
+    setFlyTarget([o.lat, o.lon]);
+    setSelectedFeature({ kind: "ouvrage", data: o });
+  }
+
   // Echap quitte le plein ecran, mais seulement quand aucune fiche n'est ouverte : la fiche
   // consomme le premier Echap (elle se ferme, avec confirmation si une saisie est en cours),
   // le suivant ramene la carte a sa taille normale.
   useEffect(() => {
     if (!fullscreen) return;
     const surTouche = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || echapDansAutreDialogue(e) || selectedFeature) return;
+      if (e.key !== "Escape" || echapDansAutreDialogue(e) || selectedFeature || releveSelectionne) return;
       setFullscreen(false);
     };
     window.addEventListener("keydown", surTouche);
     return () => window.removeEventListener("keydown", surTouche);
-  }, [fullscreen, selectedFeature]);
+  }, [fullscreen, selectedFeature, releveSelectionne]);
 
   const toggleLayer = (key: LayerKey) => setLayers((l) => ({ ...l, [key]: !l[key] }));
   const bm = BASEMAPS[basemap];
@@ -1184,6 +1259,26 @@ export function GeoportailPage() {
             />
           </PanelSection>
 
+          {peutSuperposition && (
+            <PanelSection icon={<ClipboardList className="h-4 w-4" />} title="Relevés terrain">
+              <PanneauReleves
+                compteId={user?.id}
+                peutVoirReleves={peutReleves}
+                actif={relevesActifs}
+                onActif={setRelevesActifs}
+                fenetre={fenetreReleves}
+                onFenetre={setFenetreReleves}
+                substituer={substituerConstate}
+                onSubstituer={setSubstituerConstate}
+                etat={relevesActifs && peutReleves && !focus ? etatReleves : null}
+                superposition={superpositionActive ? etatSuperposition : null}
+                selectionId={releveSelectionne?.id}
+                onChoisirEpingle={selectionnerReleve}
+                onReessayer={() => setRelanceReleves((n) => n + 1)}
+              />
+            </PanelSection>
+          )}
+
           <PanelSection icon={<Route className="h-4 w-4" />} title="Réseau routier">
             <LayerRow checked={layers.troncons} onChange={() => toggleLayer("troncons")} label="Tous les tronçons" bold />
             {layers.troncons && (
@@ -1457,7 +1552,7 @@ export function GeoportailPage() {
             </div>
           </PanelSection>
 
-          <LegendeEtat />
+          <LegendeEtat releves={superpositionActive} />
         </div>
 
         {/* Icônes visibles quand replié */}
@@ -1639,6 +1734,27 @@ export function GeoportailPage() {
             <MoveOuvrageLayer ouvrage={deplacementOuvrage} onTerminer={() => setDeplacementOuvrage(null)} />
           )}
 
+          {/* Lot F2 : superposition « constate, non valide » (liseré, pastille, trait de l'etat constate) puis releves de terrain. */}
+          {superpositionActive && (
+            <SuperpositionConstateLayer
+              elements={elementsConstates}
+              troncons={coucheVisible(focus, layers, "troncons") ? tronconsById : new Map()}
+              ouvrages={coucheVisible(focus, layers, "ouvrages") ? new Map(ouvragesAffiches.map((o) => [o.id, o])) : new Map()}
+              substituer={substituerConstate}
+              onSelectTroncon={(t) => setSelectedFeature({ kind: "troncon", data: t })}
+              onSelectOuvrage={(o) => setSelectedFeature({ kind: "ouvrage", data: o })}
+            />
+          )}
+          {relevesActifs && peutReleves && !focus && (
+            <ReleveTerrainLayer
+              fenetreJours={fenetreReleves}
+              relance={relanceReleves}
+              selectionId={releveSelectionne?.id}
+              onEtat={setEtatReleves}
+              onSelectionner={selectionnerReleve}
+            />
+          )}
+
           {/* Marqueurs ponctuels regroupes (clustering) pour la lisibilite au dezoom */}
           <MarkerClusterGroup chunkedLoading maxClusterRadius={50}>
             {coucheVisible(focus, layers, "chantiers") &&
@@ -1676,7 +1792,7 @@ export function GeoportailPage() {
                   <Marker
                     key={o.id}
                     position={[o.lat, o.lon]}
-                    icon={ouvrageIcon(o.type, o.etat, o.repris)}
+                    icon={ouvrageIcon(o.type, etatOuvrageAffiche(o), o.repris)}
                     eventHandlers={{ click: () => setSelectedFeature({ kind: "ouvrage", data: o }) }}
                   >
                     <Tooltip>
@@ -1750,6 +1866,19 @@ export function GeoportailPage() {
           canEdit={canWrite(user?.role)}
           onDeplacerOuvrage={(o) => setDeplacementOuvrage(o)}
           onZoomTo={(center) => setFlyTarget(center)}
+          afficherDernierReleve={peutReleves}
+          constatOuvrage={selectedFeature.kind === "ouvrage" && superpositionActive ? (constatsOuvrages.get(selectedFeature.data.id) ?? null) : null}
+        />
+      )}
+
+      {releveSelectionne && (
+        <VoletReleveTerrain
+          key={`${releveSelectionne.nature}-${releveSelectionne.id}`}
+          releve={releveSelectionne}
+          cibles={ciblesDuReleve}
+          onClose={() => setReleveSelectionne(null)}
+          onVoirTroncon={voirTronconDuReleve}
+          onVoirOuvrage={voirOuvrageDuReleve}
         />
       )}
     </div>

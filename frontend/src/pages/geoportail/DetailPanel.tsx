@@ -22,6 +22,10 @@ import type { SelectedFeature, TronconGeoFeature } from "./types";
 import type { EtatPatrimoine, StatutChantier, Ouvrage, PointNoir, Poste, Chantier, Inspection, Document } from "../../types";
 import { formaterPk, formaterPlagePk } from "../../lib/pk";
 import { echapDansAutreDialogue } from "./echap";
+import { BlocDernierReleve } from "../../components/terrain/BlocDernierReleve";
+import { libelleTroncon } from "../../lib/libelleTroncon";
+import { PastilleConstate } from "../../components/terrain/commun";
+import { phrasesSuperposition, type ElementSuperposition } from "../../lib/terrain";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -281,9 +285,13 @@ function useDocuments(tronconId?: string, ouvrageId?: string) {
 // ── Main component ────────────────────────────────────────────────────────────
 
 export function DetailPanel({
-  feature, onClose, onArchive, canArchive, canEdit, onZoomTo, onDeplacerOuvrage,
+  feature, onClose, onArchive, canArchive, canEdit, onZoomTo, onDeplacerOuvrage, afficherDernierReleve = false, constatOuvrage = null,
 }: {
   feature: SelectedFeature;
+  /** Lot F2 : montre le bloc « Dernier relevé » en tête de l'onglet d'un tronçon (comptes autorisés seulement ; défaut : non). */
+  afficherDernierReleve?: boolean;
+  /** Lot F2 : constat non validé de l'ouvrage affiché (superposition), dit avec l'état officiel, jamais à sa place. */
+  constatOuvrage?: ElementSuperposition | null;
   onClose: () => void;
   onArchive?: () => void;
   canArchive?: boolean;
@@ -627,6 +635,7 @@ export function DetailPanel({
       case "info":
         return (
           <div>
+            {afficherDernierReleve && <BlocDernierReleve tronconId={d.id} libelleTroncon={libelleTroncon(d.code, d.nom)} />}
             <SectionTitle icon={<Info className="h-3.5 w-3.5" />} title="Identification" />
             <InfoRow label="Code" value={<span className="font-mono">{d.code}</span>} />
             <InfoRow label="Nom" value={d.nom} />
@@ -949,6 +958,13 @@ export function DetailPanel({
       case "info":
         return (
           <div>
+            {constatOuvrage && (
+              <section aria-label="Constat non validé" className="mb-3 rounded-lg border border-dashed border-violet-500 bg-violet-50 p-3">
+                <PastilleConstate />
+                {phrasesSuperposition(constatOuvrage).map((p) => <p key={p} className="mt-1 text-xs text-gray-900">{p}</p>)}
+                <p className="mt-1 text-[11px] text-gray-700">Un autre responsable doit valider ce constat avant qu'il devienne l'état officiel.</p>
+              </section>
+            )}
             <SectionTitle icon={<Info className="h-3.5 w-3.5" />} title="Identification" />
             <InfoRow label="Nom" value={d.nom} />
             <InfoRow label="Type" value={TYPE_OUVRAGE_LABELS[d.type] ?? d.type} />
