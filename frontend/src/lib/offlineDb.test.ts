@@ -322,7 +322,7 @@ describe("compte absent ou coffre verrouille : erreur typee, jamais d'ecriture e
     coffre.verrouiller();
     expect(await compterFile()).toEqual({
       total: 4, enAttente: 1, enErreur: 1, abandonnees: 1, enConflit: 1, refusDroits: 0, photosEnFile: 2,
-      parFile: { inspections: 1, defauts: 1, portions: 0, observations: 2 },
+      parFile: { inspections: 1, defauts: 1, portions: 0, observations: 2, misesAJour: 0 },
     });
     expect(await countPending()).toBe(2);
     expect(lireCompteurs((await empreinteCompte("agent-A", sha256WebCrypto)))?.saisies).toBe(4);
@@ -345,7 +345,7 @@ describe("compte absent ou coffre verrouille : erreur typee, jamais d'ecriture e
 
     const brut = await lireBrut(nomBaseOffline(await empreinteCompte("agent-A", sha256WebCrypto)));
     // Le statut est une valeur de champ : meme version de schema, meme format, rien d'autre ne change.
-    expect(DB_VERSION).toBe(5);
+    expect(DB_VERSION).toBe(6);
     expect((brut.pending_observations[0] as { status: string; fmt: number }).status).toBe("refus_droits");
     expect((brut.pending_observations[0] as { fmt: number }).fmt).toBe(1);
 
@@ -604,15 +604,15 @@ describe("un enregistrement altere est une erreur typee, pas un plantage de la f
 });
 
 describe("schema", () => {
-  it("version 5 : quatre files avec index compteId, magasin des photos, aucun magasin supprime", async () => {
+  it("version 6 : cinq files avec index compteId, magasin des photos, aucun magasin supprime", async () => {
     const { empreinte } = await ouvrir("agent-A");
     await getAllPending();
     const db = await new Promise<IDBDatabase>((resolve) => { const r = indexedDB.open(nomBaseOffline(empreinte)); r.onsuccess = () => resolve(r.result); });
     expect(db.version).toBe(DB_VERSION);
-    expect(DB_VERSION).toBe(5);
-    expect(Array.from(db.objectStoreNames).sort()).toEqual(["pending_defauts", "pending_inspections", "pending_observations", "pending_photos", "pending_portions"]);
+    expect(DB_VERSION).toBe(6);
+    expect(Array.from(db.objectStoreNames).sort()).toEqual(["pending_defauts", "pending_inspections", "pending_mises_a_jour", "pending_observations", "pending_photos", "pending_portions"]);
     const tx = db.transaction(Array.from(db.objectStoreNames), "readonly");
-    for (const nom of ["pending_defauts", "pending_inspections", "pending_observations", "pending_portions"]) {
+    for (const nom of ["pending_defauts", "pending_inspections", "pending_mises_a_jour", "pending_observations", "pending_portions"]) {
       expect(Array.from(tx.objectStore(nom).indexNames)).toContain("compteId");
     }
     expect(Array.from(tx.objectStore("pending_photos").indexNames)).toContain("parSaisie");

@@ -39,8 +39,8 @@
 // Un agent peut avoir des observations non synchronisees sur son telephone au moment ou l'application se met a
 // jour. Recreer la base effacerait sa collecte, et une saisie de terrain perdue ne se refait pas.
 // `onupgradeneeded` ne cree donc que les magasins et index absents, a partir de n'importe quelle version
-// anterieure (1 a 4), et ne supprime jamais un magasin. Version 5 : index `compteId` sur chaque file et magasin
-// des photos.
+// anterieure (1 a 5), et ne supprime jamais un magasin. Version 5 : index `compteId` sur chaque file et magasin
+// des photos. Version 6 : magasin des propositions de mise a jour depuis un releve (lot F2, `pending_mises_a_jour`).
 import { BASE_OFFLINE_HISTORIQUE, nomBaseOffline } from "../session/compteLocal";
 import {
   aadEnregistrement, ErreurStockageLocal, estErreurStockageLocal, exigerCompte, exigerDeverrouille, majCompteurs,
@@ -49,7 +49,7 @@ import {
 
 /** Nom de la base d'AVANT le cloisonnement par compte. Lue une fois par `migrationHeritage`, plus ouverte ensuite. */
 export const DB_NAME = BASE_OFFLINE_HISTORIQUE;
-export const DB_VERSION = 5;
+export const DB_VERSION = 6;
 /** Version du format des enregistrements chiffres (entre dans l'AAD). */
 export const VERSION_FORMAT = 1;
 /** Plafond d'une photo (identique a celui du coffre) et nombre de photos par saisie. */
@@ -60,15 +60,17 @@ const INSPECTIONS_STORE = "pending_inspections";
 const DEFAUTS_STORE = "pending_defauts";
 const PORTIONS_STORE = "pending_portions";
 const OBSERVATIONS_STORE = "pending_observations";
+const MISES_A_JOUR_STORE = "pending_mises_a_jour";
 export const MAGASIN_PHOTOS = "pending_photos";
 const INDEX_PHOTOS_PAR_SAISIE = "parSaisie";
 
-/** Les quatre files, avec le libelle employe dans les messages a l'agent. */
+/** Les cinq files, avec le libelle employe dans les messages a l'agent. */
 export const FILES = {
   inspections: { magasin: INSPECTIONS_STORE, libelle: "inspection" },
   defauts: { magasin: DEFAUTS_STORE, libelle: "défaut" },
   portions: { magasin: PORTIONS_STORE, libelle: "portion" },
   observations: { magasin: OBSERVATIONS_STORE, libelle: "observation" },
+  misesAJour: { magasin: MISES_A_JOUR_STORE, libelle: "mise à jour" },
 } as const;
 export type NomFile = keyof typeof FILES;
 export const NOMS_FILES = Object.keys(FILES) as NomFile[];
@@ -308,6 +310,39 @@ export interface PendingObservation {
   conflitId?: string;
   motifConflit?: string;
   /** Pourquoi le serveur a refusé pour DROITS (statut `refus_droits`). Efface quand la saisie est relancee. */
+  causeRefusDroits?: CauseRefusDroits;
+}
+
+/**
+ * Proposition de mise a jour d'un troncon ou d'un ouvrage depuis un releve (lot F2), en attente de remontee par
+ * `POST /v2/sync/push` (entityType `MiseAJourTerrain`, CREATE seul : valider et rejeter sont des decisions EN LIGNE).
+ *
+ * `localId` sert d'`operationId` ET d'`entityId` (UUID genere a la saisie, jamais change : les rejeux sont inoffensifs).
+ * Le contenu de `payload` est exactement celui que le serveur accepte ; l'etat propose est CHOISI par l'agent, aucune valeur n'est
+ * deduite d'une gravite. Pas de photos : elles appartiennent au releve d'origine. Rien n'ecrit une colonne officielle.
+ */
+export interface PendingMiseAJour {
+  localId: string;
+  /** Compte qui a saisi cette proposition ; les files restent cloisonnees par utilisateur. */
+  ownerUserId?: string;
+  payload: {
+    cible: { type: "TRONCON" | "OUVRAGE"; id: string };
+    champ: "etat" | "revetement";
+    valeur: string;
+    releve: { type: "INSPECTION" | "OBSERVATION" | "DEFAUT" | "PORTION"; id: string };
+    commentaire?: string;
+  };
+  /** Libelle de la cible, pour montrer a l'agent ce qui attend (jamais envoye). */
+  cibleLibelle?: string;
+  createdAt: string;
+  /** `refus_droits` : quarantaine d'un refus de DROITS (voir `STATUT_REFUS_DROITS`). `conflit` : meme identifiant, deux versions. */
+  status: "pending" | "error" | "abandonnee" | "conflit" | "refus_droits";
+  errorMessage?: string;
+  tentatives?: number;
+  /** `true` quand le serveur a refuse DEFINITIVEMENT (ex. une valeur officielle plus recente existe). */
+  refusDefinitif?: boolean;
+  conflitId?: string;
+  motifConflit?: string;
   causeRefusDroits?: CauseRefusDroits;
 }
 
@@ -799,7 +834,7 @@ export interface DecompteFile {
  */
 export async function compterFile(): Promise<DecompteFile> {
   const ctx = exigerCompte();
-  const d: DecompteFile = { total: 0, enAttente: 0, enErreur: 0, abandonnees: 0, enConflit: 0, refusDroits: 0, photosEnFile: 0, parFile: { inspections: 0, defauts: 0, portions: 0, observations: 0 } };
+  const d: DecompteFile = { total: 0, enAttente: 0, enErreur: 0, abandonnees: 0, enConflit: 0, refusDroits: 0, photosEnFile: 0, parFile: { inspections: 0, defauts: 0, portions: 0, observations: 0, misesAJour: 0 } };
   for (const file of NOMS_FILES) {
     const { bruts } = await enchainer(ctx.empreinte, () => lireBruts(ctx, file, { avecPhotos: false }));
     for (const brut of bruts) {
@@ -919,4 +954,27 @@ export function updatePendingObservation(item: PendingObservation): Promise<void
  */
 export function removePendingObservation(localId: string): Promise<void> {
   return supprimerSaisie("observations", localId);
+}
+
+export function addPendingMiseAJour(item: PendingMiseAJour): Promise<void> {
+  return ecrireSaisie("misesAJour", item, { nouveau: true });
+}
+
+export function getAllPendingMisesAJour(): Promise<PendingMiseAJour[]>;
+export function getAllPendingMisesAJour(options: { sansPhotos: true }): Promise<SansPhotos<PendingMiseAJour>[]>;
+export async function getAllPendingMisesAJour(options?: { sansPhotos?: boolean }): Promise<unknown[]> {
+  return lireFile("misesAJour", options?.sansPhotos === true);
+}
+
+export async function getPendingMiseAJour(localId: string): Promise<PendingMiseAJour | null> {
+  return (await lireSaisie("misesAJour", localId)) as unknown as PendingMiseAJour | null;
+}
+
+export function updatePendingMiseAJour(item: PendingMiseAJour): Promise<void> {
+  return ecrireSaisie("misesAJour", item);
+}
+
+/** Retire une proposition de la file. Ne s'appelle que sur la confirmation du serveur (SYNCHRONISE, REJOUEE ou DEJA_PROPOSEE). */
+export function removePendingMiseAJour(localId: string): Promise<void> {
+  return supprimerSaisie("misesAJour", localId);
 }

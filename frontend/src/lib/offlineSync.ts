@@ -26,6 +26,11 @@ import {
   getPendingDefaut,
   getPendingObservation,
   getPendingPortion,
+  getAllPendingMisesAJour,
+  updatePendingMiseAJour,
+  removePendingMiseAJour,
+  getPendingMiseAJour,
+  type PendingMiseAJour,
   type CauseRefusDroits,
   type SansPhotos,
 } from "./offlineDb";
@@ -36,6 +41,7 @@ import {
   retirerStockageLocal,
 } from "./compteCourant";
 import type { ComptesFile } from "../session/politiqueDeconnexion";
+import { estDejaProposee, messageRefusSynchro } from "./terrain";
 
 type Listener = () => void;
 
@@ -361,13 +367,14 @@ async function statutsDesFiles(): Promise<{ status?: string }[]> {
   if (!utilisateurSyncId) return [];
   const miens = <T extends { ownerUserId?: string }>(items: T[]) => items.filter((item) => item.ownerUserId === utilisateurSyncId);
   try {
-    const [inspections, defauts, portions, observations] = await Promise.all([
+    const [inspections, defauts, portions, observations, misesAJour] = await Promise.all([
       getAllPending({ sansPhotos: true }), getAllPendingDefauts({ sansPhotos: true }),
       getAllPendingPortions({ sansPhotos: true }), getAllPendingObservations({ sansPhotos: true }),
+      getAllPendingMisesAJour({ sansPhotos: true }),
     ]);
-    // Les quatre files comptent ensemble : l'agent veut savoir COMBIEN il lui reste a
+    // Les cinq files comptent ensemble : l'agent veut savoir COMBIEN il lui reste a
     // remonter, pas de quel type. Un compteur par type l'obligerait a additionner.
-    return [...miens(inspections), ...miens(defauts), ...miens(portions), ...miens(observations)];
+    return [...miens(inspections), ...miens(defauts), ...miens(portions), ...miens(observations), ...miens(misesAJour)];
   } catch (e) {
     if (!estErreurAccesFile(e)) throw e;
     if (estErreurStockageLocal(e, "AUCUN_COMPTE") || compteCourant()?.compteId !== utilisateurSyncId) return [];
@@ -914,6 +921,74 @@ async function syncOnePortion(item: PendingPortion, userId: string): Promise<boo
 }
 
 /**
+ * Synchronise une PROPOSITION de mise a jour depuis un releve, saisie hors ligne (lot F2).
+ *
+ * Meme discipline que les portions (pas de photos, pas d'etat intermediaire), et quatre regles propres a ce type :
+ *
+ *   - `DEJA_PROPOSEE` rendu en synchronisation est un SUCCES DEGUISE (contrat, section 6) : la proposition existe deja cote serveur,
+ *     le telephone la retire de sa file ;
+ *   - `RELEVE_NON_RATTACHE` et un releve encore absent (`REFERENCE_INCONNUE`) sont RETENTABLES (`reessayerDansMs`) : un responsable
+ *     peut confirmer le rattachement, le releve peut arriver plus tard ;
+ *   - tout autre refus est DEFINITIF : la saisie passe `abandonnee`, reste visible, avec la phrase du refus en francais ;
+ *   - un refus de DROITS part en quarantaine, comme les autres files.
+ *
+ * Elle n'ecrit aucune colonne officielle : le serveur ne cree qu'une proposition `A_VALIDER`.
+ */
+async function syncOneMiseAJour(item: PendingMiseAJour, userId: string): Promise<boolean> {
+  if (item.status === "abandonnee" || item.status === STATUT_REFUS_DROITS || arretActif()) return false;
+  const tentatives = (item.tentatives ?? 0) + 1;
+  try {
+    const reponse = await pousserCreation(userId, "MiseAJourTerrain", item.localId, item.payload);
+    if (!reponse) return false;
+    const resultat = reponse.data?.resultats?.[0] as ResultatPush | undefined;
+
+    if (resultat && ["SYNCHRONISE", "REJOUEE"].includes(resultat.statut ?? "")) {
+      await removePendingMiseAJour(item.localId);
+      return true;
+    }
+    const conflit = marquageConflit(resultat);
+    if (conflit) {
+      await updatePendingMiseAJour({ ...item, ...conflit });
+      return false;
+    }
+    const droits = causeRefusDroits(resultat);
+    if (droits) {
+      await updatePendingMiseAJour({ ...item, ...marquageRefusDroits(droits) });
+      return false;
+    }
+    if (resultat?.statut === "REJETE" && estDejaProposee(resultat.motif)) {
+      await removePendingMiseAJour(item.localId);
+      return true;
+    }
+    const definitif = resultat?.statut === "REJETE" && !resultat.reessayerDansMs;
+    if (definitif) {
+      await updatePendingMiseAJour({
+        ...item,
+        tentatives,
+        status: "abandonnee",
+        refusDefinitif: true,
+        errorMessage: `${messageRefusSynchro(resultat?.motif)} Cette proposition ne passera pas en l'état.`,
+      });
+      return false;
+    }
+    throw new Error(resultat?.statut === "REJETE" ? messageRefusSynchro(resultat.motif) : (resultat?.motif ?? "Le serveur n'a pas confirmé la synchronisation de la proposition."));
+  } catch (err) {
+    if (signalerArret(err, userId)) return false;
+    if (item.status === "conflit" && estErreurReseau(err)) return false;
+    const message = messageErreur(err);
+    const comptees = estErreurReseau(err) ? (item.tentatives ?? 0) : tentatives;
+    const abandonnee = comptees >= MAX_TENTATIVES;
+    await updatePendingMiseAJour({
+      ...item,
+      tentatives: comptees,
+      status: abandonnee ? "abandonnee" : "error",
+      errorMessage: abandonnee ? `${message} (abandon après ${comptees} échecs consécutifs)` : message,
+    });
+    return false;
+  }
+}
+
+/**
  * Synchronise une observation saisie hors ligne (`POST /v2/sync/push`, entityType `Observation`, CREATE).
  *
  * MEME DISCIPLINE QUE LES PORTIONS ET LES DEFAUTS, ET QUATRE REGLES QUI NE SE NEGOCIENT PAS
@@ -1126,6 +1201,17 @@ export async function syncPendingOfflineData(options?: OptionsSynchronisation): 
       const item = await completer(leger, (id) => getPendingObservation(id));
       if (item) await syncOneObservation(item, userId);
     }
+    if (arretActif()) return;
+
+    // Les propositions de mise a jour partent APRES les observations : le releve d'origine, cree plus haut dans la meme
+    // synchronisation, est alors visible du serveur quand la proposition arrive (contrat, section 6).
+    const misesAJour = (await getAllPendingMisesAJour())
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.localId.localeCompare(b.localId));
+    for (const item of misesAJour) {
+      if (utilisateurSyncId !== userId || arretActif()) break;
+      if (item.ownerUserId !== userId) continue;
+      await syncOneMiseAJour(item, userId);
+    }
   } catch (e) {
     // Aucun compte ouvert, ou coffre verrouille : la file n'est pas lisible MAINTENANT. Ce n'est pas une erreur de
     // synchronisation : rien n'est perdu, rien n'est envoye, l'envoi reprendra au deverrouillage.
@@ -1138,7 +1224,7 @@ export async function syncPendingOfflineData(options?: OptionsSynchronisation): 
 }
 
 /** Files dont une saisie peut etre en quarantaine pour refus de droits : celles qui passent par `/v2/sync/push`. */
-export type FileRelancable = "defauts" | "portions" | "observations";
+export type FileRelancable = "defauts" | "portions" | "observations" | "misesAJour";
 
 /**
  * Ce que devient un renvoi explicite (`relancerRefusDroits`).
@@ -1224,6 +1310,20 @@ export async function relancerRefusDroits(localId: string, file: FileRelancable)
           // L'arret est tombe pendant ce renvoi : la saisie n'a pas ete jugee. Elle retourne en quarantaine (sauf si le serveur
           // l'avait deja acceptee : son avancement est alors conserve tel quel et la reprise normale la finira).
           if (!apres.serverId) await updatePendingObservation({ ...apres, status: STATUT_REFUS_DROITS, causeRefusDroits: item.causeRefusDroits, errorMessage: item.errorMessage, tentatives: item.tentatives });
+          return "ARRET";
+        }
+        return issueRelance(apres);
+      }
+      case "misesAJour": {
+        const item = await getPendingMiseAJour(localId);
+        if (!item || item.ownerUserId !== userId || item.status !== STATUT_REFUS_DROITS) return "NON_EN_QUARANTAINE";
+        const remise: PendingMiseAJour = { ...item, status: "pending", tentatives: 0, errorMessage: undefined, causeRefusDroits: undefined };
+        await updatePendingMiseAJour(remise);
+        await syncOneMiseAJour(remise, userId);
+        const apres = await getPendingMiseAJour(localId);
+        if (apres && arretActif()) {
+          // Pas de reprise partielle possible (aucune photo, aucun identifiant serveur retenu) : l'arret ramene en quarantaine.
+          await updatePendingMiseAJour({ ...apres, status: STATUT_REFUS_DROITS, causeRefusDroits: item.causeRefusDroits, errorMessage: item.errorMessage, tentatives: item.tentatives });
           return "ARRET";
         }
         return issueRelance(apres);

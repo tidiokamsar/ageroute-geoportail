@@ -6,18 +6,19 @@ import { creerCoffre, stockageEnMemoire, sha256WebCrypto } from "../session/coff
 import { empreinteCompte, nomBaseOffline } from "../session/compteLocal";
 import { fermerCompte, ouvrirCompte } from "./compteCourant";
 import {
-  addPendingObservation, compterFile, getAllPending, getAllPendingDefauts, getAllPendingObservations, getAllPendingPortions, lireIllisibles,
+  addPendingObservation, compterFile, getAllPending, getAllPendingDefauts, getAllPendingMisesAJour, getAllPendingObservations, getAllPendingPortions, lireIllisibles,
   type PendingObservation,
 } from "./offlineDb";
 
 /**
- * La migration du SCHEMA de la base locale (versions 1 a 4 -> 5) ne doit RIEN perdre.
+ * La migration du SCHEMA de la base locale (versions 1 a 5 -> 6) ne doit RIEN perdre.
  *
  * POURQUOI CE TEST EXISTE
  *
  * Un agent peut avoir des saisies non remontees sur son telephone au moment ou l'application se met a jour. Recreer
  * la base les effacerait, et une saisie de terrain perdue ne se refait pas. Chaque version a ajoute des magasins
- * (2 : defauts, 3 : portions, 4 : observations) ; la version 5 ajoute l'index `compteId` et le magasin des photos.
+ * (2 : defauts, 3 : portions, 4 : observations) ; la version 5 ajoute l'index `compteId` et le magasin des photos ; la version 6 ajoute le magasin des
+ * propositions de mise a jour depuis un releve (lot F2).
  * Aucune ne doit supprimer ni recreer un magasin existant.
  *
  * CE QUI EST EPROUVE, ET CE QUI NE L'EST PAS
@@ -37,6 +38,7 @@ const MAGASINS_PAR_VERSION: Record<number, string[]> = {
   3: ["pending_inspections", "pending_defauts", "pending_portions"],
   4: ["pending_inspections", "pending_defauts", "pending_portions", "pending_observations"],
 };
+const TOUS_LES_MAGASINS = ["pending_defauts", "pending_inspections", "pending_mises_a_jour", "pending_observations", "pending_photos", "pending_portions"];
 
 const CLAIR: Record<string, Record<string, unknown>[]> = {
   pending_inspections: [{ localId: "insp-1", ownerUserId: "agent-A", status: "pending", payload: { etatObserve: "MAUVAIS", dateInspection: "2026-10-20" }, photos: [], createdAt: "2026-10-20T08:00:00.000Z" }],
@@ -106,27 +108,59 @@ afterEach(() => {
   fermerCompte();
 });
 
-describe("migration additive de la base locale (versions 1 a 4 -> 5)", () => {
+describe("migration additive de la base locale (versions 1 a 5 -> 6)", () => {
   for (const version of [1, 2, 3, 4]) {
-    it(`v${version} -> v5 : tous les enregistrements restent en place, les magasins et index manquants sont crees, aucun magasin n'est supprime`, async () => {
+    it(`v${version} -> v6 : tous les enregistrements restent en place, les magasins et index manquants sont crees, aucun magasin n'est supprime`, async () => {
       await ouvrirAgentA();
       const nom = nomBaseOffline(empreinte);
       await baseDeVersion(nom, version);
       const suppressions = vi.spyOn(FauxIDBDatabase.prototype, "deleteObjectStore");
 
-      expect(await getAllPending()).toEqual([]); // ouvre a la version 5 : declenche la migration
+      expect(await getAllPending()).toEqual([]); // ouvre a la version 6 : declenche la migration
       expect(suppressions).not.toHaveBeenCalled();
 
       const apres = await contenuBrut(nom);
-      expect(apres.version).toBe(5);
-      expect(Object.keys(apres.magasins).sort()).toEqual(["pending_defauts", "pending_inspections", "pending_observations", "pending_photos", "pending_portions"]);
+      expect(apres.version).toBe(6);
+      expect(Object.keys(apres.magasins).sort()).toEqual(TOUS_LES_MAGASINS);
       for (const m of MAGASINS_PAR_VERSION[version]) {
         expect(apres.magasins[m]).toEqual(CLAIR[m].map((e) => e.localId as string).sort());
       }
-      for (const m of ["pending_defauts", "pending_inspections", "pending_observations", "pending_portions"]) expect(apres.indexes[m]).toContain("compteId");
+      for (const m of ["pending_defauts", "pending_inspections", "pending_mises_a_jour", "pending_observations", "pending_portions"]) expect(apres.indexes[m]).toContain("compteId");
       expect(apres.indexes.pending_photos).toContain("parSaisie");
     });
   }
+
+  it("v5 -> v6 : une base a jour AVANT le lot F2 gagne le magasin des propositions, sans toucher ni supprimer rien d'autre", async () => {
+    await ouvrirAgentA();
+    const nom = nomBaseOffline(empreinte);
+    // Une base de version 5 telle que l'application d'avant le lot F2 la laissait : quatre files indexees, photos, une saisie.
+    const db5 = await new Promise<IDBDatabase>((resolve, reject) => {
+      const r = indexedDB.open(nom, 5);
+      r.onupgradeneeded = () => {
+        for (const m of ["pending_inspections", "pending_defauts", "pending_portions", "pending_observations"]) {
+          r.result.createObjectStore(m, { keyPath: "localId" }).createIndex("compteId", "compteId", { unique: false });
+        }
+        r.result.createObjectStore("pending_photos", { keyPath: "cle" }).createIndex("parSaisie", "saisie", { unique: false });
+      };
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+    await new Promise<void>((resolve) => {
+      const tx = db5.transaction(["pending_observations"], "readwrite");
+      tx.objectStore("pending_observations").put({ localId: "obs-v5", compteId: "agent-A", status: "pending", createdAt: "2026-10-20T08:04:00.000Z" });
+      tx.oncomplete = () => resolve();
+    });
+    db5.close();
+    const suppressions = vi.spyOn(FauxIDBDatabase.prototype, "deleteObjectStore");
+
+    expect(await getAllPendingMisesAJour()).toEqual([]); // ouvre a la version 6 : declenche la migration
+    expect(suppressions).not.toHaveBeenCalled();
+    const apres = await contenuBrut(nom);
+    expect(apres.version).toBe(6);
+    expect(Object.keys(apres.magasins).sort()).toEqual(TOUS_LES_MAGASINS);
+    expect(apres.magasins.pending_observations).toEqual(["obs-v5"]);
+    expect(apres.indexes.pending_mises_a_jour).toContain("compteId");
+  });
 
   it("les anciens enregistrements en clair ne sont JAMAIS rendus par l'application : signales « format inconnu », comptes, conserves", async () => {
     await ouvrirAgentA();
@@ -150,14 +184,13 @@ describe("migration additive de la base locale (versions 1 a 4 -> 5)", () => {
     expect(brut.magasins.pending_observations).toEqual(["obs-1", "obs-neuve"]);
   });
 
-  it("une installation neuve cree les quatre files et le magasin des photos", async () => {
+  it("une installation neuve cree les cinq files et le magasin des photos", async () => {
     await ouvrirAgentA();
     expect(await getAllPendingObservations()).toEqual([]);
-    expect(Object.keys((await contenuBrut(nomBaseOffline(empreinte))).magasins).sort()).toEqual(
-      ["pending_defauts", "pending_inspections", "pending_observations", "pending_photos", "pending_portions"]);
+    expect(Object.keys((await contenuBrut(nomBaseOffline(empreinte))).magasins).sort()).toEqual(TOUS_LES_MAGASINS);
   });
 
-  it("rouvrir une base deja en version 5 ne touche a rien (pas de nouvelle migration, donnees intactes)", async () => {
+  it("rouvrir une base deja en version 6 ne touche a rien (pas de nouvelle migration, donnees intactes)", async () => {
     await ouvrirAgentA();
     await baseDeVersion(nomBaseOffline(empreinte), 4);
     await addPendingObservation(obs("o-1"));
@@ -166,6 +199,6 @@ describe("migration additive de la base locale (versions 1 a 4 -> 5)", () => {
     await getAllPendingObservations();
     expect(suppressions).not.toHaveBeenCalled();
     expect((await getAllPendingObservations()).map((o) => o.localId)).toEqual(["o-1"]);
-    expect((await contenuBrut(nomBaseOffline(empreinte))).version).toBe(5);
+    expect((await contenuBrut(nomBaseOffline(empreinte))).version).toBe(6);
   });
 });
