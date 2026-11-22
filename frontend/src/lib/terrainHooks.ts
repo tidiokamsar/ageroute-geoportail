@@ -1,9 +1,11 @@
+import { useSyncExternalStore } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   chargerActifs, chargerDernierReleve, chargerMiseAJour, chargerMisesAJour, chargerSuperposition,
   rejeterMiseAJour, validerMiseAJour, type CorpsProposition,
 } from "./terrainApi";
-import type { CibleType, StatutMiseAJour, TypeActif } from "./terrain";
+import { api } from "./api";
+import type { CibleType, NatureReleve, StatutMiseAJour, TypeActif } from "./terrain";
 
 /**
  * Hooks React Query du dernier relevé de terrain. Toutes les clés commencent par `["terrain", ...]` : une décision
@@ -101,3 +103,32 @@ export function useInvaliderTerrain() {
 }
 
 export type { CorpsProposition };
+
+function abonnerReseau(rappel: () => void): () => void {
+  window.addEventListener("online", rappel);
+  window.addEventListener("offline", rappel);
+  return () => { window.removeEventListener("online", rappel); window.removeEventListener("offline", rappel); };
+}
+
+/** Vrai tant que le navigateur croit avoir du réseau. Une coupure réelle se voit aussi aux requêtes qui échouent sans réponse. */
+export function useEnLigne(): boolean {
+  return useSyncExternalStore(abonnerReseau, () => navigator.onLine, () => true);
+}
+
+/**
+ * Toutes les photos d'un relevé, par les routes EXISTANTES de chaque nature (le contrat du dernier relevé ne rend que la
+ * première, en vignette). Lue à la demande seulement. Une portion de roulage n'a pas de photo propre.
+ */
+export function useFichiersPhotos(nature: NatureReleve, id: string, actif: boolean) {
+  return useQuery({
+    queryKey: [...CLE_TERRAIN, "photos", nature, id],
+    enabled: actif && nature !== "PORTION",
+    retry: false,
+    queryFn: async ({ signal }): Promise<string[]> => {
+      if (nature === "INSPECTION") return ((await api.get<{ photos?: string[] }>(`/inspections/${encodeURIComponent(id)}`, { signal })).data.photos) ?? [];
+      const chemin = nature === "DEFAUT" ? "defauts" : "observations";
+      const { data } = await api.get<{ medias?: { chemin: string }[] }>(`/v2/${chemin}/${encodeURIComponent(id)}`, { signal });
+      return (data.medias ?? []).map((m) => m.chemin);
+    },
+  });
+}

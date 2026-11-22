@@ -37,7 +37,7 @@ export async function chargerCarte(opts: { bbox: Bbox; depuis: string; signal?: 
   let curseur: string | null = null;
   let pages = 0;
   do {
-    const { data } = await api.get<ReponseCarte>(`${BASE}/carte`, {
+    const { data }: { data: ReponseCarte } = await api.get<ReponseCarte>(`${BASE}/carte`, {
       params: { bbox: formaterBbox(opts.bbox), depuis: opts.depuis, limite: LIMITE_PAGE_CARTE, ...(curseur ? { curseur } : {}) },
       signal: opts.signal,
     });
@@ -63,7 +63,7 @@ export async function chargerSuperposition(opts: { regionId?: number; signal?: A
   let curseur: string | null = null;
   let pages = 0;
   do {
-    const { data } = await api.get<ReponseSuperposition>(`${BASE}/superposition`, {
+    const { data }: { data: ReponseSuperposition } = await api.get<ReponseSuperposition>(`${BASE}/superposition`, {
       params: { limite: 500, ...(opts.regionId != null ? { regionId: opts.regionId } : {}), ...(curseur ? { curseur } : {}) },
       signal: opts.signal,
     });
