@@ -95,6 +95,10 @@ export type CodeErreurTerrain =
   | "INTROUVABLE"
   | "RELEVE_NON_RATTACHE"
   | "RELEVE_NON_RETENU"
+  | "RELEVE_PLUS_RETENU"
+  | "CIBLE_SUPPRIMEE"
+  | "OFFICIEL_MODIFIE_DEPUIS_LA_PROPOSITION"
+  | "MODULE_NON_AUTORISE"
   | "VALEUR_NON_AUTORISEE"
   | "DATE_DE_CONSTAT_FUTURE"
   | "OFFICIEL_PLUS_RECENT"
@@ -111,6 +115,11 @@ export const STATUT_HTTP: Record<CodeErreurTerrain, number> = {
   INTROUVABLE: 404,
   RELEVE_NON_RATTACHE: 422,
   RELEVE_NON_RETENU: 422,
+  // A la VALIDATION : le releve ou la cible ont change depuis la proposition (409 : un etat, pas un contenu).
+  RELEVE_PLUS_RETENU: 409,
+  CIBLE_SUPPRIMEE: 409,
+  OFFICIEL_MODIFIE_DEPUIS_LA_PROPOSITION: 409,
+  MODULE_NON_AUTORISE: 403,
   VALEUR_NON_AUTORISEE: 422,
   DATE_DE_CONSTAT_FUTURE: 422,
   OFFICIEL_PLUS_RECENT: 409,
@@ -186,6 +195,53 @@ export function releveAffichable(r: EtatReleve): boolean {
 
 export function releveProposable(r: EtatReleve): boolean {
   return releveAffichable(r) && validationDuReleve(r.type, r.statutBrut) !== "A_CORRIGER";
+}
+
+// ------------------------------------------------------------------ le releve d'origine, relu a la decision
+
+/** Ce que l'on sait d'un releve au moment de decider : de quoi dire s'il fonde encore une mise a jour. */
+export interface ReleveEtat {
+  type: TypeReleve;
+  statutBrut: string | null;
+  supprime: boolean;
+  remplace: boolean;
+  tronconId: string | null;
+  ouvrageId: string | null;
+  chantierId: string | null;
+  /** Portion : une portion importee ou decoupee n'est pas un releve de terrain. */
+  deTerrain: boolean;
+}
+
+export type MotifReleve =
+  | "RELEVE_INTROUVABLE" | "RELEVE_SUPPRIME" | "PORTION_REMPLACEE" | "RELEVE_REJETE" | "RELEVE_BROUILLON"
+  | "RELEVE_A_CORRIGER" | "RELEVE_RATTACHE_AILLEURS" | "NON_ISSU_DU_TERRAIN";
+
+export type DiagnosticReleve = { retenu: true } | { retenu: false; motif: MotifReleve; explication: string };
+
+/** Un releve d'actif (ouvrage, chantier) ne decrit pas le troncon lui-meme. */
+export function releveRattacheA(r: Pick<ReleveEtat, "tronconId" | "ouvrageId" | "chantierId">, cible: TypeCible, id: string): boolean {
+  return cible === "TRONCON" ? r.tronconId === id && r.ouvrageId === null && r.chantierId === null : r.ouvrageId === id;
+}
+
+/**
+ * LE RELEVE FONDE-T-IL ENCORE LA MISE A JOUR ?
+ *
+ * Le releve est controle a la PROPOSITION, mais il peut changer ensuite : rejete par un responsable, supprime, remplace, rattache a un
+ * autre troncon. Sans cette relecture, une valeur officielle serait ecrite sur la foi d'un releve qu'un responsable a ecarte. La meme
+ * regle gouverne la validation (409), la superposition (le constat ne s'affiche plus) et `perimee`.
+ */
+export function diagnosticReleve(r: ReleveEtat | null, cible: TypeCible, cibleId: string): DiagnosticReleve {
+  const non = (motif: MotifReleve, explication: string): DiagnosticReleve => ({ retenu: false, motif, explication });
+  if (r === null) return non("RELEVE_INTROUVABLE", "Le relevé d'origine n'existe plus.");
+  if (r.supprime) return non("RELEVE_SUPPRIME", "Le relevé d'origine a été supprimé depuis la proposition.");
+  if (r.remplace) return non("PORTION_REMPLACEE", "La portion d'origine a été remplacée par une version plus récente.");
+  if (!r.deTerrain) return non("NON_ISSU_DU_TERRAIN", "La portion d'origine n'est pas un relevé de terrain.");
+  const v = validationDuReleve(r.type, r.statutBrut);
+  if (v === "REJETE") return non("RELEVE_REJETE", "Le relevé d'origine a été rejeté par un responsable depuis la proposition.");
+  if (r.type === "OBSERVATION" && (r.statutBrut === "BROUILLON" || r.statutBrut === null)) return non("RELEVE_BROUILLON", "Le relevé d'origine est redevenu un brouillon.");
+  if (v === "A_CORRIGER") return non("RELEVE_A_CORRIGER", "Le relevé d'origine a été renvoyé en correction.");
+  if (!releveRattacheA(r, cible, cibleId)) return non("RELEVE_RATTACHE_AILLEURS", "Le relevé d'origine n'est plus rattaché à cette cible.");
+  return { retenu: true };
 }
 
 // ------------------------------------------------------------------ dates

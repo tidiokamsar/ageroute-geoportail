@@ -234,7 +234,7 @@ terrainV2Router.get("/mises-a-jour", requireAuth, requireModuleAccess("inspectio
       return;
     }
     res.json(await lister({ ...p.data }, user, regions));
-  } catch (err) { next(err); }
+  } catch (err) { repondreErreur(err, res, next); }
 });
 
 /**

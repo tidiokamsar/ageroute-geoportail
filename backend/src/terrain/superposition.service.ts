@@ -13,7 +13,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { choisirConstatAffiche, type Champ, type Emprise } from "./regles";
-import { cleCible, fraicheurPour } from "./mises-a-jour.service";
+import { cleCible, cleReleve, etatDuReleve, fraicheurPour, lireReleves } from "./mises-a-jour.service";
 
 export interface ConstatAffiche {
   miseAJourId: string;
@@ -35,6 +35,7 @@ export interface CibleLue {
 }
 
 const TYPE_DE_RELEVE_EN_MAJUSCULES = (t: string) => t.toUpperCase();
+const TYPES_PAR_NOM: Record<string, "OBSERVATION" | "DEFAUT" | "INSPECTION" | "PORTION"> = { Observation: "OBSERVATION", Defaut: "DEFAUT", Inspection: "INSPECTION", Portion: "PORTION" };
 
 /**
  * Le constat affiche de chaque champ de chaque cible : les propositions A_VALIDER non perimees, la plus recente par date de constat
@@ -58,8 +59,17 @@ export async function constatsAffiches(cibles: readonly CibleLue[]): Promise<Map
   });
   if (propositions.length === 0) return sortie;
 
+  // Un constat dont le releve a ete rejete, supprime ou rattache ailleurs ne s'affiche plus : meme regle que la validation (409).
+  const releves = await lireReleves(prisma, propositions.map((p) => ({ type: TYPES_PAR_NOM[p.releveType] ?? "OBSERVATION", id: p.releveId })));
+  const retenues = propositions.filter((p) => etatDuReleve(
+    releves.get(cleReleve(TYPES_PAR_NOM[p.releveType] ?? "OBSERVATION", p.releveId)) ?? null,
+    p.entityType === "Ouvrage" ? "OUVRAGE" : "TRONCON",
+    (p.tronconId ?? p.ouvrageId) as string,
+  ).retenu);
+  if (retenues.length === 0) return sortie;
+
   const parCle = new Map<string, { entityType: string; id: string; champ: string; liste: typeof propositions }>();
-  for (const p of propositions) {
+  for (const p of retenues) {
     const id = (p.tronconId ?? p.ouvrageId) as string;
     const cle = cleCible(p.entityType, id, p.champ);
     (parCle.get(cle) ?? parCle.set(cle, { entityType: p.entityType, id, champ: p.champ, liste: [] }).get(cle)!).liste.push(p);

@@ -20,8 +20,8 @@ import { logAuditTransactionnelle } from "../utils/audit";
 import { verdictDelegation } from "../governance/delegation.service";
 import {
   CIBLE_DE_ENTITE, ENTITE_DE_CIBLE, ErreurTerrain, RELEVE_DE_TYPE, TYPE_DE_RELEVE, erreurDeVerdict,
-  estDansLeFutur, releveProposable, valeurAutorisee, verdictDecision, verdictFraicheur,
-  type Champ, type ConstatValideConnu, type OfficielObserve, type Proposition, type TypeCible, type TypeReleve,
+  diagnosticReleve, estDansLeFutur, releveProposable, releveRattacheA, validationDuReleve, valeurAutorisee, verdictDecision, verdictFraicheur,
+  type Champ, type ConstatValideConnu, type MotifReleve, type OfficielObserve, type Proposition, type ReleveEtat, type TypeCible, type TypeReleve,
 } from "./regles";
 
 type Client = PrismaClient | Prisma.TransactionClient;
@@ -44,7 +44,8 @@ export interface MiseAJourVue {
   valeurOfficielleAvant: string | null;
   /** Valeur officielle COURANTE (colonne), a cote de celle du moment de la proposition. */
   valeurOfficielleCourante: string | null;
-  releve: { type: TypeReleve; id: string };
+  /** `etat` : ce que le releve est devenu depuis la proposition (rejete, supprime, rattache ailleurs...), relu a chaque lecture. */
+  releve: { type: TypeReleve; id: string; etat: EtatReleveVue | null };
   auteur: { id: string; nom: string };
   constateLe: string;
   commentaire: string | null;
@@ -67,7 +68,7 @@ export function regionDeLigne(l: Pick<LigneMiseAJour, "troncon" | "ouvrage">): n
   return l.troncon?.regionId ?? l.ouvrage?.regionId ?? null;
 }
 
-function vue(l: LigneMiseAJour, perimee: boolean): MiseAJourVue {
+function vue(l: LigneMiseAJour, perimee: boolean, etatReleve: EtatReleveVue | null): MiseAJourVue {
   const type = CIBLE_DE_ENTITE[l.entityType] ?? "TRONCON";
   return {
     id: l.id,
@@ -77,12 +78,13 @@ function vue(l: LigneMiseAJour, perimee: boolean): MiseAJourVue {
     valeurProposee: l.valeurProposee,
     valeurOfficielleAvant: l.valeurOfficielleAvant,
     valeurOfficielleCourante: valeurCourante(l),
-    releve: { type: TYPE_DE_RELEVE[l.releveType] ?? "OBSERVATION", id: l.releveId },
+    releve: { type: TYPE_DE_RELEVE[l.releveType] ?? "OBSERVATION", id: l.releveId, etat: etatReleve },
     auteur: { id: l.auteur.id, nom: l.auteur.nomComplet },
     constateLe: l.constateLe.toISOString(),
     commentaire: l.commentaire,
     statut: l.statut as MiseAJourVue["statut"],
-    perimee,
+    // Plus validable : une valeur officielle plus recente existe, OU le releve d'origine ne fonde plus la proposition.
+    perimee: perimee || (l.statut === "A_VALIDER" && etatReleve !== null && !etatReleve.retenu),
     decision: l.statut === "A_VALIDER" || !l.decidePar || !l.decideLe ? null : {
       par: { id: l.decidePar.id, nom: l.decidePar.nomComplet },
       le: l.decideLe.toISOString(),
@@ -150,55 +152,69 @@ export async function fraicheurPour(
 
 // ------------------------------------------------------------------ releve d'origine
 
-interface ReleveLu {
-  type: TypeReleve;
+export interface ReleveLu extends ReleveEtat {
   id: string;
   auteurId: string;
   /** Date du constat, ou `null` quand le releve n'en porte pas (portion sans date d'observation). */
   constateLe: Date | null;
-  statutBrut: string | null;
-  supprime: boolean;
-  remplace: boolean;
-  tronconId: string | null;
-  ouvrageId: string | null;
-  /** Lien a un chantier : un releve de chantier n'est pas un releve du troncon proprement dit. */
-  chantierId: string | null;
   missionId: string | null;
-  /** Portion seulement : une portion importee n'est pas un releve de terrain. */
-  deTerrain: boolean;
+}
+
+export interface RefReleve { type: TypeReleve; id: string }
+export const cleReleve = (type: TypeReleve, id: string): string => `${type}:${id}`;
+
+/** Les releves d'un lot de references : UNE requete par type, quel que soit le nombre de references. */
+export async function lireReleves(client: Client, refs: readonly RefReleve[]): Promise<Map<string, ReleveLu>> {
+  const sortie = new Map<string, ReleveLu>();
+  const ids = (t: TypeReleve) => [...new Set(refs.filter((r) => r.type === t).map((r) => r.id))];
+  const [obs, def, ins, por] = await Promise.all([
+    ids("OBSERVATION").length === 0 ? [] : client.observation.findMany({
+      where: { id: { in: ids("OBSERVATION") } },
+      select: { id: true, agentId: true, observeA: true, statut: true, deletedAt: true, tronconId: true, ouvrageId: true, chantierId: true, missionId: true },
+    }),
+    ids("DEFAUT").length === 0 ? [] : client.defaut.findMany({
+      where: { id: { in: ids("DEFAUT") } },
+      select: { id: true, constateParId: true, constateA: true, statutValidation: true, deletedAt: true, tronconId: true, ouvrageId: true, missionId: true },
+    }),
+    ids("INSPECTION").length === 0 ? [] : client.inspection.findMany({
+      where: { id: { in: ids("INSPECTION") } },
+      select: { id: true, inspecteurId: true, dateInspection: true, statutValidation: true, deletedAt: true, tronconId: true, ouvrageId: true, missionId: true },
+    }),
+    ids("PORTION").length === 0 ? [] : client.portion.findMany({
+      where: { id: { in: ids("PORTION") } },
+      select: { id: true, creeParId: true, observeeLe: true, statutValidation: true, deletedAt: true, remplaceeLe: true, tronconId: true, origine: true },
+    }),
+  ]);
+  for (const o of obs) sortie.set(cleReleve("OBSERVATION", o.id), { type: "OBSERVATION", id: o.id, auteurId: o.agentId, constateLe: o.observeA, statutBrut: o.statut, supprime: o.deletedAt !== null, remplace: false, tronconId: o.tronconId, ouvrageId: o.ouvrageId, chantierId: o.chantierId, missionId: o.missionId, deTerrain: true });
+  for (const d of def) sortie.set(cleReleve("DEFAUT", d.id), { type: "DEFAUT", id: d.id, auteurId: d.constateParId, constateLe: d.constateA, statutBrut: d.statutValidation, supprime: d.deletedAt !== null, remplace: false, tronconId: d.tronconId, ouvrageId: d.ouvrageId, chantierId: null, missionId: d.missionId, deTerrain: true });
+  for (const i of ins) sortie.set(cleReleve("INSPECTION", i.id), { type: "INSPECTION", id: i.id, auteurId: i.inspecteurId, constateLe: i.dateInspection, statutBrut: i.statutValidation, supprime: i.deletedAt !== null, remplace: false, tronconId: i.tronconId, ouvrageId: i.ouvrageId, chantierId: null, missionId: i.missionId, deTerrain: true });
+  for (const p of por) sortie.set(cleReleve("PORTION", p.id), { type: "PORTION", id: p.id, auteurId: p.creeParId, constateLe: p.observeeLe, statutBrut: p.statutValidation, supprime: p.deletedAt !== null, remplace: p.remplaceeLe !== null, tronconId: p.tronconId, ouvrageId: null, chantierId: null, missionId: null, deTerrain: p.origine === "SAISIE_TERRAIN" });
+  return sortie;
 }
 
 async function lireReleve(client: Client, type: TypeReleve, id: string): Promise<ReleveLu | null> {
-  switch (type) {
-    case "OBSERVATION": {
-      const o = await client.observation.findUnique({
-        where: { id },
-        select: { id: true, agentId: true, observeA: true, statut: true, deletedAt: true, tronconId: true, ouvrageId: true, chantierId: true, missionId: true },
-      });
-      return o && { type, id: o.id, auteurId: o.agentId, constateLe: o.observeA, statutBrut: o.statut, supprime: o.deletedAt !== null, remplace: false, tronconId: o.tronconId, ouvrageId: o.ouvrageId, chantierId: o.chantierId, missionId: o.missionId, deTerrain: true };
-    }
-    case "DEFAUT": {
-      const d = await client.defaut.findUnique({
-        where: { id },
-        select: { id: true, constateParId: true, constateA: true, statutValidation: true, deletedAt: true, tronconId: true, ouvrageId: true, missionId: true },
-      });
-      return d && { type, id: d.id, auteurId: d.constateParId, constateLe: d.constateA, statutBrut: d.statutValidation, supprime: d.deletedAt !== null, remplace: false, tronconId: d.tronconId, ouvrageId: d.ouvrageId, chantierId: null, missionId: d.missionId, deTerrain: true };
-    }
-    case "INSPECTION": {
-      const i = await client.inspection.findUnique({
-        where: { id },
-        select: { id: true, inspecteurId: true, dateInspection: true, statutValidation: true, deletedAt: true, tronconId: true, ouvrageId: true, missionId: true },
-      });
-      return i && { type, id: i.id, auteurId: i.inspecteurId, constateLe: i.dateInspection, statutBrut: i.statutValidation, supprime: i.deletedAt !== null, remplace: false, tronconId: i.tronconId, ouvrageId: i.ouvrageId, chantierId: null, missionId: i.missionId, deTerrain: true };
-    }
-    case "PORTION": {
-      const p = await client.portion.findUnique({
-        where: { id },
-        select: { id: true, creeParId: true, observeeLe: true, statutValidation: true, deletedAt: true, remplaceeLe: true, tronconId: true, origine: true },
-      });
-      return p && { type, id: p.id, auteurId: p.creeParId, constateLe: p.observeeLe, statutBrut: p.statutValidation, supprime: p.deletedAt !== null, remplace: p.remplaceeLe !== null, tronconId: p.tronconId, ouvrageId: null, chantierId: null, missionId: null, deTerrain: p.origine === "SAISIE_TERRAIN" };
-    }
-  }
+  return (await lireReleves(client, [{ type, id }])).get(cleReleve(type, id)) ?? null;
+}
+
+/**
+ * L'etat d'un releve tel que le voit le VALIDEUR : la file lui dit si le releve a ete rejete, supprime ou rattache ailleurs depuis la
+ * proposition, au lieu de le lui laisser deviner.
+ */
+export interface EtatReleveVue {
+  validation: "A_VALIDER" | "VALIDE" | "REJETE" | "A_CORRIGER" | null;
+  retenu: boolean;
+  motif: MotifReleve | null;
+  explication: string | null;
+}
+
+export function etatDuReleve(r: ReleveLu | null, cible: TypeCible, cibleId: string): EtatReleveVue {
+  const d = diagnosticReleve(r, cible, cibleId);
+  return {
+    validation: r ? validationDuReleve(r.type, r.statutBrut) : null,
+    retenu: d.retenu,
+    motif: d.retenu ? null : d.motif,
+    explication: d.retenu ? null : d.explication,
+  };
 }
 
 /** Un INSPECTEUR ne voit que ses releves et ceux de ses missions (meme regle que `/v2/observations` et `/v2/defauts`). */
@@ -211,12 +227,6 @@ async function releveVisible(client: Client, r: ReleveLu, user: { id: string; ro
     select: { id: true },
   });
   return m !== null;
-}
-
-/** Le releve vise-t-il bien cette cible ? Un releve d'actif (ouvrage, chantier) ne decrit pas le troncon lui-meme. */
-function releveRattache(r: ReleveLu, cible: TypeCible, id: string): boolean {
-  if (cible === "TRONCON") return r.tronconId === id && r.ouvrageId === null && r.chantierId === null;
-  return r.ouvrageId === id;
 }
 
 // ------------------------------------------------------------------ proposer
@@ -254,7 +264,7 @@ export async function proposer(
   if (deja) {
     if (deja.auteurId !== user.id) throw new ErreurTerrain("OPERATION_NON_AUTORISEE", "Cette clé d'opération appartient à un autre compte.");
     if (!memeContenu(deja, p)) throw new ErreurTerrain("CLE_REUTILISEE", "Cette clé d'opération a déjà servi pour une autre proposition.", { miseAJourId: deja.id });
-    return { miseAJour: vue(deja, false), cree: false };
+    return { miseAJour: vue(deja, false, etatDuReleve(await lireReleve(tx, TYPE_DE_RELEVE[deja.releveType] ?? "OBSERVATION", deja.releveId), CIBLE_DE_ENTITE[deja.entityType] ?? "TRONCON", (deja.tronconId ?? deja.ouvrageId) as string)), cree: false };
   }
 
   // 2. La cible. Introuvable, supprimee : 404 (le masque territorial est pose par la route, avant).
@@ -273,7 +283,7 @@ export async function proposer(
   // 3. Le releve : existe, visible du compte, rattache a cette cible.
   const releve = await lireReleve(tx, p.releve.type, p.releve.id);
   if (!releve || !(await releveVisible(tx, releve, user))) throw new ErreurTerrain("INTROUVABLE", "Relevé introuvable.", { reference: "releve" });
-  if (!releveRattache(releve, p.cible.type, p.cible.id)) {
+  if (!releveRattacheA(releve, p.cible.type, p.cible.id)) {
     throw new ErreurTerrain("RELEVE_NON_RATTACHE", "Ce relevé n'est pas rattaché à cette cible : un responsable doit d'abord confirmer le rattachement.", { releve: p.releve });
   }
   if (!releve.deTerrain) throw new ErreurTerrain("RELEVE_NON_RETENU", "Cette portion n'est pas un relevé de terrain (import ou découpe) : elle ne peut pas fonder une mise à jour.");
@@ -334,7 +344,7 @@ export async function proposer(
     after: { cible: { type: p.cible.type, id: p.cible.id }, champ: p.champ, valeurProposee: p.valeur, valeurOfficielleAvant, releve: p.releve, constateLe: cree.constateLe.toISOString(), statut: "A_VALIDER" },
     ipAddress: options.ip,
   });
-  return { miseAJour: vue(cree, false), cree: true };
+  return { miseAJour: vue(cree, false, etatDuReleve(releve, p.cible.type, p.cible.id)), cree: true };
 }
 
 /** Version autonome, avec sa propre transaction. Une course sur la cle d'idempotence est rejouee UNE fois : la seconde lecture voit la premiere. */
@@ -422,12 +432,23 @@ export async function trancher(
         ipAddress: options.ip,
       });
       const apres = await tx.miseAJourTerrain.findUniqueOrThrow({ where: { id: ligne.id }, include: INCLUDE });
-      return { miseAJour: vue(apres, false) };
+      return { miseAJour: vue(apres, false, etatDuReleve(await lireReleve(tx, TYPE_DE_RELEVE[apres.releveType] ?? "OBSERVATION", apres.releveId), cible, cibleId)) };
     }
 
     // VALIDE : la fraicheur est relue SOUS le verrou, jamais sur la lecture d'avant la transaction.
     const courant = await tx.miseAJourTerrain.findUniqueOrThrow({ where: { id: ligne.id }, include: INCLUDE });
     if (courant.statut !== "A_VALIDER") throw new ErreurTerrain("DECISION_CONCURRENTE", "Un autre responsable a tranché pendant votre décision. Rechargez la file.");
+    // LA CIBLE ET LE RELEVE SONT RELUS SOUS LE VERROU : ils ont pu changer depuis la proposition. Une valeur officielle ne s'ecrit pas sur la
+    // foi d'un releve qu'un responsable a rejete, d'un releve supprime ou rattache ailleurs, ni sur un troncon supprime logiquement.
+    const vivante = cible === "TRONCON"
+      ? await tx.troncon.findFirst({ where: { id: cibleId, deletedAt: null }, select: { id: true } })
+      : await tx.ouvrage.findFirst({ where: { id: cibleId, deletedAt: null }, select: { id: true } });
+    if (!vivante) throw new ErreurTerrain("CIBLE_SUPPRIMEE", "La cible a été supprimée depuis la proposition : la valeur officielle ne peut plus être écrite. Rejetez la proposition avec un motif.", { reference: "cible" });
+    const releveLu = await lireReleve(tx, TYPE_DE_RELEVE[courant.releveType] ?? "OBSERVATION", courant.releveId);
+    const diag = diagnosticReleve(releveLu, cible, cibleId);
+    if (!diag.retenu) {
+      throw new ErreurTerrain("RELEVE_PLUS_RETENU", diag.explication, { explication: diag.explication, motif: diag.motif, releve: { type: TYPE_DE_RELEVE[courant.releveType] ?? "OBSERVATION", id: courant.releveId } });
+    }
     const f = (await fraicheurPour(tx, [{ entityType: ligne.entityType, id: cibleId, champ }])).get(cleCible(ligne.entityType, cibleId, champ));
     const fraicheur = verdictFraicheur(
       { constateLe: courant.constateLe },
@@ -490,7 +511,7 @@ export async function trancher(
       ipAddress: options.ip,
     });
     const apres = await tx.miseAJourTerrain.findUniqueOrThrow({ where: { id: ligne.id }, include: INCLUDE });
-    return { miseAJour: vue(apres, false), officiel: { champ, avant, apres: ligne.valeurProposee } };
+    return { miseAJour: vue(apres, false, etatDuReleve(await lireReleve(tx, TYPE_DE_RELEVE[apres.releveType] ?? "OBSERVATION", apres.releveId), cible, cibleId)), officiel: { champ, avant, apres: ligne.valeurProposee } };
   }, { timeout: 30_000 });
 }
 
@@ -522,6 +543,11 @@ export async function lister(
   // Un inspecteur ne voit que ses propositions.
   if (compte.role !== "ADMIN" && compte.role !== "GESTIONNAIRE") conditions.push({ auteurId: compte.id });
 
+  // Un curseur est retrouve DANS le meme filtre : l'identifiant d'une proposition etrangere ne donne pas une page differente d'un inconnu.
+  if (filtres.curseur) {
+    const existe = await prisma.miseAJourTerrain.findFirst({ where: { AND: [...conditions, { id: filtres.curseur }] }, select: { id: true } });
+    if (!existe) throw new ErreurTerrain("PARAMETRES_INVALIDES", "Curseur invalide.", { curseur: "curseur invalide" });
+  }
   const lignes = await prisma.miseAJourTerrain.findMany({
     where: { AND: conditions },
     include: INCLUDE,
@@ -531,8 +557,9 @@ export async function lister(
   });
   const page = lignes.slice(0, filtres.limite);
   const fraicheur = await fraicheurPour(prisma, page.filter((l) => l.statut === "A_VALIDER").map((l) => ({ entityType: l.entityType, id: (l.tronconId ?? l.ouvrageId) as string, champ: l.champ })));
+  const releves = await lireReleves(prisma, page.map((l) => ({ type: TYPE_DE_RELEVE[l.releveType] ?? "OBSERVATION", id: l.releveId })));
   return {
-    items: page.map((l) => vue(l, estPerimee(l, fraicheur))),
+    items: page.map((l) => vue(l, estPerimee(l, fraicheur), etatDuReleve(releves.get(cleReleve(TYPE_DE_RELEVE[l.releveType] ?? "OBSERVATION", l.releveId)) ?? null, CIBLE_DE_ENTITE[l.entityType] ?? "TRONCON", (l.tronconId ?? l.ouvrageId) as string))),
     suivant: lignes.length > filtres.limite ? page[page.length - 1].id : null,
   };
 }
@@ -553,6 +580,7 @@ export interface DetailMiseAJour extends MiseAJourVue {
 export async function detail(id: string): Promise<{ detail: DetailMiseAJour; regionId: number | null; auteurId: string } | null> {
   const l = await prisma.miseAJourTerrain.findUnique({ where: { id }, include: INCLUDE });
   if (!l) return null;
+  const releveLu = await lireReleve(prisma, TYPE_DE_RELEVE[l.releveType] ?? "OBSERVATION", l.releveId);
   const [fraicheur, historique] = await Promise.all([
     fraicheurPour(prisma, [{ entityType: l.entityType, id: (l.tronconId ?? l.ouvrageId) as string, champ: l.champ }]),
     prisma.miseAJourTerrainHistorique.findMany({
@@ -564,7 +592,7 @@ export async function detail(id: string): Promise<{ detail: DetailMiseAJour; reg
     regionId: regionDeLigne(l),
     auteurId: l.auteurId,
     detail: {
-      ...vue(l, estPerimee(l, fraicheur)),
+      ...vue(l, estPerimee(l, fraicheur), etatDuReleve(releveLu, CIBLE_DE_ENTITE[l.entityType] ?? "TRONCON", (l.tronconId ?? l.ouvrageId) as string)),
       historique: historique.map((h) => ({
         evenement: h.evenement, statutAvant: h.statutAvant, statutApres: h.statutApres, acteur: { id: h.acteur.id, nom: h.acteur.nomComplet },
         valeurProposee: h.valeurProposee, valeurOfficielle: h.valeurOfficielle, valeurOfficielleApres: h.valeurOfficielleApres, motif: h.motif, le: h.createdAt.toISOString(),

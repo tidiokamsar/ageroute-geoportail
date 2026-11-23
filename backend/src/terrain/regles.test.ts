@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   CHAMPS_PAR_CIBLE, VALEURS_PAR_CHAMP, champAutorise, choisirConstatAffiche, decoderCurseurDate, encoderCurseurDate, estDansLeFutur,
   instantDeClassement, lireDepuis, lireEmprise, plusRecent, releveAffichable, releveProposable, schemaProposition, validationDuReleve,
-  valeurAutorisee, verdictDecision, verdictFraicheur, STATUT_HTTP, ErreurTerrain,
+  valeurAutorisee, verdictDecision, verdictFraicheur, STATUT_HTTP, ErreurTerrain, diagnosticReleve,
 } from "./regles";
 
 const D = (s: string) => new Date(s);
@@ -257,5 +257,40 @@ describe("curseurs, emprise, fenetre", () => {
     expect(lireDepuis("2020-01-01T00:00:00Z", MAINTENANT)?.toISOString()).toBe("2025-11-04T12:00:00.000Z");
     expect(lireDepuis("2027-01-01T00:00:00Z", MAINTENANT)).toBeNull();
     expect(lireDepuis("hier", MAINTENANT)).toBeNull();
+  });
+});
+
+describe("le releve d'origine est relu a la decision (revue F1, M1)", () => {
+  const ok = { type: "OBSERVATION" as const, statutBrut: "PROPOSEE", supprime: false, remplace: false, tronconId: "t-1", ouvrageId: null, chantierId: null, deTerrain: true };
+
+  it("un releve intact et rattache fonde encore la mise a jour", () => {
+    expect(diagnosticReleve(ok, "TRONCON", "t-1")).toEqual({ retenu: true });
+    expect(diagnosticReleve({ ...ok, tronconId: null, ouvrageId: "o-1" }, "OUVRAGE", "o-1")).toEqual({ retenu: true });
+  });
+
+  it("rejete, supprime, remplace, brouillon, a corriger, importe, rattache ailleurs : plus retenu, avec son motif et une explication", () => {
+    const cas: Array<[Partial<typeof ok>, string]> = [
+      [{ statutBrut: "REJETEE" }, "RELEVE_REJETE"],
+      [{ supprime: true }, "RELEVE_SUPPRIME"],
+      [{ type: "PORTION", statutBrut: "A_VALIDER", remplace: true }, "PORTION_REMPLACEE"],
+      [{ statutBrut: "BROUILLON" }, "RELEVE_BROUILLON"],
+      [{ type: "DEFAUT", statutBrut: "A_CORRIGER" }, "RELEVE_A_CORRIGER"],
+      [{ type: "PORTION", statutBrut: "A_VALIDER", deTerrain: false }, "NON_ISSU_DU_TERRAIN"],
+      [{ tronconId: "t-2" }, "RELEVE_RATTACHE_AILLEURS"],
+      [{ ouvrageId: "o-1" }, "RELEVE_RATTACHE_AILLEURS"],
+      [{ chantierId: "c-1" }, "RELEVE_RATTACHE_AILLEURS"],
+    ];
+    for (const [delta, motif] of cas) {
+      const d = diagnosticReleve({ ...ok, ...delta } as never, "TRONCON", "t-1");
+      expect(d, motif).toMatchObject({ retenu: false, motif });
+      expect(d.retenu === false && d.explication.length, motif).toBeGreaterThan(20);
+    }
+    expect(diagnosticReleve(null, "TRONCON", "t-1")).toMatchObject({ retenu: false, motif: "RELEVE_INTROUVABLE" });
+  });
+
+  it("les nouveaux refus de validation sont des 409 (un etat), jamais des 422 ni des 404", () => {
+    expect(STATUT_HTTP.RELEVE_PLUS_RETENU).toBe(409);
+    expect(STATUT_HTTP.CIBLE_SUPPRIMEE).toBe(409);
+    expect(STATUT_HTTP.OFFICIEL_MODIFIE_DEPUIS_LA_PROPOSITION).toBe(409);
   });
 });

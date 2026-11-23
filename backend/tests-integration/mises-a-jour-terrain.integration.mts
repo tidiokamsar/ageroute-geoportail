@@ -580,6 +580,55 @@ async function main() {
   const supSync = (await get(T.agent2, "/api/v2/terrain/superposition")).body.elements.find((e: { id: string }) => e.id === T3);
   verifier("L10 la proposition synchronisee s'affiche comme constatee des la synchronisation, sans changer l'officiel", supSync?.etatConstate === "MAUVAIS" && supSync.etatOfficiel === t3AvantSync && supSync.champs.etat.constatePar.id === agent.id, supSync);
 
+  // ================================================================ R. Corrections apres la revue independante (lot F1)
+  console.log("\n== R. corrections apres revue ==");
+  const supDe = async (id: string, token = T.agent2) => (await get(token, "/api/v2/terrain/superposition?limite=500")).body.elements?.find((e: { id: string }) => e.id === id);
+  const miseAJour = async (id: string, token = T.chef) => (await get(token, `/api/v2/terrain/mises-a-jour/${id}`)).body;
+
+  // ---- M1 : la validation relit le releve d'origine et la cible, sous le verrou
+  const mkTr = (code: string, lon: number, lat: number, etat = "BON") => mkTroncon(code, R1, lon, lat, etat);
+  const T5 = await mkTr("F1-T5", -13.30, 9.70), T6 = await mkTr("F1-T6", -13.20, 9.70), T7 = await mkTr("F1-T7", -13.10, 9.70), T8 = await mkTr("F1-T8", -13.00, 9.70);
+  const obsM1 = await mkObs({ agentId: agent.id, observeA: J(3), tronconId: T5, missionId: mission.id, lon: -13.29, lat: 9.7 });
+  const propM1 = await proposer(T.agent, { cible: { type: "TRONCON", id: T5 }, valeur: "CRITIQUE", releve: { type: "OBSERVATION", id: obsM1.id } });
+  verifier("R-M1.0 proposition creee, le releve est expose au validateur (etat retenu)", propM1.status === 201 && propM1.body.releve?.etat?.retenu === true, propM1.body.releve);
+  await prisma.observation.update({ where: { id: obsM1.id }, data: { statut: "REJETEE" } });
+  verifier("R-M1.1 releve REJETE apres la proposition : la superposition ne montre plus le constat", !(await supDe(T5))?.champs?.etat, await supDe(T5));
+  const lueM1 = await miseAJour(propM1.body.id);
+  verifier("R-M1.2 la file expose l'etat du releve et marque la proposition perimee", lueM1.releve?.etat?.retenu === false && lueM1.releve.etat.validation === "REJETE" && lueM1.perimee === true, lueM1.releve);
+  const valM1 = await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM1.body.id}/valider`, {});
+  verifier("R-M1.3 valider une proposition dont le releve a ete rejete : 409 RELEVE_PLUS_RETENU avec explication, colonne intacte", valM1.status === 409 && valM1.body.code === "RELEVE_PLUS_RETENU" && /rejet/i.test(valM1.body.explication ?? ""), valM1.body);
+  verifier("R-M1.3 la colonne officielle de T5 n'a pas change, aucune qualite ecrite", (await etatOfficiel(T5)).etat === "BON" && (await qualite(T5, "etat")).length === 0);
+  verifier("R-M1.4 le rejet de la proposition reste permis", (await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM1.body.id}/rejeter`, { motif: "Releve rejete" })).status === 200);
+
+  const obsM1b = await mkObs({ agentId: agent.id, observeA: J(3), tronconId: T6, missionId: mission.id, lon: -13.19, lat: 9.7 });
+  const propM1b = await proposer(T.agent, { cible: { type: "TRONCON", id: T6 }, valeur: "CRITIQUE", releve: { type: "OBSERVATION", id: obsM1b.id } });
+  await prisma.observation.update({ where: { id: obsM1b.id }, data: { deletedAt: new Date() } });
+  const valM1b = await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM1b.body.id}/valider`, {});
+  verifier("R-M1.5 releve supprime logiquement : 409 RELEVE_PLUS_RETENU", valM1b.status === 409 && valM1b.body.code === "RELEVE_PLUS_RETENU" && !(await supDe(T6))?.champs?.etat && (await etatOfficiel(T6)).etat === "BON", valM1b.body);
+
+  const obsM1c = await mkObs({ agentId: agent.id, observeA: J(3), tronconId: T7, missionId: mission.id, lon: -13.09, lat: 9.7 });
+  const propM1c = await proposer(T.agent, { cible: { type: "TRONCON", id: T7 }, valeur: "CRITIQUE", releve: { type: "OBSERVATION", id: obsM1c.id } });
+  await prisma.observation.update({ where: { id: obsM1c.id }, data: { tronconId: T8 } });
+  const valM1c = await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM1c.body.id}/valider`, {});
+  verifier("R-M1.6 releve rattache ailleurs depuis la proposition : 409 RELEVE_PLUS_RETENU", valM1c.status === 409 && valM1c.body.code === "RELEVE_PLUS_RETENU" && (await etatOfficiel(T7)).etat === "BON", valM1c.body);
+
+  const T9 = await mkTr("F1-T9", -12.90, 9.70);
+  const obsM1d = await mkObs({ agentId: agent.id, observeA: J(3), tronconId: T9, missionId: mission.id, lon: -12.89, lat: 9.7 });
+  const propM1d = await proposer(T.agent, { cible: { type: "TRONCON", id: T9 }, valeur: "CRITIQUE", releve: { type: "OBSERVATION", id: obsM1d.id } });
+  await sql(`UPDATE troncons SET "deletedAt" = now() WHERE id = $1`, T9);
+  const valM1d = await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM1d.body.id}/valider`, {});
+  verifier("R-M1.7 cible supprimee logiquement : 409 CIBLE_SUPPRIMEE, colonne intacte, qualite non ecrite", valM1d.status === 409 && valM1d.body.code === "CIBLE_SUPPRIMEE" && (await etatOfficiel(T9)).etat === "BON" && (await qualite(T9, "etat")).length === 0, valM1d.body);
+
+  const obsM1e = await mkObs({ agentId: agent.id, observeA: J(3), tronconId: T3, missionId: mission.id, lon: -13.49, lat: 9.8 });
+  const portM1 = await prisma.portion.create({ data: { tronconId: T4, debutM: 100, finM: 200, origine: "SAISIE_TERRAIN", source: "roulage:m1", observeeLe: J(3), creeParId: agent.id } });
+  const propM1e = await proposer(T.agent, { cible: { type: "TRONCON", id: T4 }, champ: "revetement", valeur: "TERRE", releve: { type: "PORTION", id: portM1.id } });
+  await prisma.portion.update({ where: { id: portM1.id }, data: { remplaceeLe: new Date() } });
+  const valM1e = await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM1e.body.id}/valider`, {});
+  verifier("R-M1.8 portion remplacee depuis la proposition : 409 RELEVE_PLUS_RETENU", propM1e.status === 201 && valM1e.status === 409 && valM1e.body.code === "RELEVE_PLUS_RETENU", valM1e.body);
+  void obsM1e;
+
+  // @@REVUE@@
+
   // ================================================================ M. Volume
   console.log("\n== M. volume (poste de developpement, base fraiche) ==");
   const N = Number(process.env.TERRAIN_VOLUME ?? 30000);
@@ -596,9 +645,9 @@ async function main() {
   const s1 = await mesure(`/api/v2/terrain/superposition?limite=500`);
   console.log(`  ${N} observations ajoutees : carte petite emprise ${c1.ms} ms (${c1.rep.body.epingles?.length} epingles), grande emprise ${c2.ms} ms (${c2.rep.body.epingles?.length} epingles), dernier releve du troncon ${d1.ms} ms, superposition ${s1.ms} ms`);
   verifier(`M1 volume : ${N} observations en base, les quatre lectures repondent 200 en moins de 3 s chacune`, [c1, c2, d1, s1].every((x) => x.rep.status === 200 && x.ms < 3000), { c1: c1.ms, c2: c2.ms, d1: d1.ms, s1: s1.ms });
-  verifier("M1 la reponse reste bornee : 200 et 500 epingles au plus", c1.rep.body.epingles.length <= 200 && c2.rep.body.epingles.length <= 500 && !!c2.rep.body.suivant);
+  verifier("V1 la reponse reste bornee : 200 et 500 epingles au plus", c1.rep.body.epingles.length <= 200 && c2.rep.body.epingles.length <= 500 && !!c2.rep.body.suivant);
   const plan = await sql<{ "QUERY PLAN": string }>(`EXPLAIN SELECT o.id FROM observations o WHERE o."deletedAt" IS NULL AND o.geom IS NOT NULL AND o.geom && ST_MakeEnvelope(-13.62, 9.62, -13.56, 9.66, 4326) AND o."observeA" >= now() - interval '30 days' ORDER BY o."observeA" DESC, o.id DESC LIMIT 201`);
-  verifier("M2 plan : la fenetre d'emprise s'appuie sur l'index GiST des positions (observations_geom_idx)", plan.map((p) => p["QUERY PLAN"]).join("\n").includes("observations_geom"), plan.map((p) => p["QUERY PLAN"]).join(" | ").slice(0, 400));
+  verifier("V2 plan : la fenetre d'emprise s'appuie sur l'index GiST des positions (observations_geom_idx)", plan.map((p) => p["QUERY PLAN"]).join("\n").includes("observations_geom"), plan.map((p) => p["QUERY PLAN"]).join(" | ").slice(0, 400));
   const planTroncon = await sql<{ "QUERY PLAN": string }>(`EXPLAIN SELECT o.id FROM observations o WHERE o."tronconId" = '${T1}' AND o."ouvrageId" IS NULL AND o."deletedAt" IS NULL ORDER BY o."observeA" DESC LIMIT 1`);
   console.log("  plan dernier releve (observations) : " + planTroncon.map((p) => p["QUERY PLAN"]).join(" | ").slice(0, 300));
 }
