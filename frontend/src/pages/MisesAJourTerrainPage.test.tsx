@@ -1,0 +1,258 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { violationsAccessibilite } from "../test/accessibilite";
+import { erreurHttp, miseAJour, nouveauClient, rendre } from "../components/terrain/terrain.testutil";
+
+/**
+ * Écran de validation des mises à jour depuis un relevé : ce que ces tests défendent.
+ *
+ *   - la valeur officielle et la valeur PROPOSÉE sont côte à côte, le relevé d'origine et ses photos se voient avant de trancher ;
+ *   - JAMAIS pour l'auteur : le bouton n'est pas proposé et l'explication est affichée (le serveur reste la référence, son refus est expliqué) ;
+ *   - ROLE : seuls ADMIN et GESTIONNAIRE tranchent (tests sur CONTENU CHARGÉ, contre-épreuve ADMIN) ;
+ *   - un motif est obligatoire pour rejeter ; une proposition périmée ne peut qu'être rejetée ;
+ *   - un 409 « mise à jour plus récente déjà validée » est expliqué ;
+ *   - après une décision, l'état officiel de la carte se rafraîchit (invalidation des lectures officielles).
+ */
+
+const h = vi.hoisted(() => ({
+  user: { id: "u-resp", role: "GESTIONNAIRE", modulesAutorises: ["inspections"] } as { id: string; role: string; modulesAutorises: string[] },
+  get: vi.fn(),
+  post: vi.fn(),
+  succes: vi.fn(),
+  erreur: vi.fn(),
+  pages: {} as Record<string, unknown>,
+  detail: { type: "DEGRADATION", gravite: "FORTE", description: "Affaissement du bord", observeA: "2026-11-03T08:12:00Z", agentId: "u-agent", medias: [{ chemin: "p1.jpg" }] } as unknown,
+}));
+
+vi.mock("../lib/auth", () => ({ useAuth: () => ({ user: h.user }) }));
+vi.mock("../lib/api", () => ({ api: { get: h.get, post: h.post } }));
+vi.mock("../lib/toast", () => ({ toast: { success: h.succes, error: h.erreur } }));
+
+import { MisesAJourTerrainPage } from "./MisesAJourTerrainPage";
+
+const page = (items: unknown[], suivant: string | null = null) => ({ items, suivant });
+const autre = { id: "u-resp", nom: "Responsable Exemple" };
+
+function monter() {
+  const client = nouveauClient();
+  const spy = vi.spyOn(client, "invalidateQueries");
+  return { client, spy, ...rendre(<MisesAJourTerrainPage />, client) };
+}
+const carte = () => screen.getByRole("listitem");
+
+beforeEach(() => {
+  h.user = { id: "u-resp", role: "GESTIONNAIRE", modulesAutorises: ["inspections"] };
+  h.get.mockReset(); h.post.mockReset(); h.succes.mockReset(); h.erreur.mockReset();
+  h.pages = { A_VALIDER: page([miseAJour()]) };
+  h.detail = { type: "DEGRADATION", gravite: "FORTE", description: "Affaissement du bord", observeA: "2026-11-03T08:12:00Z", agentId: "u-agent", medias: [{ chemin: "p1.jpg" }] };
+  h.get.mockImplementation(async (url: string, cfg?: { params?: { statut?: string } }) => {
+    if (url === "/v2/terrain/mises-a-jour") return { data: h.pages[String(cfg?.params?.statut)] ?? page([]) };
+    if (url.startsWith("/photos/")) return { data: new Blob(["x"]) };
+    return { data: h.detail };
+  });
+  h.post.mockResolvedValue({ data: miseAJour({ statut: "VALIDE" }) });
+  URL.createObjectURL = vi.fn(() => "blob:photo");
+  URL.revokeObjectURL = vi.fn();
+  Object.defineProperty(navigator, "onLine", { value: true, configurable: true });
+});
+
+describe("La liste", () => {
+  it("annonce d'entrée que rien n'est officiel avant la décision, puis montre la proposition", async () => {
+    monter();
+    expect(screen.getByText(/n'est pas officielle/)).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Chargement…");
+    const c = await screen.findByRole("listitem");
+    expect(c).toHaveTextContent("GN N0001");
+    expect(c).toHaveTextContent("État du tronçon");
+    expect(c).toHaveTextContent("Proposée par Agent Exemple");
+    expect(c).toHaveTextContent("Constat du 03/11/2026");
+    expect(c).toHaveTextContent("Justification : Affaissement sur 40 m");
+    expect(within(c).getByText("Valeur officielle (lors de la proposition)").nextElementSibling).toHaveTextContent("Bon");
+    expect(within(c).getByText("Valeur proposée, choisie par l'auteur").nextElementSibling).toHaveTextContent("Mauvais");
+    expect(within(c).getByText("Constaté, non validé")).toBeInTheDocument();
+    expect(h.get.mock.calls[0][1].params).toMatchObject({ statut: "A_VALIDER", limite: 25 });
+  });
+  it("liste vide : « Aucune mise à jour en attente de validation. »", async () => {
+    h.pages.A_VALIDER = page([]);
+    monter();
+    expect(await screen.findByText("Aucune mise à jour en attente de validation.")).toBeInTheDocument();
+  });
+  it("erreur : expliquée, avec reprise", async () => {
+    h.get.mockRejectedValueOnce(erreurHttp(503, { error: "x" }));
+    monter();
+    expect(await screen.findByRole("alert")).toHaveTextContent("momentanément indisponible");
+    fireEvent.click(screen.getByRole("button", { name: "Réessayer" }));
+    expect(await screen.findByRole("listitem")).toBeInTheDocument();
+  });
+  it("hors ligne : le dit, et aucune décision n'est proposée", async () => {
+    Object.defineProperty(navigator, "onLine", { value: false, configurable: true });
+    monter();
+    await screen.findByRole("listitem");
+    expect(screen.getByText(/Hors ligne : la liste affichée peut être ancienne, et aucune décision ne peut être prise/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Trancher" })).toBeNull();
+  });
+  it("« Voir la suite » charge la page suivante par le curseur", async () => {
+    h.pages.A_VALIDER = page([miseAJour()], "c2");
+    monter();
+    await screen.findByRole("listitem");
+    fireEvent.click(screen.getByRole("button", { name: "Voir la suite" }));
+    await waitFor(() => expect(h.get.mock.calls.some((c) => c[1]?.params?.curseur === "c2")).toBe(true));
+  });
+  it("les validées et les rejetées se consultent, sans bouton de décision, avec qui a décidé, quand et pourquoi", async () => {
+    h.pages.VALIDE = page([miseAJour({ id: "v", statut: "VALIDE", decision: { par: autre, le: "2026-11-04T09:00:00.000Z", motif: "Confirmé sur place", valeurOfficielleALaDecision: "BON" } })]);
+    h.pages.REJETE = page([miseAJour({ id: "r", statut: "REJETE", decision: { par: autre, le: "2026-11-05T09:00:00.000Z", motif: "Constat trop ancien", valeurOfficielleALaDecision: null } })]);
+    monter();
+    await screen.findByRole("listitem");
+    fireEvent.click(screen.getByRole("button", { name: "Validées" }));
+    expect(await screen.findByText(/Validée par Responsable Exemple le 04\/11\/2026 : Confirmé sur place/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Trancher" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Rejetées" }));
+    expect(await screen.findByText(/Rejetée par Responsable Exemple le 05\/11\/2026 : Constat trop ancien/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Rejetées" })).toHaveAttribute("aria-pressed", "true");
+  });
+});
+
+describe("Qui peut trancher (contenu chargé avant de vérifier l'absence)", () => {
+  it.each(["GESTIONNAIRE", "ADMIN"])("%s, qui n'est pas l'auteur, voit « Trancher »", async (role) => {
+    h.user = { id: "u-resp", role, modulesAutorises: ["inspections"] };
+    monter();
+    await screen.findByText(/Proposée par Agent Exemple/);
+    expect(screen.getByRole("button", { name: "Trancher" })).toBeInTheDocument();
+  });
+  it.each(["INSPECTEUR", "LECTEUR"])("%s ne voit aucun bouton de décision : liste en lecture seule, dite", async (role) => {
+    h.user = { id: "u-i", role, modulesAutorises: ["inspections"] };
+    monter();
+    await screen.findByText(/Proposée par Agent Exemple/);
+    expect(screen.queryByRole("button", { name: "Trancher" })).toBeNull();
+    expect(screen.getByText(/Seuls les responsables .* peuvent trancher/)).toBeInTheDocument();
+  });
+  it("L'AUTEUR de la proposition ne voit pas « Trancher » : l'explication est affichée, même avec le rôle ADMIN", async () => {
+    h.user = { id: "u-agent", role: "ADMIN", modulesAutorises: [] };
+    monter();
+    await screen.findByText(/Proposée par Agent Exemple/);
+    expect(screen.queryByRole("button", { name: "Trancher" })).toBeNull();
+    expect(screen.getByText(/Vous avez proposé cette mise à jour : vous ne pouvez pas la trancher/)).toBeInTheDocument();
+  });
+  it("contre-épreuve : le même responsable, non auteur, a le bouton", async () => {
+    h.user = { id: "u-autre", role: "ADMIN", modulesAutorises: [] };
+    monter();
+    await screen.findByText(/Proposée par Agent Exemple/);
+    expect(screen.getByRole("button", { name: "Trancher" })).toBeInTheDocument();
+  });
+});
+
+describe("Décider", () => {
+  async function ouvrir() {
+    monter();
+    fireEvent.click(await screen.findByRole("button", { name: "Trancher" }));
+  }
+  it("valider : POST /valider avec le commentaire facultatif ; l'état officiel se rafraîchit (invalidation des lectures officielles)", async () => {
+    const { spy } = monter();
+    fireEvent.click(await screen.findByRole("button", { name: "Trancher" }));
+    expect(screen.getByText(/Valider change la valeur officielle/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Commentaire/), { target: { value: "Vu sur place" } });
+    fireEvent.click(screen.getByRole("button", { name: "Valider" }));
+    await waitFor(() => expect(h.post).toHaveBeenCalledWith("/v2/terrain/mises-a-jour/maj-1/valider", { commentaire: "Vu sur place" }));
+    await waitFor(() => expect(h.succes).toHaveBeenCalledWith("Mise à jour validée : la valeur officielle est changée."));
+    const cles = spy.mock.calls.map((c) => JSON.stringify((c[0] as { queryKey: unknown }).queryKey));
+    for (const attendue of ['["terrain"]', '["troncons"]', '["ouvrages"]', '["troncon"]']) expect(cles).toContain(attendue);
+  });
+  it("valider sans commentaire : corps vide", async () => {
+    await ouvrir();
+    fireEvent.click(screen.getByRole("button", { name: "Valider" }));
+    await waitFor(() => expect(h.post).toHaveBeenCalledWith("/v2/terrain/mises-a-jour/maj-1/valider", {}));
+  });
+  it("rejeter SANS motif : refusé à l'écran, aucune requête ; avec motif : POST /rejeter, rien n'est effacé", async () => {
+    await ouvrir();
+    fireEvent.click(screen.getByRole("button", { name: "Rejeter" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Le motif est obligatoire pour rejeter");
+    expect(h.post).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/Commentaire/), { target: { value: "Constat trop ancien" } });
+    fireEvent.click(screen.getByRole("button", { name: "Rejeter" }));
+    await waitFor(() => expect(h.post).toHaveBeenCalledWith("/v2/terrain/mises-a-jour/maj-1/rejeter", { motif: "Constat trop ancien" }));
+    await waitFor(() => expect(h.succes).toHaveBeenCalledWith(expect.stringContaining("rien n'est effacé")));
+  });
+  it("409 « mise à jour plus récente déjà validée » : expliqué, la proposition reste, elle peut être rejetée", async () => {
+    h.post.mockRejectedValueOnce(erreurHttp(409, { error: "x", code: "MISE_A_JOUR_PLUS_RECENTE_VALIDEE", explication: "Une validation du 02/11 est plus récente." }));
+    await ouvrir();
+    fireEvent.click(screen.getByRole("button", { name: "Valider" }));
+    const alerte = await screen.findByRole("alert");
+    expect(alerte).toHaveTextContent("Une mise à jour plus récente a déjà été validée");
+    expect(alerte).toHaveTextContent("Une validation du 02/11 est plus récente.");
+    expect(screen.getByRole("button", { name: "Rejeter" })).toBeInTheDocument();
+    expect(h.succes).not.toHaveBeenCalled();
+  });
+  it("403 AUTO_VALIDATION rendu par le serveur (auteur du relevé d'origine, que l'écran ne connaît pas toujours) : expliqué", async () => {
+    h.post.mockRejectedValueOnce(erreurHttp(403, { error: "x", code: "AUTO_VALIDATION", motif: "AUTO_VALIDATION" }));
+    await ouvrir();
+    fireEvent.click(screen.getByRole("button", { name: "Valider" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("ni issue d'un relevé que vous avez fait");
+  });
+  it.each([
+    [erreurHttp(403, { error: "x", code: "HORS_DELEGATION" }), /autre validateur est désigné/],
+    [erreurHttp(409, { error: "x", code: "TRANSITION_INTERDITE" }), /déjà été tranchée/],
+    [erreurHttp(409, { error: "x", code: "DECISION_CONCURRENTE" }), /vient de trancher/],
+    [erreurHttp(404, { error: "x", code: "INTROUVABLE" }), /n'existe plus/],
+    [erreurHttp(503, { error: "x" }), /momentanément indisponible/],
+  ])("autre refus du serveur expliqué (%#)", async (err, motif) => {
+    h.post.mockRejectedValueOnce(err);
+    await ouvrir();
+    fireEvent.click(screen.getByRole("button", { name: "Valider" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(motif);
+  });
+  it("une proposition PÉRIMÉE ne peut plus être validée : pas de bouton « Valider », « Rejeter » reste", async () => {
+    h.pages.A_VALIDER = page([miseAJour({ perimee: true })]);
+    await ouvrir();
+    expect(screen.getByText(/ne peut plus être validée/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Valider" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Rejeter" })).toBeInTheDocument();
+    expect(within(carte()).getByText("Périmée : plus validable")).toBeInTheDocument();
+  });
+  it("« Annuler » referme la zone de décision et vide le commentaire", async () => {
+    await ouvrir();
+    fireEvent.change(screen.getByLabelText(/Commentaire/), { target: { value: "x" } });
+    fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
+    expect(screen.queryByLabelText(/Commentaire/)).toBeNull();
+    expect(h.post).not.toHaveBeenCalled();
+  });
+});
+
+describe("Le relevé d'origine, avant de trancher", () => {
+  it("se lit à la demande par la route existante : type, gravité TELLE QU'ÉCRITE, description, photos", async () => {
+    const user = userEvent.setup();
+    monter();
+    await screen.findByRole("listitem");
+    expect(h.get.mock.calls.some((c) => String(c[0]).startsWith("/v2/observations/"))).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Voir le relevé d'origine et ses photos" }));
+    expect(await screen.findByText(/gravité forte, telle qu'écrite/)).toBeInTheDocument();
+    expect(screen.getByText("Affaissement du bord")).toBeInTheDocument();
+    expect(await screen.findByRole("img", { name: "Photo 1 du relevé d'origine" })).toBeInTheDocument();
+    expect(h.get.mock.calls.map((c) => c[0])).toContain("/v2/observations/obs-1");
+  });
+  it("prévient quand le validateur est l'auteur du relevé d'origine (le serveur refusera)", async () => {
+    h.user = { id: "u-agent", role: "ADMIN", modulesAutorises: [] };
+    h.pages.A_VALIDER = page([miseAJour({ auteur: { id: "u-autre-agent", nom: "Autre Agent" } })]);
+    monter();
+    fireEvent.click(await screen.findByRole("button", { name: "Voir le relevé d'origine et ses photos" }));
+    expect(await screen.findByText(/Vous avez fait ce relevé : le serveur refusera votre décision/)).toBeInTheDocument();
+  });
+  it("une erreur de lecture du relevé est dite", async () => {
+    h.detail = undefined;
+    h.get.mockImplementation(async (url: string) => {
+      if (url === "/v2/terrain/mises-a-jour") return { data: page([miseAJour()]) };
+      throw erreurHttp(404, { error: "x", code: "INTROUVABLE" });
+    });
+    monter();
+    fireEvent.click(await screen.findByRole("button", { name: "Voir le relevé d'origine et ses photos" }));
+    expect(await screen.findByText(/n'existe plus ou n'est pas dans votre périmètre/)).toBeInTheDocument();
+  });
+});
+
+describe("Accessibilité", () => {
+  it("la liste chargée, zone de décision ouverte, n'a aucune violation axe", async () => {
+    const { container } = monter();
+    fireEvent.click(await screen.findByRole("button", { name: "Trancher" }));
+    expect(await violationsAccessibilite(container)).toEqual([]);
+  });
+});

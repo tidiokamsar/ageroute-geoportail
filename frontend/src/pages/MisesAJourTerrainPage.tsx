@@ -122,8 +122,10 @@ function Carte({ m, userId, peutTrancher }: { m: MiseAJour; userId: string | und
         </div>
         <div className="rounded-md border border-dashed border-violet-500 bg-violet-50 p-2">
           <dt className="text-xs text-gray-700">Valeur proposée, choisie par l'auteur</dt>
-          <dd><ValeurChamp champ={m.champ} valeur={m.valeurProposee} /></dd>
-          {aTrancher && <div className="mt-1"><PastilleConstate /></div>}
+          <dd>
+            <ValeurChamp champ={m.champ} valeur={m.valeurProposee} />
+            {aTrancher && <div className="mt-1"><PastilleConstate /></div>}
+          </dd>
         </div>
       </dl>
       {m.commentaire && <p className="mt-2 text-sm text-gray-900">Justification : {m.commentaire}</p>}
