@@ -627,6 +627,83 @@ async function main() {
   verifier("R-M1.8 portion remplacee depuis la proposition : 409 RELEVE_PLUS_RETENU", propM1e.status === 201 && valM1e.status === 409 && valM1e.body.code === "RELEVE_PLUS_RETENU", valM1e.body);
   void obsM1e;
 
+  // ---- M4 : une date d'inspection future ne gele pas un champ
+  const T10 = await mkTr("F1-T10", -12.80, 9.70);
+  const bodyInsp = (tronconId: string, date: Date, etat = "BON") => ({ tronconId, dateInspection: date.toISOString(), etatObserve: etat, clientInspectionId: randomUUID() });
+  const inspOk = await post(T.agent, "/api/inspections", bodyInsp(T3, J(40)));
+  const insp2030 = await post(T.agent, "/api/inspections", bodyInsp(T10, new Date("2030-01-01T00:00:00Z")));
+  verifier("R-M4.1 une inspection datee de 2030 est refusee (400) ; la meme avec une date plausible est acceptee", insp2030.status === 400 && [200, 201].includes(inspOk.status), { futur: insp2030.status, ok: inspOk.status });
+  // Defense en profondeur : meme si une date future atteignait la base (donnees anterieures), elle ne sert pas de reference de fraicheur.
+  await inspectionsService.create({ tronconId: T10, inspecteurId: agent2.id, dateInspection: new Date("2030-01-01T00:00:00Z"), etatObserve: "BON", clientInspectionId: randomUUID() }, agent2.id);
+  const obsM4 = await mkObs({ agentId: agent.id, observeA: J(2), tronconId: T10, missionId: mission.id, lon: -12.79, lat: 9.7 });
+  const propM4 = await proposer(T.agent, { cible: { type: "TRONCON", id: T10 }, valeur: "MAUVAIS", releve: { type: "OBSERVATION", id: obsM4.id } });
+  verifier("R-M4.2 un observedAt futur n'est pas une reference de fraicheur : la proposition d'etat reste possible et validable", propM4.status === 201 && (await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM4.body.id}/valider`, {})).status === 200 && (await etatOfficiel(T10)).etat === "MAUVAIS", propM4.body);
+
+  // ---- M2 : jamais d'ecrasement muet, meme par un autre ecrivain
+  const T11b = await mkTr("F1-T11B", -12.60, 9.70);
+  const obsM2b = await mkObs({ agentId: agent.id, observeA: J(5), tronconId: T11b, missionId: mission.id, lon: -12.59, lat: 9.7 });
+  const propM2b = await proposer(T.agent, { cible: { type: "TRONCON", id: T11b }, valeur: "CRITIQUE", releve: { type: "OBSERVATION", id: obsM2b.id } });
+  const bulkB = await post(T.chef, "/api/v2/troncons-corridor/bulk-etat", { ids: [T11b], etat: "MOYEN", motif: "Decision du corridor apres reconnaissance" });
+  const trace = await qualite(T11b, "etat");
+  verifier("R-M2.1 bulk-etat laisse une ligne de qualite datee (decision du responsable), sans changer sa reponse", bulkB.status === 200 && bulkB.body.modifie === 1 && trace.length === 1 && trace[0].source === "BULK_ETAT_CORRIDOR", { bulk: bulkB.body, trace });
+  const ecraseM2 = await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM2b.body.id}/valider`, {});
+  verifier("R-M2.2 valider une proposition plus ancienne que la decision du corridor : 409 OFFICIEL_PLUS_RECENT, la decision n'est pas ecrasee", ecraseM2.status === 409 && ecraseM2.body.code === "OFFICIEL_PLUS_RECENT" && (await etatOfficiel(T11b)).etat === "MOYEN", ecraseM2.body);
+  // Ecrivain sans trace : comparaison-echange
+  const T11c = await mkTr("F1-T11C", -12.50, 9.70);
+  const obsM2c = await mkObs({ agentId: agent.id, observeA: J(5), tronconId: T11c, missionId: mission.id, lon: -12.49, lat: 9.7 });
+  const propM2c = await proposer(T.agent, { cible: { type: "TRONCON", id: T11c }, valeur: "CRITIQUE", releve: { type: "OBSERVATION", id: obsM2c.id } });
+  await sql(`UPDATE troncons SET etat = 'MOYEN'::"EtatPatrimoine" WHERE id = $1`, T11c); // ecriture directe, sans aucune trace
+  const cas = await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM2c.body.id}/valider`, {});
+  verifier("R-M2.3 la valeur officielle a change depuis la proposition sans trace : 409 OFFICIEL_MODIFIE_DEPUIS_LA_PROPOSITION avec les deux valeurs", cas.status === 409 && cas.body.code === "OFFICIEL_MODIFIE_DEPUIS_LA_PROPOSITION" && cas.body.valeurAuMomentDeLaProposition === "BON" && cas.body.valeurCourante === "MOYEN" && (await etatOfficiel(T11c)).etat === "MOYEN", cas.body);
+  const casConf = await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM2c.body.id}/valider`, { confirmerEcart: true });
+  const audConf = await sql<{ after: any }>(`SELECT after FROM audit_logs WHERE "entityType" = 'MiseAJourTerrain' AND "entityId" = $1 AND action = 'VALIDATE'`, propM2c.body.id);
+  verifier("R-M2.4 le responsable peut confirmer l'ecart (confirmerEcart), l'ecart confirme est audite", casConf.status === 200 && (await etatOfficiel(T11c)).etat === "CRITIQUE" && audConf[0]?.after?.ecartConfirme === true, { casConf: casConf.body, audConf });
+
+  // Inspection plus ancienne synchronisee apres une validation (scenario B de la revue)
+  const T12 = await mkTr("F1-T12", -12.40, 9.70);
+  const obsM2d = await mkObs({ agentId: agent.id, observeA: J(3), tronconId: T12, missionId: mission.id, lon: -12.39, lat: 9.7 });
+  const propM2d = await proposer(T.agent, { cible: { type: "TRONCON", id: T12 }, valeur: "MAUVAIS", releve: { type: "OBSERVATION", id: obsM2d.id } });
+  await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM2d.body.id}/valider`, {});
+  const dateAvant = (await sql<{ d: Date }>(`SELECT "dateDerniereEvaluation" d FROM troncons WHERE id = $1`, T12))[0].d;
+  await inspectionsService.create({ tronconId: T12, inspecteurId: agent2.id, dateInspection: J(10), etatObserve: "BON", clientInspectionId: randomUUID() }, agent2.id);
+  const apresAncienne = (await sql<{ etat: string; d: Date }>(`SELECT etat::text, "dateDerniereEvaluation" d FROM troncons WHERE id = $1`, T12))[0];
+  verifier("R-M2.5 une inspection plus ANCIENNE que le constat valide n'ecrase ni l'etat, ni la date, ni la provenance", apresAncienne.etat === "MAUVAIS" && apresAncienne.d?.toISOString() === dateAvant?.toISOString() && (await qualite(T12, "etat"))[0]?.source === "RELEVE_TERRAIN_VALIDE", { apresAncienne, dateAvant, q: await qualite(T12, "etat") });
+  await inspectionsService.create({ tronconId: T12, inspecteurId: agent2.id, dateInspection: J(1), etatObserve: "BON", clientInspectionId: randomUUID() }, agent2.id);
+  const apresRecente = (await sql<{ etat: string; d: Date }>(`SELECT etat::text, "dateDerniereEvaluation" d FROM troncons WHERE id = $1`, T12))[0];
+  verifier("R-M2.6 une inspection plus RECENTE continue d'ecrire (comportement existant conserve) et la date avance", apresRecente.etat === "BON" && apresRecente.d.getTime() > dateAvant.getTime() && (await qualite(T12, "etat"))[0]?.source === "INSPECTION_TERRAIN");
+  await inspectionsService.create({ tronconId: T12, inspecteurId: agent2.id, dateInspection: J(1), etatObserve: "BON", clientInspectionId: randomUUID() }, agent2.id);
+  verifier("R-M2.7 a date egale (reecriture d'une meme inspection) la propagation passe encore", (await etatOfficiel(T12)).etat === "BON");
+
+  // ---- M3 minimal : provenance non validee lisible, avis rejete qui ne bloque plus
+  const T13 = await mkTr("F1-T13", -12.30, 9.70);
+  const inspM3 = await inspectionsService.create({ tronconId: T13, inspecteurId: agent2.id, dateInspection: J(1), etatObserve: "BON", clientInspectionId: randomUUID() }, agent2.id);
+  const obsM3 = await mkObs({ agentId: agent.id, observeA: J(0.5), tronconId: T13, missionId: mission.id, lon: -12.29, lat: 9.7 });
+  const obsM3old = await mkObs({ agentId: agent.id, observeA: J(3), tronconId: T13, missionId: mission.id, lon: -12.29, lat: 9.7 });
+  const propM3 = await proposer(T.agent, { cible: { type: "TRONCON", id: T13 }, valeur: "MAUVAIS", releve: { type: "OBSERVATION", id: obsM3.id } });
+  const elM3 = await supDe(T13);
+  verifier("R-M3.1 l'etat ecrit par une inspection reste lisible comme tel dans la superposition (mention, source, avis)", propM3.status === 201 && elM3?.etatOfficielProvenance?.source === "INSPECTION_TERRAIN" && elM3.etatOfficielProvenance.valideParUnTiers === false && /directement par une inspection, non valid/.test(elM3.etatOfficielProvenance.mention ?? ""), elM3?.etatOfficielProvenance);
+  const drM3 = await get(T.chef, `/api/v2/terrain/troncons/${T13}/dernier-releve`);
+  verifier("R-M3.2 ... et dans le dernier releve du troncon", drM3.body.troncon?.etatProvenance?.source === "INSPECTION_TERRAIN" && /non valid/.test(drM3.body.troncon.etatProvenance.mention ?? ""), drM3.body.troncon);
+  const refusM3 = await proposer(T.agent, { cible: { type: "TRONCON", id: T13 }, valeur: "CRITIQUE", releve: { type: "OBSERVATION", id: obsM3old.id } });
+  verifier("R-M3.3 avant l'avis, une proposition plus ancienne que l'inspection est refusee (409 OFFICIEL_PLUS_RECENT)", refusM3.status === 409 && refusM3.body.code === "OFFICIEL_PLUS_RECENT", refusM3.body);
+  const avisM3 = await post(T.chef, `/api/v2/inspections/${inspM3.id}/validation`, { decision: "REJETE", commentaire: "Etat non conforme sur place" });
+  const apresAvis = await proposer(T.agent, { cible: { type: "TRONCON", id: T13 }, valeur: "CRITIQUE", releve: { type: "OBSERVATION", id: obsM3old.id } });
+  verifier("R-M3.4 un avis REJETE sur l'inspection : sa ligne OBSERVED ne refuse plus les propositions plus anciennes", avisM3.status === 200 && apresAvis.status === 201, { avis: avisM3.body, apres: apresAvis.body });
+
+  // ---- m5 : une inspection peut fonder une proposition d'etat (contrat)
+  const T14 = await mkTr("F1-T14", -12.20, 9.70);
+  const inspM5 = await inspectionsService.create({ tronconId: T14, inspecteurId: agent2.id, dateInspection: J(2), etatObserve: "BON", clientInspectionId: randomUUID() }, agent2.id);
+  const propM5 = await proposer(T.agent2, { cible: { type: "TRONCON", id: T14 }, valeur: "MAUVAIS", releve: { type: "INSPECTION", id: inspM5.id } });
+  verifier("R-m5.1 une inspection fonde une proposition d'etat (201), validable par un tiers", propM5.status === 201 && (await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM5.body.id}/valider`, {})).status === 200 && (await etatOfficiel(T14)).etat === "MAUVAIS", propM5.body);
+
+  // ---- m8 : confirmer la valeur officielle ne rafraichit pas la date
+  const T15 = await mkTr("F1-T15", -12.10, 9.70);
+  const obsM8 = await mkObs({ agentId: agent.id, observeA: J(2), tronconId: T15, missionId: mission.id, lon: -12.09, lat: 9.7 });
+  const propM8 = await proposer(T.agent, { cible: { type: "TRONCON", id: T15 }, valeur: "BON", releve: { type: "OBSERVATION", id: obsM8.id } });
+  const valM8 = await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM8.body.id}/valider`, {});
+  const dM8 = (await sql<{ d: Date | null }>(`SELECT "dateDerniereEvaluation" d FROM troncons WHERE id = $1`, T15))[0].d;
+  verifier("R-m8.1 une confirmation a valeur egale ne rafraichit pas dateDerniereEvaluation (la colonne ne bouge pas, la provenance est ecrite)", valM8.status === 200 && dM8 === null && (await qualite(T15, "etat")).length === 1, { dM8, valM8: valM8.body });
+
   // @@REVUE@@
 
   // ================================================================ M. Volume

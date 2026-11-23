@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   CHAMPS_PAR_CIBLE, VALEURS_PAR_CHAMP, champAutorise, choisirConstatAffiche, decoderCurseurDate, encoderCurseurDate, estDansLeFutur,
   instantDeClassement, lireDepuis, lireEmprise, plusRecent, releveAffichable, releveProposable, schemaProposition, validationDuReleve,
-  valeurAutorisee, verdictDecision, verdictFraicheur, STATUT_HTTP, ErreurTerrain, diagnosticReleve,
+  valeurAutorisee, verdictDecision, verdictFraicheur, STATUT_HTTP, ErreurTerrain, diagnosticReleve, officielHorsReleve,
 } from "./regles";
 
 const D = (s: string) => new Date(s);
@@ -292,5 +292,22 @@ describe("le releve d'origine est relu a la decision (revue F1, M1)", () => {
     expect(STATUT_HTTP.RELEVE_PLUS_RETENU).toBe(409);
     expect(STATUT_HTTP.CIBLE_SUPPRIMEE).toBe(409);
     expect(STATUT_HTTP.OFFICIEL_MODIFIE_DEPUIS_LA_PROPOSITION).toBe(409);
+  });
+});
+
+describe("une inspection fonde une proposition d'etat (revue F1, m5)", () => {
+  const trace = { observedAt: D("2026-11-03T00:00:00Z"), source: "INSPECTION_TERRAIN" };
+
+  it("la trace laissee par la MEME inspection (meme date) n'est pas une valeur plus recente que sa proposition", () => {
+    expect(officielHorsReleve(trace, "INSPECTION", D("2026-11-03T00:00:00Z"))).toBeNull();
+    expect(verdictFraicheur({ constateLe: D("2026-11-03T00:00:00Z") }, null, officielHorsReleve(trace, "INSPECTION", D("2026-11-03T00:00:00Z")))).toEqual({ ok: true });
+  });
+
+  it("mais une inspection PLUS RECENTE, ou une autre source, ou un autre type de releve, garde sa force", () => {
+    expect(officielHorsReleve(trace, "INSPECTION", D("2026-11-01T00:00:00Z"))).toBe(trace);
+    expect(officielHorsReleve(trace, "OBSERVATION", D("2026-11-03T00:00:00Z"))).toBe(trace);
+    const bulk = { observedAt: D("2026-11-03T00:00:00Z"), source: "BULK_ETAT_CORRIDOR" };
+    expect(officielHorsReleve(bulk, "INSPECTION", D("2026-11-03T00:00:00Z"))).toBe(bulk);
+    expect(officielHorsReleve(null, "INSPECTION", D("2026-11-03T00:00:00Z"))).toBeNull();
   });
 });

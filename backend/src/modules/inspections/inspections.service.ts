@@ -82,9 +82,27 @@ async function propagateEtat(
   // s'unifient pas en une signature appelable, et contourner par un cast ferait perdre
   // la verification des champs selectionnes.
   const before = cible.entityType === "Ouvrage"
-    ? await prisma.ouvrage.findUnique({ where: { id: cible.entityId }, select: { etat: true } })
-    : await prisma.troncon.findUnique({ where: { id: cible.entityId }, select: { etat: true } });
+    ? await prisma.ouvrage.findUnique({ where: { id: cible.entityId }, select: { etat: true, derniereInspectionDate: true } })
+    : await prisma.troncon.findUnique({ where: { id: cible.entityId }, select: { etat: true, dateDerniereEvaluation: true } });
   if (!before) return;
+
+  /**
+   * LA FRAICHEUR (revue F1, M2). Une inspection plus ANCIENNE que le constat deja officiel (une mise a jour validee, une decision de
+   * corridor, une inspection plus recente) reste un releve : elle n'ecrase ni l'etat, ni la date, ni la provenance. Sans cela, une
+   * inspection saisie hors ligne et synchronisee en retard faisait reculer l'etat ET la date de derniere evaluation, que la programmation
+   * lit. A date egale la propagation passe (reecriture d'une meme inspection). Une date postérieure a demain n'est pas une reference.
+   */
+  const trace = await prisma.valeurQualite.findUnique({
+    where: { entityType_entityId_champ: { entityType: cible.entityType, entityId: cible.entityId, champ: "etat" } },
+    select: { statut: true, observedAt: true },
+  });
+  const plafond = Date.now() + 24 * 3600 * 1000;
+  if (trace?.statut === "OBSERVED" && trace.observedAt && trace.observedAt.getTime() <= plafond && trace.observedAt.getTime() > dateConstat.getTime()) return;
+  const dateActuelle = cible.entityType === "Ouvrage"
+    ? (before as { derniereInspectionDate: Date | null }).derniereInspectionDate
+    : (before as { dateDerniereEvaluation: Date | null }).dateDerniereEvaluation;
+  // La date de derniere evaluation ne recule JAMAIS.
+  const dateEcrite = dateActuelle && dateActuelle.getTime() > dateConstat.getTime() ? dateActuelle : dateConstat;
 
   // `dateDerniereEvaluation` n'etait JAMAIS ecrite : le champ existe depuis l'origine et
   // vaut 0 sur les 1 690 troncons. Les ouvrages recevaient bien leur date d'inspection,
@@ -94,11 +112,11 @@ async function propagateEtat(
   const majEtat = cible.entityType === "Ouvrage"
     ? prisma.ouvrage.update({
         where: { id: cible.entityId },
-        data: { etat, derniereInspectionDate: dateConstat },
+        data: { etat, derniereInspectionDate: dateEcrite },
       })
     : prisma.troncon.update({
         where: { id: cible.entityId },
-        data: { etat, dateDerniereEvaluation: dateConstat },
+        data: { etat, dateDerniereEvaluation: dateEcrite },
       });
 
   await prisma.$transaction([

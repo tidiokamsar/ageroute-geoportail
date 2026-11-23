@@ -318,6 +318,16 @@ export function verdictFraicheur(
   return { ok: true };
 }
 
+/**
+ * Une inspection ECRIT l'etat avec `observedAt = dateInspection`. La proposition issue de CETTE meme inspection a la meme date de constat :
+ * l'egalite la refusait (revue F1, m5), alors que le contrat dit qu'une inspection peut fonder une proposition. La trace laissee par
+ * l'inspection elle-meme n'est donc pas une valeur plus recente que sa propre proposition.
+ */
+export function officielHorsReleve(officiel: OfficielObserve | null, releve: TypeReleve, constateLe: Date): OfficielObserve | null {
+  if (officiel && releve === "INSPECTION" && officiel.source === "INSPECTION_TERRAIN" && officiel.observedAt.getTime() === constateLe.getTime()) return null;
+  return officiel;
+}
+
 // ------------------------------------------------------------------ superposition : quel constat s'affiche
 
 export interface PropositionAffichable {

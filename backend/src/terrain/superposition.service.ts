@@ -13,7 +13,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { choisirConstatAffiche, type Champ, type Emprise } from "./regles";
-import { cleCible, cleReleve, etatDuReleve, fraicheurPour, lireReleves } from "./mises-a-jour.service";
+import { cleCible, cleReleve, etatDuReleve, fraicheurPour, lireReleves, provenancesOfficielles, type ProvenanceOfficielle } from "./mises-a-jour.service";
 
 export interface ConstatAffiche {
   miseAJourId: string;
@@ -112,6 +112,8 @@ export interface ElementSuperpose {
   etatOfficiel: string;
   etatConstate: string | null;
   constateNonValide: true;
+  /** D'ou vient la valeur officielle de l'etat (inspection non validee, mise a jour validee, decision de corridor...). */
+  etatOfficielProvenance: ProvenanceOfficielle | null;
   champs: { etat: ConstatAffiche | null; revetement: ConstatAffiche | null };
 }
 
@@ -167,7 +169,10 @@ export async function superposition(options: OptionsSuperposition): Promise<{ el
     ...troncons.map((t): CibleLue => ({ entityType: "Troncon", id: t.id, officiel: { etat: t.etat, revetement: t.revetement } })),
     ...ouvrages.map((o): CibleLue => ({ entityType: "Ouvrage", id: o.id, officiel: { etat: o.etat } })),
   ];
-  const constats = await constatsAffiches(lues);
+  const [constats, provenances] = await Promise.all([
+    constatsAffiches(lues),
+    provenancesOfficielles(prisma, lues.map((c) => ({ entityType: c.entityType, id: c.id }))),
+  ]);
 
   const elements: ElementSuperpose[] = [];
   for (const c of page) {
@@ -176,11 +181,11 @@ export async function superposition(options: OptionsSuperposition): Promise<{ el
     if (c.entityType === "Troncon") {
       const t = troncons.find((x) => x.id === c.cibleId);
       if (!t) continue;
-      elements.push({ entite: "TRONCON", id: t.id, code: t.code, nom: t.nom, regionId: t.regionId, etatOfficiel: t.etat, etatConstate: entree.etat?.valeurConstatee ?? null, constateNonValide: true, champs: { etat: entree.etat ?? null, revetement: entree.revetement ?? null } });
+      elements.push({ entite: "TRONCON", id: t.id, code: t.code, nom: t.nom, regionId: t.regionId, etatOfficiel: t.etat, etatConstate: entree.etat?.valeurConstatee ?? null, constateNonValide: true, etatOfficielProvenance: provenances.get(`Troncon:${t.id}`) ?? null, champs: { etat: entree.etat ?? null, revetement: entree.revetement ?? null } });
     } else {
       const o = ouvrages.find((x) => x.id === c.cibleId);
       if (!o) continue;
-      elements.push({ entite: "OUVRAGE", id: o.id, code: o.code, nom: o.nom, regionId: o.regionId, etatOfficiel: o.etat, etatConstate: entree.etat?.valeurConstatee ?? null, constateNonValide: true, champs: { etat: entree.etat ?? null, revetement: null } });
+      elements.push({ entite: "OUVRAGE", id: o.id, code: o.code, nom: o.nom, regionId: o.regionId, etatOfficiel: o.etat, etatConstate: entree.etat?.valeurConstatee ?? null, constateNonValide: true, etatOfficielProvenance: provenances.get(`Ouvrage:${o.id}`) ?? null, champs: { etat: entree.etat ?? null, revetement: null } });
     }
   }
   return { elements, suivant: suivant ? Buffer.from(suivant, "utf8").toString("base64url") : null };

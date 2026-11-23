@@ -20,7 +20,7 @@ import { logAuditTransactionnelle } from "../utils/audit";
 import { verdictDelegation } from "../governance/delegation.service";
 import {
   CIBLE_DE_ENTITE, ENTITE_DE_CIBLE, ErreurTerrain, RELEVE_DE_TYPE, TYPE_DE_RELEVE, erreurDeVerdict,
-  diagnosticReleve, estDansLeFutur, releveProposable, releveRattacheA, validationDuReleve, valeurAutorisee, verdictDecision, verdictFraicheur,
+  diagnosticReleve, estDansLeFutur, officielHorsReleve, releveProposable, TOLERANCE_FUTUR_MS, releveRattacheA, validationDuReleve, valeurAutorisee, verdictDecision, verdictFraicheur,
   type Champ, type ConstatValideConnu, type MotifReleve, type OfficielObserve, type Proposition, type ReleveEtat, type TypeCible, type TypeReleve,
 } from "./regles";
 
@@ -129,7 +129,8 @@ export async function fraicheurPour(
     client.valeurQualite.findMany({
       where: {
         statut: "OBSERVED",
-        observedAt: { not: null },
+        // Un observedAt posterieur a demain n'est PAS une reference de fraicheur (revue F1, M4) : une horloge fausse ne gele pas le champ.
+        observedAt: { not: null, lte: new Date(Date.now() + TOLERANCE_FUTUR_MS) },
         OR: [
           ...(troncons.length ? [{ entityType: "Troncon", entityId: { in: troncons } }] : []),
           ...(ouvrages.length ? [{ entityType: "Ouvrage", entityId: { in: ouvrages } }] : []),
@@ -143,9 +144,93 @@ export async function fraicheurPour(
     const f = sortie.get(cle);
     if (f && (!f.valideeRecente || f.valideeRecente.constateLe < v.constateLe)) f.valideeRecente = { miseAJourId: v.id, constateLe: v.constateLe };
   }
+  // Une inspection dont TOUS les avis sont REJETE n'est plus une reference : sa ligne OBSERVED ne refuse plus les propositions plus anciennes
+  // (revue F1, M3). Une inspection sans avis, validee ou supprimee garde sa valeur de reference.
+  const delInspection = qualites.filter((q) => q.source === "INSPECTION_TERRAIN" && q.observedAt);
+  const inspections = delInspection.length === 0 ? [] : await client.inspection.findMany({
+    where: {
+      deletedAt: null, etatObserve: { not: "NON_EVALUE" },
+      OR: delInspection.map((q) => (q.entityType === "Troncon" ? { tronconId: q.entityId, dateInspection: q.observedAt as Date } : { ouvrageId: q.entityId, dateInspection: q.observedAt as Date })),
+    },
+    select: { tronconId: true, ouvrageId: true, dateInspection: true, statutValidation: true },
+  });
+  const rejetee = (q: (typeof qualites)[number]) => {
+    if (q.source !== "INSPECTION_TERRAIN" || !q.observedAt) return false;
+    const lignes = inspections.filter((i) => (q.entityType === "Troncon" ? i.tronconId === q.entityId : i.ouvrageId === q.entityId) && i.dateInspection.getTime() === q.observedAt!.getTime());
+    return lignes.length > 0 && lignes.every((i) => i.statutValidation === "REJETE");
+  };
   for (const q of qualites) {
+    if (rejetee(q)) continue;
     const f = sortie.get(cleCible(q.entityType, q.entityId, q.champ));
     if (f && q.observedAt) f.officielObserve = { observedAt: q.observedAt, source: q.source };
+  }
+  return sortie;
+}
+
+// ------------------------------------------------------------------ provenance de l'etat officiel (revue F1, M3 minimal)
+
+/**
+ * D'ou vient la valeur officielle de l'etat : une inspection, une validation, une decision de corridor. Une valeur ecrite DIRECTEMENT par
+ * une inspection n'a ete validee par aucun tiers : la superposition et le dernier releve le disent, au lieu de la presenter comme officielle
+ * au meme titre qu'une valeur validee.
+ */
+export interface ProvenanceOfficielle {
+  source: string | null;
+  methode: string | null;
+  observeLe: string | null;
+  observePar: string | null;
+  inspectionId: string | null;
+  /** Avis d'un responsable sur l'inspection qui a ecrit la valeur (route `/v2/inspections/:id/validation`). */
+  validationInspection: "A_VALIDER" | "VALIDE" | "REJETE" | "A_CORRIGER" | null;
+  /** `true` : un tiers a valide (mise a jour validee, avis d'inspection VALIDE) ; `false` : ecrit sans validation ; `null` : non determinable. */
+  valideParUnTiers: boolean | null;
+  mention: string | null;
+}
+
+export const MENTION_INSPECTION_NON_VALIDEE = "Écrit directement par une inspection, non validé par un tiers";
+
+export async function provenancesOfficielles(
+  client: Client,
+  cibles: ReadonlyArray<{ entityType: string; id: string }>,
+): Promise<Map<string, ProvenanceOfficielle>> {
+  const sortie = new Map<string, ProvenanceOfficielle>();
+  if (cibles.length === 0) return sortie;
+  const troncons = [...new Set(cibles.filter((c) => c.entityType === "Troncon").map((c) => c.id))];
+  const ouvrages = [...new Set(cibles.filter((c) => c.entityType === "Ouvrage").map((c) => c.id))];
+  const qualites = await client.valeurQualite.findMany({
+    where: {
+      champ: "etat", statut: "OBSERVED",
+      OR: [
+        ...(troncons.length ? [{ entityType: "Troncon", entityId: { in: troncons } }] : []),
+        ...(ouvrages.length ? [{ entityType: "Ouvrage", entityId: { in: ouvrages } }] : []),
+      ],
+    },
+    select: { entityType: true, entityId: true, source: true, methode: true, observedAt: true, observedById: true },
+  });
+  const delInspection = qualites.filter((q) => q.source === "INSPECTION_TERRAIN" && q.observedAt);
+  const inspections = delInspection.length === 0 ? [] : await client.inspection.findMany({
+    where: {
+      deletedAt: null, etatObserve: { not: "NON_EVALUE" },
+      OR: delInspection.map((q) => (q.entityType === "Troncon" ? { tronconId: q.entityId, dateInspection: q.observedAt as Date } : { ouvrageId: q.entityId, dateInspection: q.observedAt as Date })),
+    },
+    select: { id: true, tronconId: true, ouvrageId: true, dateInspection: true, statutValidation: true },
+    orderBy: { createdAt: "desc" },
+  });
+  for (const q of qualites) {
+    let validation: ProvenanceOfficielle["validationInspection"] = null;
+    let inspectionId: string | null = null;
+    if (q.source === "INSPECTION_TERRAIN" && q.observedAt) {
+      const lignes = inspections.filter((i) => (q.entityType === "Troncon" ? i.tronconId === q.entityId : i.ouvrageId === q.entityId) && i.dateInspection.getTime() === q.observedAt!.getTime());
+      const retenue = lignes.find((i) => i.statutValidation === "VALIDE") ?? lignes[0];
+      validation = (retenue?.statutValidation as ProvenanceOfficielle["validationInspection"]) ?? null;
+      inspectionId = retenue?.id ?? null;
+    }
+    const valide = q.source === "RELEVE_TERRAIN_VALIDE" ? true : q.source === "INSPECTION_TERRAIN" ? validation === "VALIDE" : null;
+    sortie.set(`${q.entityType}:${q.entityId}`, {
+      source: q.source, methode: q.methode, observeLe: q.observedAt?.toISOString() ?? null, observePar: q.observedById, inspectionId,
+      validationInspection: validation, valideParUnTiers: valide,
+      mention: q.source === "INSPECTION_TERRAIN" && validation !== "VALIDE" ? MENTION_INSPECTION_NON_VALIDEE : null,
+    });
   }
   return sortie;
 }
@@ -302,7 +387,7 @@ export async function proposer(
 
   // 5. Fraicheur : un constat plus ancien que l'officiel n'est pas propose.
   const f = (await fraicheurPour(tx, [{ entityType: cibleEntite, id: p.cible.id, champ: p.champ }])).get(cleCible(cibleEntite, p.cible.id, p.champ));
-  const fraicheur = verdictFraicheur({ constateLe: releve.constateLe }, f?.valideeRecente ?? null, f?.officielObserve ?? null);
+  const fraicheur = verdictFraicheur({ constateLe: releve.constateLe }, f?.valideeRecente ?? null, officielHorsReleve(f?.officielObserve ?? null, p.releve.type, releve.constateLe));
   if (!fraicheur.ok) {
     throw new ErreurTerrain(fraicheur.code, fraicheur.explication, { explication: fraicheur.explication, miseAJourId: fraicheur.miseAJourId, constateLe: fraicheur.constateLe.toISOString() });
   }
@@ -366,6 +451,8 @@ export async function proposerEnTransaction(
 
 export interface DemandeTrancher {
   id: string;
+  /** Le responsable confirme qu'il ecrase une valeur modifiee depuis la proposition par un ecrivain sans trace (audite). */
+  confirmerEcart?: boolean;
   decision: "VALIDE" | "REJETE";
   commentaire?: string | null;
 }
@@ -454,13 +541,30 @@ export async function trancher(
       { constateLe: courant.constateLe },
       // Une mise a jour validee ne se compare pas a elle-meme.
       f?.valideeRecente && f.valideeRecente.miseAJourId !== courant.id ? f.valideeRecente : null,
-      f?.officielObserve ?? null,
+      officielHorsReleve(f?.officielObserve ?? null, TYPE_DE_RELEVE[courant.releveType] ?? "OBSERVATION", courant.constateLe),
     );
     if (!fraicheur.ok) {
       throw new ErreurTerrain(fraicheur.code, fraicheur.explication, { explication: fraicheur.explication, miseAJourId: fraicheur.miseAJourId, constateLe: fraicheur.constateLe.toISOString() });
     }
 
     const avant = valeurCourante(courant);
+
+    /**
+     * COMPARAISON-ECHANGE (revue F1, M2) : jamais d'ecrasement muet, MEME par un ecrivain que le lot ne connait pas. Si la valeur officielle
+     * n'est plus celle que la proposition a vue, et qu'aucune trace datee plus ancienne que ce constat ne l'explique (une mise a jour
+     * validee ou une inspection plus anciennes laissent la leur), quelqu'un l'a changee sans laisser de trace : le responsable le sait
+     * (409 avec les deux valeurs) et ne l'ecrase qu'en le confirmant, ce qui est audite.
+     */
+    const officiel = officielHorsReleve(f?.officielObserve ?? null, TYPE_DE_RELEVE[courant.releveType] ?? "OBSERVATION", courant.constateLe);
+    const expliquee = officiel !== null && officiel.observedAt.getTime() < courant.constateLe.getTime();
+    const ecartInexplique = avant !== courant.valeurOfficielleAvant && !expliquee;
+    if (ecartInexplique && !demande.confirmerEcart) {
+      throw new ErreurTerrain(
+        "OFFICIEL_MODIFIE_DEPUIS_LA_PROPOSITION",
+        "La valeur officielle a changé depuis la proposition, sans trace de fraîcheur qui l'explique. La valider l'écraserait : relisez le tronçon, ou confirmez l'écart (confirmerEcart).",
+        { explication: "La valeur officielle a changé depuis la proposition, sans trace de fraîcheur qui l'explique.", valeurAuMomentDeLaProposition: courant.valeurOfficielleAvant, valeurCourante: avant },
+      );
+    }
     const maj = await tx.miseAJourTerrain.updateMany({
       where: { id: ligne.id, statut: "A_VALIDER" },
       data: { statut: "VALIDE", decideParId: user.id, decideLe: maintenant, motifDecision: motif, valeurOfficielleALaDecision: avant ?? "" },
@@ -475,8 +579,9 @@ export async function trancher(
         data: champ === "etat"
           ? {
             etat: ligne.valeurProposee as never,
-            // Comme une inspection : la date de derniere evaluation ne recule jamais.
-            dateDerniereEvaluation: dateActuelle && dateActuelle > courant.constateLe ? dateActuelle : courant.constateLe,
+            // Comme une inspection : la date de derniere evaluation ne recule jamais. Une confirmation a VALEUR EGALE (revue F1, m8) ne la
+            // rafraichit pas : la date dit quand l'etat a ete constate different, pas quand quelqu'un l'a reconfirme.
+            dateDerniereEvaluation: avant === ligne.valeurProposee ? dateActuelle : dateActuelle && dateActuelle > courant.constateLe ? dateActuelle : courant.constateLe,
           }
           : { revetement: ligne.valeurProposee as never },
       });
@@ -502,7 +607,7 @@ export async function trancher(
     });
     await logAuditTransactionnelle(tx, {
       userId: user.id, action: "VALIDATE", entityType: "MiseAJourTerrain", entityId: ligne.id,
-      before: { statut: "A_VALIDER" }, after: { statut: "VALIDE", champ, valeurProposee: ligne.valeurProposee, motif },
+      before: { statut: "A_VALIDER" }, after: { statut: "VALIDE", champ, valeurProposee: ligne.valeurProposee, motif, ...(ecartInexplique ? { ecartConfirme: true, valeurAuMomentDeLaProposition: courant.valeurOfficielleAvant, valeurCouranteAvantDecision: avant } : {}) },
       ipAddress: options.ip,
     });
     await logAuditTransactionnelle(tx, {

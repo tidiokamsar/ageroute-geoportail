@@ -19,6 +19,7 @@ import {
 } from "./lecture";
 import { brancheDefaut, brancheInspection, brancheObservation, branchePortion } from "./releves.sql";
 import { constatsAffiches, type ConstatAffiche } from "./superposition.service";
+import { provenancesOfficielles, type ProvenanceOfficielle } from "./mises-a-jour.service";
 
 export const RAYON_A_CONFIRMER_TRONCON_M = 60;
 export const RAYON_A_CONFIRMER_ACTIF_M = 50;
@@ -40,7 +41,7 @@ function visibilites(portee: Portee) {
 
 export interface DernierReleveTroncon {
   genereLe: string;
-  troncon: { id: string; code: string; nom: string; regionId: number; etatOfficiel: string; revetementOfficiel: string; dateDerniereEvaluation: string | null };
+  troncon: { id: string; code: string; nom: string; regionId: number; etatOfficiel: string; revetementOfficiel: string; dateDerniereEvaluation: string | null; etatProvenance: ProvenanceOfficielle | null };
   dernierReleve: ReleveResume | null;
   constats: { etat: ConstatAffiche | null; revetement: ConstatAffiche | null };
   propositionsEnAttente: number;
@@ -89,10 +90,11 @@ export async function dernierReleveDuTroncon(tronconId: string, portee: Portee, 
     prisma.$queryRaw<LigneReleve[]>`SELECT * FROM (${aConfirmer}) c ORDER BY c."distanceM" ASC, c."id" LIMIT ${lus}`,
     prisma.miseAJourTerrain.count({ where: { tronconId, statut: "A_VALIDER" } }),
   ]);
-  const [resumes, resumesAConfirmer, constats] = await Promise.all([
+  const [resumes, resumesAConfirmer, constats, provenances] = await Promise.all([
     enrichir(dernieres, { rattachement: "CONFIRME", maintenant }),
     enrichir(candidats.slice(0, A_CONFIRMER_MAX_TRONCON), { rattachement: "A_CONFIRMER", maintenant }),
     constatsAffiches([{ entityType: "Troncon", id: troncon.id, officiel: { etat: troncon.etat, revetement: troncon.revetement } }]),
+    provenancesOfficielles(prisma, [{ entityType: "Troncon", id: troncon.id }]),
   ]);
   const c = constats.get(`Troncon:${troncon.id}`) ?? {};
   return {
@@ -100,6 +102,7 @@ export async function dernierReleveDuTroncon(tronconId: string, portee: Portee, 
     troncon: {
       id: troncon.id, code: troncon.code, nom: troncon.nom, regionId: troncon.regionId, etatOfficiel: troncon.etat, revetementOfficiel: troncon.revetement,
       dateDerniereEvaluation: troncon.dateDerniereEvaluation ? iso(troncon.dateDerniereEvaluation) : null,
+      etatProvenance: provenances.get(`Troncon:${troncon.id}`) ?? null,
     },
     dernierReleve: resumes[0] ?? null,
     constats: { etat: c.etat ?? null, revetement: c.revetement ?? null },
@@ -127,6 +130,8 @@ export interface ItemActif {
   dernierReleve: ReleveResume | null;
   motifAbsence: MotifAbsence | null;
   constat: ConstatAffiche | null;
+  /** Ouvrage : d'ou vient son etat officiel (inspection non validee, mise a jour validee...). */
+  etatProvenance?: ProvenanceOfficielle | null;
   aConfirmer: ReleveResume[];
   portion?: { debutM: number; finM: number; etat: string | null; revetement: string | null; praticabilite: string | null; origine: string };
 }
@@ -241,6 +246,7 @@ export async function actifsDuTroncon(
   const constats = opts.type === "OUVRAGE"
     ? await constatsAffiches((await prisma.ouvrage.findMany({ where: { id: { in: ids } }, select: { id: true, etat: true } })).map((o) => ({ entityType: "Ouvrage" as const, id: o.id, officiel: { etat: o.etat } })))
     : new Map<string, Partial<Record<"etat" | "revetement", ConstatAffiche>>>();
+  const provenances = opts.type === "OUVRAGE" ? await provenancesOfficielles(prisma, ids.map((id) => ({ entityType: "Ouvrage", id }))) : new Map<string, ProvenanceOfficielle>();
 
   const items: ItemActif[] = base.map((b) => {
     const releve = parActif.get(b.id) ?? null;
@@ -254,6 +260,7 @@ export async function actifsDuTroncon(
     return {
       id: b.id, code: b.code, libelle: b.libelle, etatOfficiel: b.etatOfficiel, dernierReleve: releve, motifAbsence: motif,
       constat: constats.get(`Ouvrage:${b.id}`)?.etat ?? null,
+      ...(opts.type === "OUVRAGE" ? { etatProvenance: provenances.get(`Ouvrage:${b.id}`) ?? null } : {}),
       aConfirmer: candidatsParActif.get(b.id) ?? [],
       ...(b.portion ? { portion: portion as NonNullable<ItemActif["portion"]> } : {}),
     };
