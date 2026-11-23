@@ -5,7 +5,7 @@ import {
   rejeterMiseAJour, validerMiseAJour, type CorpsProposition,
 } from "./terrainApi";
 import { api } from "./api";
-import type { CibleType, NatureReleve, StatutMiseAJour, TypeActif } from "./terrain";
+import { normaliserReleveSource, type CibleType, type NatureReleve, type ReleveSource, type StatutMiseAJour, type TypeActif } from "./terrain";
 
 /**
  * Hooks React Query du dernier relevé de terrain. Toutes les clés commencent par `["terrain", ...]` : une décision
@@ -129,6 +129,20 @@ export function useFichiersPhotos(nature: NatureReleve, id: string, actif: boole
       const chemin = nature === "DEFAUT" ? "defauts" : "observations";
       const { data } = await api.get<{ medias?: { chemin: string }[] }>(`/v2/${chemin}/${encodeURIComponent(id)}`, { signal });
       return (data.medias ?? []).map((m) => m.chemin);
+    },
+  });
+}
+
+/** Le relevé d'origine d'une proposition, à la demande (écran de validation). Une portion de roulage n'a pas de route de lecture propre. */
+export function useReleveSource(nature: NatureReleve, id: string, actif: boolean) {
+  return useQuery({
+    queryKey: [...CLE_TERRAIN, "releve-source", nature, id],
+    enabled: actif && nature !== "PORTION",
+    retry: false,
+    queryFn: async ({ signal }): Promise<ReleveSource> => {
+      const chemin = nature === "INSPECTION" ? `/inspections/${encodeURIComponent(id)}` : `/v2/${nature === "DEFAUT" ? "defauts" : "observations"}/${encodeURIComponent(id)}`;
+      const { data } = await api.get<Record<string, unknown>>(chemin, { signal });
+      return normaliserReleveSource(nature, data);
     },
   });
 }

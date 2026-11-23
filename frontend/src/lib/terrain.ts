@@ -464,3 +464,53 @@ export function messageRefusSynchro(motif: string | undefined): string {
 export function estDejaProposee(motif: string | undefined): boolean {
   return motif === "MISE_A_JOUR_REFUSEE:DEJA_PROPOSEE";
 }
+
+// ---------------------------------------------------------------------------------------------------------
+// Relevé source d'une proposition (écran de validation)
+// ---------------------------------------------------------------------------------------------------------
+
+/**
+ * Ce que l'écran de validation montre du relevé d'origine, lu par les routes EXISTANTES de chaque nature (le contrat du dernier relevé
+ * ne rend pas un relevé par identifiant). La gravité est rendue TELLE QU'ÉCRITE, jamais convertie en état. Le nom de l'auteur du relevé
+ * n'est pas rendu par ces routes : on garde son identifiant, qui sert seulement à prévenir l'auto-validation.
+ */
+export interface ReleveSource {
+  nature: NatureReleve;
+  libelle: string | null;
+  description: string | null;
+  graviteTexte: string | null;
+  constateLe: string | null;
+  auteurId: string | null;
+  fichiers: string[];
+}
+
+type Brut = Record<string, unknown>;
+const texte = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v : v == null ? null : String(v));
+
+export function normaliserReleveSource(nature: NatureReleve, brut: Brut): ReleveSource {
+  const medias = Array.isArray(brut.medias) ? (brut.medias as Brut[]).map((m) => m.chemin).filter((c): c is string => typeof c === "string") : [];
+  switch (nature) {
+    case "OBSERVATION":
+      return {
+        nature, libelle: texte(brut.type)?.toLowerCase().replaceAll("_", " ") ?? null, description: texte(brut.description),
+        graviteTexte: texte(brut.gravite) ? `gravité ${texte(brut.gravite)!.toLowerCase()}` : null,
+        constateLe: texte(brut.observeA), auteurId: texte(brut.agentId), fichiers: medias,
+      };
+    case "DEFAUT": {
+      const cat = (brut.catalogue ?? {}) as Brut;
+      return {
+        nature, libelle: texte(cat.libelle) ?? texte(cat.code), description: texte(brut.description),
+        graviteTexte: brut.gravite != null ? `gravité ${brut.gravite} sur 5` : null,
+        constateLe: texte(brut.constateA), auteurId: null, fichiers: medias,
+      };
+    }
+    case "INSPECTION":
+      return {
+        nature, libelle: texte(brut.etatObserve) ? `état observé par l'inspecteur : ${libelleValeur("etat", texte(brut.etatObserve)).toLowerCase()}` : null,
+        description: texte(brut.defautsConstates), graviteTexte: null, constateLe: texte(brut.dateInspection), auteurId: texte(brut.inspecteurId),
+        fichiers: Array.isArray(brut.photos) ? (brut.photos as unknown[]).filter((p): p is string => typeof p === "string") : [],
+      };
+    default:
+      return { nature, libelle: null, description: null, graviteTexte: null, constateLe: null, auteurId: null, fichiers: [] };
+  }
+}

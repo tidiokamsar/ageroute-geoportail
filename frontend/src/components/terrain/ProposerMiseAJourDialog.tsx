@@ -38,7 +38,7 @@ export interface CibleProposable {
   revetementOfficiel?: string | null;
 }
 
-export interface ReleveSource { type: NatureReleve; id: string; constateLe: string }
+export interface ReleveDeProposition { type: NatureReleve; id: string; constateLe: string }
 
 type Resultat = { etat: "attente" } | { etat: "ok"; mode: "ENVOYEE" | "EN_FILE" } | { etat: "erreur"; message: string };
 
@@ -49,7 +49,7 @@ export function ProposerMiseAJourDialog({
 }: {
   open: boolean;
   onClose: () => void;
-  releve: ReleveSource;
+  releve: ReleveDeProposition;
   cibles: CibleProposable[];
   onTerminee?: () => void;
 }) {

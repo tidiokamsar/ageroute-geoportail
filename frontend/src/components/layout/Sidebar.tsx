@@ -43,6 +43,7 @@ const sections = [
       { to: "/inspections/missions", label: "Missions terrain" },
       { to: "/inspections/defauts/registre", label: "Registre des défauts" },
       { to: "/inspections/defauts/validation", label: "Validation des relevés", roles: ["ADMIN", "GESTIONNAIRE"] },
+      { to: "/inspections/mises-a-jour", label: "Mises à jour à valider", roles: ["ADMIN", "GESTIONNAIRE"] },
       { to: "/inspections/a-controler", label: "Points à contrôler", roles: ["ADMIN", "GESTIONNAIRE"] },
       // Route ouverte a tout compte connecte (App.tsx) : pas de filtre de role ici non plus. Seul lien
       // jusque-la : la carte « Portions validees » du tableau de bord.
