@@ -591,6 +591,19 @@ async function appliquerUneFois(
       };
     }
 
+    if (decision.action === "CONFLIT" && op.entityType === "MiseAJourTerrain") {
+      /**
+       * PAS DE CONFLIT POUR UNE PROPOSITION (revue F1, M6). Une proposition ne se modifie pas et `sync/resolve` ne sait pas arbitrer ce
+       * type : un conflit creerait une ligne PERMANENTE que personne ne peut clore, qu'un appareil pouvait multiplier a volonte (un
+       * operationId neuf par envoi) jusqu'a repousser les conflits d'observations et de defauts hors de la liste d'arbitrage, et il
+       * y stockerait la ligne COMPLETE d'une proposition qui n'est peut-etre pas du perimetre de l'appelant. Le CREATE sur un identifiant
+       * deja pris est un refus DEFINITIF, sans instantane : rien du contenu n'est conserve (payload caviarde).
+       */
+      const motif = "MISE_A_JOUR_REFUSEE:DEJA_EXISTANTE";
+      await trace("REJETE", { derniereErreur: motif }, { redacted: true });
+      return { operationId: op.operationId, statut: "REJETE" as const, motif };
+    }
+
     if (decision.action === "CONFLIT") {
       // Les DEUX versions sont conservees. C'est la regle de la section 15 pour la
       // donnee patrimoniale, et on l'applique a tout : departager par l'horloge d'un
