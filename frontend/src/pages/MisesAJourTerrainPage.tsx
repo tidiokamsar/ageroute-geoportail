@@ -18,6 +18,8 @@ import { MiniaturePhoto, PastilleConstate, PhotoModal, ValeurChamp } from "../co
  *
  * CE QUE L'ÉCRAN DIT AVANT LE CLIC
  *
+ *   - La valeur officielle D'AUJOURD'HUI, à côté de celle du moment de la proposition et de la valeur proposée : le serveur n'oppose pas
+ *     toujours un refus quand elle a changé (écart « expliqué » par une trace plus ancienne), et le responsable doit voir ce qu'il remplace.
  *   - Valider change la valeur OFFICIELLE (tronçon ou ouvrage), de façon définitive : une valeur validée ne revient jamais en arrière.
  *     Rejeter retire le constat de l'écran et rétablit l'affichage précédent ; rien n'est effacé, la proposition reste avec son motif.
  *   - Nul ne tranche ce qu'il a proposé. Pour l'auteur de la proposition le bouton n'est PAS proposé et l'explication est affichée ;
@@ -96,6 +98,8 @@ function Carte({ m, userId, peutTrancher, aLeModule }: { m: MiseAJour; userId: s
   // Le relevé d'origine a pu être rejeté, supprimé ou rattaché ailleurs depuis la proposition.
   const ecarte = releveEcarte(m);
   const nonValidable = m.perimee || ecarte;
+  const courante = m.valeurOfficielleCourante;
+  const officielChange = aTrancher && courante !== undefined && courante !== m.valeurOfficielleAvant;
 
   async function decider(decision: "VALIDE" | "REJETE", confirmerEcart = false) {
     setErreur(null);
@@ -140,11 +144,17 @@ function Carte({ m, userId, peutTrancher, aLeModule }: { m: MiseAJour; userId: s
         </div>
       </div>
 
-      <dl className="mt-3 grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
+      <dl className={cn("mt-3 grid grid-cols-1 gap-2 text-sm", aTrancher ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
         <div className="rounded-md border border-gray-200 p-2">
           <dt className="text-xs text-gray-700">Valeur officielle (lors de la proposition)</dt>
           <dd><ValeurChamp champ={m.champ} valeur={m.valeurOfficielleAvant} /></dd>
         </div>
+        {aTrancher && (
+          <div className={cn("rounded-md border p-2", officielChange ? "border-amber-400 bg-amber-50" : "border-gray-200")}>
+            <dt className="text-xs text-gray-700">Valeur officielle aujourd'hui</dt>
+            <dd>{courante === undefined ? <span className="text-gray-700">non communiquée</span> : <ValeurChamp champ={m.champ} valeur={courante} />}</dd>
+          </div>
+        )}
         <div className="rounded-md border border-dashed border-violet-500 bg-violet-50 p-2">
           <dt className="text-xs text-gray-700">Valeur proposée, choisie par l'auteur</dt>
           <dd>
@@ -158,6 +168,15 @@ function Carte({ m, userId, peutTrancher, aLeModule }: { m: MiseAJour; userId: s
       {m.decision && (
         <p className="mt-2 text-sm text-gray-900">
           {m.statut === "VALIDE" ? "Validée" : "Rejetée"} par {m.decision.par.nom} le {jour(m.decision.le)}{m.decision.motif ? ` : ${m.decision.motif}` : "."}
+        </p>
+      )}
+
+      {officielChange && (
+        <p role="note" className="mt-2 flex items-start gap-2 rounded border border-amber-400 bg-amber-50 p-2 text-sm text-amber-900">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>
+            La valeur officielle a changé depuis la proposition : {libelleValeur(m.champ, m.valeurOfficielleAvant)} au moment de la proposition, {libelleValeur(m.champ, courante)} aujourd'hui.
+          </span>
         </p>
       )}
 
@@ -192,6 +211,11 @@ function Carte({ m, userId, peutTrancher, aLeModule }: { m: MiseAJour; userId: s
           <p className="rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">
             <strong>Valider change la valeur officielle</strong>, définitivement. <strong>Rejeter</strong> retire le constat de l'écran et rétablit l'affichage précédent, sans rien effacer.
           </p>
+          {!nonValidable && courante !== undefined && (
+            <p className="text-sm font-semibold text-gray-900">
+              Valider remplacera « {libelleValeur(m.champ, courante)} » par « {libelleValeur(m.champ, m.valeurProposee)} ».
+            </p>
+          )}
           <label className="block text-sm" htmlFor={`decision-${m.id}`}>
             <span className="text-gray-800">Commentaire, <strong>obligatoire pour rejeter</strong></span>
           </label>

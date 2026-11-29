@@ -210,6 +210,8 @@ export interface MiseAJour {
   champ: ChampMiseAJour;
   valeurProposee: string;
   valeurOfficielleAvant: string | null;
+  /** Valeur officielle d'AUJOURD'HUI (colonne). Peut différer de celle de la proposition, même sans refus du serveur. Facultative. */
+  valeurOfficielleCourante?: string | null;
   releve: { type: NatureReleve; id: string; etat?: EtatReleveVue | null };
   auteur: PersonneRef;
   constateLe: string;

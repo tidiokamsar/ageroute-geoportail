@@ -175,6 +175,7 @@ s'affiche plus.
   "champ": "etat",
   "valeurProposee": "MAUVAIS",
   "valeurOfficielleAvant": "BON",
+  "valeurOfficielleCourante": "BON",
   "releve": { "type": "OBSERVATION", "id": "uuid", "etat": { "validation": "A_VALIDER", "retenu": true, "motif": null, "explication": null } },
   "auteur": { "id": "uuid", "nom": "Agent Exemple" },
   "constateLe": "2026-11-03T08:12:00.000Z",
@@ -185,6 +186,9 @@ s'affiche plus.
   "creeLe": "2026-11-03T14:41:00.000Z"
 }
 ```
+
+`valeurOfficielleCourante` est la valeur des colonnes au moment de la LECTURE : elle peut différer de `valeurOfficielleAvant` sans que la
+validation soit refusée (écart expliqué par une trace). L'écran de validation la montre.
 
 `releve.etat` est relu à chaque lecture : `retenu: false` avec un `motif` (`RELEVE_REJETE`, `RELEVE_SUPPRIME`,
 `PORTION_REMPLACEE`, `RELEVE_BROUILLON`, `RELEVE_A_CORRIGER`, `RELEVE_RATTACHE_AILLEURS`, `NON_ISSU_DU_TERRAIN`,

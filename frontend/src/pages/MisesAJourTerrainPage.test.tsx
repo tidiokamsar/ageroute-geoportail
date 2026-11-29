@@ -374,3 +374,36 @@ describe("Autres refus 409 de la revue, et pastille d'une proposition non affich
     expect(screen.getByText("Non affichée sur la carte")).toBeInTheDocument();
   });
 });
+
+describe("Revue M1 : la valeur officielle D'AUJOURD'HUI est montrée au validateur", () => {
+  const modifiee = () => miseAJour({ valeurOfficielleAvant: "BON", valeurOfficielleCourante: "CRITIQUE", valeurProposee: "MOYEN" });
+  const valeurDe = (libelle: string) => within(carte()).getByText(libelle).nextElementSibling;
+
+  it("trois valeurs côte à côte : lors de la proposition, aujourd'hui, proposée", async () => {
+    h.pages.A_VALIDER = page([modifiee()]);
+    monter();
+    await screen.findByRole("listitem");
+    expect(valeurDe("Valeur officielle (lors de la proposition)")).toHaveTextContent("Bon");
+    expect(valeurDe("Valeur officielle aujourd'hui")).toHaveTextContent("Critique");
+    expect(valeurDe("Valeur proposée, choisie par l'auteur")).toHaveTextContent("Moyen");
+  });
+  it("quand elle a changé depuis la proposition : avertissement visible, avant même de trancher", async () => {
+    h.pages.A_VALIDER = page([modifiee()]);
+    monter();
+    await screen.findByRole("listitem");
+    expect(screen.getByText(/La valeur officielle a changé depuis la proposition/)).toHaveTextContent("Bon au moment de la proposition, Critique aujourd'hui");
+  });
+  it("la zone de décision nomme ce que « Valider » remplace : la valeur d'aujourd'hui", async () => {
+    h.pages.A_VALIDER = page([modifiee()]);
+    monter();
+    fireEvent.click(await screen.findByRole("button", { name: "Trancher" }));
+    expect(screen.getByText(/Valider remplacera « Critique » par « Moyen »/)).toBeInTheDocument();
+  });
+  it("valeur inchangée : aucune alerte de changement ; champ absent : « non communiquée », rien d'inventé", async () => {
+    h.pages.A_VALIDER = page([miseAJour({ valeurOfficielleAvant: "BON", valeurOfficielleCourante: "BON" }), miseAJour({ id: "maj-2" })]);
+    monter();
+    await screen.findAllByRole("listitem");
+    expect(screen.queryByText(/a changé depuis la proposition/)).toBeNull();
+    expect(within(screen.getAllByRole("listitem")[1]).getByText("Valeur officielle aujourd'hui").nextElementSibling).toHaveTextContent("non communiquée");
+  });
+});
