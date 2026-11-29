@@ -19,7 +19,8 @@ import {
 } from "./lecture";
 import { brancheDefaut, brancheInspection, brancheObservation, branchePortion, ordreDeClassement } from "./releves.sql";
 import { constatsAffiches, type ConstatAffiche } from "./superposition.service";
-import { provenancesOfficielles, type ProvenanceOfficielle } from "./mises-a-jour.service";
+import { lireTraces } from "./mises-a-jour.service";
+import { provenancesDepuis, type ProvenanceOfficielle } from "./traces.noyau";
 
 export const RAYON_A_CONFIRMER_TRONCON_M = 60;
 export const RAYON_A_CONFIRMER_ACTIF_M = 50;
@@ -85,16 +86,19 @@ export async function dernierReleveDuTroncon(tronconId: string, portee: Portee, 
     }),
   ], " UNION ALL ");
 
-  const [dernieres, candidats, nbEnAttente] = await Promise.all([
+  // Une seule lecture des traces, pour la fraicheur des constats ET la provenance de la valeur officielle.
+  const traces = lireTraces(prisma, [{ entityType: "Troncon", id: troncon.id }]);
+  const [dernieres, candidats, nbEnAttente, constats, lignesTraces] = await Promise.all([
     prisma.$queryRaw<LigneReleve[]>`SELECT * FROM (${propres}) c ORDER BY ${ordreDeClassement(Prisma.sql`c."constateLe"`, Prisma.sql`c."id"`, m)} LIMIT 1`,
     prisma.$queryRaw<LigneReleve[]>`SELECT * FROM (${aConfirmer}) c ORDER BY c."distanceM" ASC, c."id" LIMIT ${lus}`,
     prisma.miseAJourTerrain.count({ where: { tronconId, statut: "A_VALIDER" } }),
+    constatsAffiches([{ entityType: "Troncon", id: troncon.id, officiel: { etat: troncon.etat, revetement: troncon.revetement } }], portee, traces),
+    traces,
   ]);
-  const [resumes, resumesAConfirmer, constats, provenances] = await Promise.all([
+  const provenances = provenancesDepuis(lignesTraces);
+  const [resumes, resumesAConfirmer] = await Promise.all([
     enrichir(dernieres, { rattachement: "CONFIRME", maintenant, portee }),
     enrichir(candidats.slice(0, A_CONFIRMER_MAX_TRONCON), { rattachement: "A_CONFIRMER", maintenant, portee }),
-    constatsAffiches([{ entityType: "Troncon", id: troncon.id, officiel: { etat: troncon.etat, revetement: troncon.revetement } }], portee),
-    provenancesOfficielles(prisma, [{ entityType: "Troncon", id: troncon.id }]),
   ]);
   const c = constats.get(`Troncon:${troncon.id}`) ?? {};
   return {
@@ -243,10 +247,11 @@ export async function actifsDuTroncon(
     }
   }
 
-  const constats = opts.type === "OUVRAGE"
-    ? await constatsAffiches((await prisma.ouvrage.findMany({ where: { id: { in: ids } }, select: { id: true, etat: true } })).map((o) => ({ entityType: "Ouvrage" as const, id: o.id, officiel: { etat: o.etat } })), opts.portee)
-    : new Map<string, Partial<Record<"etat" | "revetement", ConstatAffiche>>>();
-  const provenances = opts.type === "OUVRAGE" ? await provenancesOfficielles(prisma, ids.map((id) => ({ entityType: "Ouvrage", id }))) : new Map<string, ProvenanceOfficielle>();
+  // Ouvrages seulement : constat affiche et provenance de l'etat officiel, sur une seule lecture des traces.
+  const cibles = opts.type === "OUVRAGE" ? base.map((b) => ({ entityType: "Ouvrage" as const, id: b.id, officiel: { etat: b.etatOfficiel } })) : [];
+  const traces = lireTraces(prisma, cibles);
+  const [constats, lignesTraces] = await Promise.all([constatsAffiches(cibles, opts.portee, traces), traces]);
+  const provenances = provenancesDepuis(lignesTraces);
 
   const items: ItemActif[] = base.map((b) => {
     const releve = parActif.get(b.id) ?? null;
