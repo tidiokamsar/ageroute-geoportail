@@ -317,3 +317,11 @@ describe("Contrat corrigé après la revue du backend", () => {
     expect(await screen.findByText(/Le relevé d'origine a été supprimé\. La proposition n'est plus affichée sur la carte\./)).toBeInTheDocument();
   });
 });
+
+describe("Impression de la fiche (revue M2)", () => {
+  it("le bloc, qui porte le constaté non validé, est exclu de l'impression", async () => {
+    monter();
+    await screen.findByText("Relevé le plus récent du tronçon");
+    expect(screen.getByRole("region", { name: "Dernier relevé de terrain" }).className).toContain("print:hidden");
+  });
+});

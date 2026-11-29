@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { chargerChemin, cleChemin } from "../lib/cheminVilles";
@@ -293,6 +294,17 @@ export function GeoportailPage() {
   const [etatReleves, setEtatReleves] = useState<EtatCoucheReleves>(ETAT_INITIAL_RELEVES);
   const [relanceReleves, setRelanceReleves] = useState(0);
   const [releveSelectionne, setReleveSelectionne] = useState<Epingle | null>(null);
+  // Export PNG/PDF en cours : AUCUN constat non valide n'entre dans le fichier, qui circule hors de l'application (revue F2, M2).
+  const [captureEnCours, setCaptureEnCours] = useState(false);
+  const masquerPourExport = useCallback(async () => {
+    flushSync(() => setCaptureEnCours(true));
+    // Deux images pour que les couches retirees soient repeintes ; un delai de secours si le navigateur n'anime pas.
+    await new Promise<void>((fin) => {
+      const secours = setTimeout(fin, 250);
+      requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(secours); fin(); }));
+    });
+  }, []);
+  const restaurerApresExport = useCallback(() => setCaptureEnCours(false), []);
   // Replie par defaut sous le breakpoint `md` : ouvert, le panneau (18 rem) ne laisse presque rien
   // de la carte sur un telephone. Sur bureau, le comportement historique (ouvert) est inchange.
   const [sidebarOpen, setSidebarOpen] = useState(() => !ecranEtroit());
@@ -454,7 +466,7 @@ export function GeoportailPage() {
   const superpositionActive = relevesActifs && peutSuperposition && !focus;
   const superposition = useSuperposition({ actif: superpositionActive, regionId: regionIdFiltre });
   // Curseur temporel allume : la carte montre une DATE PASSEE ; y poser les constats d'aujourd'hui dirait faux.
-  const superpositionDessinee = superpositionActive && !curseur.actif;
+  const superpositionDessinee = superpositionActive && !curseur.actif && !captureEnCours;
 
   // Arrivee depuis un lien externe (page Alertes/Rapports : "?select=ouvrage&id=...") :
   // une fois la couche correspondante chargee, on centre la carte et on ouvre la fiche
@@ -1080,6 +1092,8 @@ export function GeoportailPage() {
         pleinEcran={fullscreen}
         onBasculerPleinEcran={() => setFullscreen((v) => !v)}
         cibleExport={exportRef}
+        avantExport={masquerPourExport}
+        apresExport={restaurerApresExport}
       />
       </div>
 
@@ -1259,7 +1273,7 @@ export function GeoportailPage() {
             />
           </PanelSection>
 
-          {peutSuperposition && (
+          {peutSuperposition && !captureEnCours && (
             <PanelSection icon={<ClipboardList className="h-4 w-4" />} title="Relevés terrain">
               <PanneauReleves
                 compteId={user?.id}
@@ -1553,7 +1567,7 @@ export function GeoportailPage() {
             </div>
           </PanelSection>
 
-          <LegendeEtat releves={superpositionActive} />
+          <LegendeEtat releves={superpositionActive && !captureEnCours} />
         </div>
 
         {/* Icônes visibles quand replié */}
@@ -1649,6 +1663,7 @@ export function GeoportailPage() {
               date={curseur.date}
               connu={curseur.connu}
               inclureAValider={curseur.inclureAValider}
+              officielSeulement={captureEnCours}
               onChargement={setCouchePortions}
             />
           )}
@@ -1746,7 +1761,7 @@ export function GeoportailPage() {
               onSelectOuvrage={(o) => setSelectedFeature({ kind: "ouvrage", data: o })}
             />
           )}
-          {relevesActifs && peutReleves && !focus && (
+          {relevesActifs && peutReleves && !focus && !captureEnCours && (
             <ReleveTerrainLayer
               fenetreJours={fenetreReleves}
               relance={relanceReleves}
@@ -1870,12 +1885,12 @@ export function GeoportailPage() {
           canEdit={canWrite(user?.role)}
           onDeplacerOuvrage={(o) => setDeplacementOuvrage(o)}
           onZoomTo={(center) => setFlyTarget(center)}
-          afficherDernierReleve={peutReleves}
+          afficherDernierReleve={peutReleves && !captureEnCours}
           constatOuvrage={selectedFeature.kind === "ouvrage" && superpositionDessinee ? (constatsOuvrages.get(selectedFeature.data.id) ?? null) : null}
         />
       )}
 
-      {releveSelectionne && (
+      {releveSelectionne && !captureEnCours && (
         <VoletReleveTerrain
           key={`${releveSelectionne.nature}-${releveSelectionne.id}`}
           releve={releveSelectionne}

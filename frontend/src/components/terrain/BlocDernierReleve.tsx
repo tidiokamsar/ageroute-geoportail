@@ -154,7 +154,7 @@ export function BlocDernierReleve({ tronconId, libelleTroncon }: { tronconId: st
   }
 
   return (
-    <section aria-labelledby={`dernier-releve-${tronconId}`} className="mb-4 space-y-3 rounded-lg border border-gray-200 bg-white p-3">
+    <section aria-labelledby={`dernier-releve-${tronconId}`} className="mb-4 space-y-3 rounded-lg border border-gray-200 bg-white p-3 print:hidden">
       <h3 id={`dernier-releve-${tronconId}`} className="text-sm font-semibold text-navy">Dernier relevé de terrain</h3>
 
       {q.isLoading && <Squelette />}

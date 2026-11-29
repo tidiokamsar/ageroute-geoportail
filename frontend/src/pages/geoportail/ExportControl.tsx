@@ -2,7 +2,15 @@ import { useState } from "react";
 import html2canvas from "html2canvas";
 import { jsPDF } from "jspdf";
 
-export function ExportControl({ targetRef }: { targetRef: React.RefObject<HTMLElement> }) {
+/**
+ * Export de la vue en image ou en PDF. Un fichier exporté circule hors de l'application : `avantCapture` laisse la page masquer ce
+ * qui ne doit pas y figurer (les constats de terrain non validés), `apresCapture` le restaure, que la capture réussisse ou non.
+ */
+export function ExportControl({ targetRef, avantCapture, apresCapture }: {
+  targetRef: React.RefObject<HTMLElement>;
+  avantCapture?: () => void | Promise<void>;
+  apresCapture?: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -10,10 +18,12 @@ export function ExportControl({ targetRef }: { targetRef: React.RefObject<HTMLEl
     if (!targetRef.current) return null;
     setBusy(true);
     try {
+      await avantCapture?.();
       return await html2canvas(targetRef.current, { useCORS: true, logging: false });
     } catch {
       return null;
     } finally {
+      apresCapture?.();
       setBusy(false);
     }
   }
