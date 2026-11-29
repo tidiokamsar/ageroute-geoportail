@@ -300,6 +300,14 @@ export type VerdictFraicheur =
   | { ok: false; code: "MISE_A_JOUR_PLUS_RECENTE_VALIDEE" | "OFFICIEL_PLUS_RECENT"; explication: string; miseAJourId?: string; constateLe: Date };
 
 /**
+ * Confirmation d'un ecart (comparaison-echange) : elle ne couvre que la valeur officielle que le responsable a VUE. Si la valeur a encore change
+ * entre le refus et le renvoi, la confirmation est perimee et le serveur refuse de nouveau avec la valeur courante : jamais d'ecrasement muet.
+ */
+export function confirmationCouvre(demande: { confirmerEcart?: boolean; valeurCouranteConfirmee?: string | null }, courante: string | null): boolean {
+  return demande.confirmerEcart === true && demande.valeurCouranteConfirmee !== undefined && (demande.valeurCouranteConfirmee ?? "") === (courante ?? "");
+}
+
+/**
  * UNE PROPOSITION PLUS ANCIENNE QUE CE QUI EST DEJA OFFICIEL NE PEUT PAS SE VALIDER EN SILENCE.
  *
  * Sans cette garde, valider un vieux constat apres un plus recent reecrirait la colonne officielle avec une valeur perimee, sans que

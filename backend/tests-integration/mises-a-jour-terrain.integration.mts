@@ -665,7 +665,11 @@ async function main() {
   await sql(`UPDATE troncons SET etat = 'MOYEN'::"EtatPatrimoine" WHERE id = $1`, T11c); // ecriture directe, sans aucune trace
   const cas = await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM2c.body.id}/valider`, {});
   verifier("R-M2.3 la valeur officielle a change depuis la proposition sans trace : 409 OFFICIEL_MODIFIE_DEPUIS_LA_PROPOSITION avec les deux valeurs", cas.status === 409 && cas.body.code === "OFFICIEL_MODIFIE_DEPUIS_LA_PROPOSITION" && cas.body.valeurAuMomentDeLaProposition === "BON" && cas.body.valeurCourante === "MOYEN" && (await etatOfficiel(T11c)).etat === "MOYEN", cas.body);
-  const casConf = await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM2c.body.id}/valider`, { confirmerEcart: true });
+  // Confirmation sans la valeur vue, ou avec une valeur qui n'est plus la courante : refus, rien n'est ecrit.
+  const casSansValeur = await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM2c.body.id}/valider`, { confirmerEcart: true });
+  const casPerimee = await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM2c.body.id}/valider`, { confirmerEcart: true, valeurCouranteConfirmee: "BON" });
+  verifier("R-M2.3 bis une confirmation sans la valeur vue, ou perimee, est refusee (409) et n'ecrit rien", [casSansValeur, casPerimee].every((r) => r.status === 409 && r.body.code === "OFFICIEL_MODIFIE_DEPUIS_LA_PROPOSITION" && r.body.valeurCourante === "MOYEN") && (await etatOfficiel(T11c)).etat === "MOYEN", { sans: casSansValeur.body, perimee: casPerimee.body });
+  const casConf = await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM2c.body.id}/valider`, { confirmerEcart: true, valeurCouranteConfirmee: "MOYEN" });
   const audConf = await sql<{ after: any }>(`SELECT after FROM audit_logs WHERE "entityType" = 'MiseAJourTerrain' AND "entityId" = $1 AND action = 'VALIDATE'`, propM2c.body.id);
   verifier("R-M2.4 le responsable peut confirmer l'ecart (confirmerEcart), l'ecart confirme est audite", casConf.status === 200 && (await etatOfficiel(T11c)).etat === "CRITIQUE" && audConf[0]?.after?.ecartConfirme === true, { casConf: casConf.body, audConf });
 

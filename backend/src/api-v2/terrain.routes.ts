@@ -256,7 +256,7 @@ terrainV2Router.get("/mises-a-jour/:id", requireAuth, requireModuleAccess("inspe
   } catch (err) { next(err); }
 });
 
-const corpsValider = z.object({ commentaire: texteLibre(2000).optional(), confirmerEcart: z.boolean().optional() }).strict();
+const corpsValider = z.object({ commentaire: texteLibre(2000).optional(), confirmerEcart: z.boolean().optional(), valeurCouranteConfirmee: z.string().max(40).nullable().optional() }).strict();
 const corpsRejeter = z.object({ motif: texteLibre(2000).optional() }).strict();
 
 /**
@@ -273,7 +273,7 @@ terrainV2Router.post("/mises-a-jour/:id/valider", requireAuth, requireModuleAcce
   try {
     const c = corpsValider.safeParse(req.body ?? {});
     if (!c.success) { refuserParametres(res, c.error.flatten().fieldErrors); return; }
-    const r = await trancher({ id: req.params.id, decision: "VALIDE", commentaire: c.data.commentaire, confirmerEcart: c.data.confirmerEcart }, req.user!, { ip: req.ip });
+    const r = await trancher({ id: req.params.id, decision: "VALIDE", commentaire: c.data.commentaire, confirmerEcart: c.data.confirmerEcart, valeurCouranteConfirmee: c.data.valeurCouranteConfirmee }, req.user!, { ip: req.ip });
     res.json({ ...r.miseAJour, officiel: r.officiel });
   } catch (err) { repondreErreur(err, res, next); }
 });

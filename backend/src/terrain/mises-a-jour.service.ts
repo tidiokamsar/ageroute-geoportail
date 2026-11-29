@@ -21,7 +21,7 @@ import { verdictDelegation } from "../governance/delegation.service";
 import { modulesAutorisesDe, moduleAutorise } from "../lib/access";
 import {
   CIBLE_DE_ENTITE, ENTITE_DE_CIBLE, ErreurTerrain, RELEVE_DE_TYPE, TYPE_DE_RELEVE, erreurDeVerdict,
-  diagnosticReleve, estDansLeFutur, officielHorsReleve, releveProposable, TOLERANCE_FUTUR_MS, releveRattacheA, validationDuReleve, valeurAutorisee, verdictDecision, verdictFraicheur,
+  diagnosticReleve, estDansLeFutur, officielHorsReleve, releveProposable, TOLERANCE_FUTUR_MS, releveRattacheA, validationDuReleve, valeurAutorisee, verdictDecision, verdictFraicheur, confirmationCouvre,
   type Champ, type ConstatValideConnu, type MotifReleve, type OfficielObserve, type Proposition, type ReleveEtat, type TypeCible, type TypeReleve,
 } from "./regles";
 
@@ -454,6 +454,8 @@ export interface DemandeTrancher {
   id: string;
   /** Le responsable confirme qu'il ecrase une valeur modifiee depuis la proposition par un ecrivain sans trace (audite). */
   confirmerEcart?: boolean;
+  /** La valeur officielle que le responsable a VUE au moment de confirmer : la confirmation ne vaut que pour elle. */
+  valeurCouranteConfirmee?: string | null;
   decision: "VALIDE" | "REJETE";
   commentaire?: string | null;
 }
@@ -568,10 +570,10 @@ export async function trancher(
     const officiel = officielHorsReleve(f?.officielObserve ?? null, TYPE_DE_RELEVE[courant.releveType] ?? "OBSERVATION", courant.constateLe);
     const expliquee = officiel !== null && officiel.observedAt.getTime() < courant.constateLe.getTime();
     const ecartInexplique = avant !== courant.valeurOfficielleAvant && !expliquee;
-    if (ecartInexplique && !demande.confirmerEcart) {
+    if (ecartInexplique && !confirmationCouvre(demande, avant)) {
       throw new ErreurTerrain(
         "OFFICIEL_MODIFIE_DEPUIS_LA_PROPOSITION",
-        "La valeur officielle a changé depuis la proposition, sans trace de fraîcheur qui l'explique. La valider l'écraserait : relisez le tronçon, ou confirmez l'écart (confirmerEcart).",
+        "La valeur officielle a changé depuis la proposition, sans trace de fraîcheur qui l'explique. La valider l'écraserait : relisez le tronçon, ou confirmez l'écart (confirmerEcart, avec la valeur courante dans valeurCouranteConfirmee).",
         { explication: "La valeur officielle a changé depuis la proposition, sans trace de fraîcheur qui l'explique.", valeurAuMomentDeLaProposition: courant.valeurOfficielleAvant, valeurCourante: avant },
       );
     }
