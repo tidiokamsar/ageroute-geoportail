@@ -378,7 +378,7 @@ Effets : une ligne `mises_a_jour_terrain` (`A_VALIDER`), une ligne d'historique 
 
 ### 5.2 `POST /api/v2/terrain/mises-a-jour/:id/valider`
 
-Corps : `{ "commentaire": "facultatif", "confirmerEcart": false }`. Réservé ADMIN et GESTIONNAIRE du périmètre, avec la clé de
+Corps : `{ "commentaire": "facultatif", "confirmerEcart": false, "valeurCouranteConfirmee": null }`. Réservé ADMIN et GESTIONNAIRE du périmètre, avec la clé de
 module de la cible.
 
 Refus (`code` et `motif` identiques à ceux de `/v2/observations/:id/validate`) :
@@ -488,7 +488,7 @@ lit une table entière.
 | `ConstatAffiche.constatePar` et `.source.id` | peuvent être `null` (compte ni auteur ni responsable) |
 | superposition, `elements[].etatOfficielProvenance` | nouveau (`ProvenanceOfficielle` ou `null`) |
 | dernier-releve `troncon.etatProvenance`, actifs `OUVRAGE` `etatProvenance` | nouveaux |
-| `valider`, corps | nouveau `confirmerEcart?: boolean` |
+| `valider`, corps | nouveau `confirmerEcart?: boolean` et `valeurCouranteConfirmee?: string \| null` : la confirmation ne vaut que pour la valeur officielle vue (renvoyer `valeurCourante` du 409) ; absente ou différente : nouveau 409 avec la valeur courante |
 | `valider`, refus | nouveaux 409 `RELEVE_PLUS_RETENU`, `CIBLE_SUPPRIMEE`, `OFFICIEL_MODIFIE_DEPUIS_LA_PROPOSITION` ; 403 `MODULE_NON_AUTORISE` |
 | `vignette` | `null` quand la route des photos la refuserait |
 | ordre du dernier relevé | une date future passe après les dates plausibles |

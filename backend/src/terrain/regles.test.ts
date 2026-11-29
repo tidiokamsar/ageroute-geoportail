@@ -3,8 +3,7 @@ import {
   CHAMPS_PAR_CIBLE, VALEURS_PAR_CHAMP, champAutorise, choisirConstatAffiche, decoderCurseurDate, encoderCurseurDate, estDansLeFutur,
   rangDeClassement, lireDepuis, lireEmprise, plusRecent, releveAffichable, releveProposable, schemaProposition, validationDuReleve,
   valeurAutorisee, verdictDecision, verdictFraicheur, STATUT_HTTP, ErreurTerrain, diagnosticReleve, officielHorsReleve, texteLibre,
-  type ReleveEtat,
-} from "./regles";
+  type ReleveEtat, confirmationCouvre } from "./regles";
 
 const D = (s: string) => new Date(s);
 const MAINTENANT = D("2026-11-05T12:00:00.000Z");
@@ -322,5 +321,21 @@ describe("texte libre : l'octet NUL est refuse (revue F1, m6)", () => {
     expect(schemaProposition.safeParse({ ...base, commentaire: nul }).success).toBe(false);
     expect(texteLibre(10).safeParse(nul).success).toBe(false);
     expect(texteLibre(10).safeParse("sain").success).toBe(true);
+  });
+});
+
+describe("confirmation d'un ecart : seulement la valeur vue", () => {
+  it("sans confirmation, ou sans la valeur vue, rien n'est couvert", () => {
+    expect(confirmationCouvre({}, "MOYEN")).toBe(false);
+    expect(confirmationCouvre({ confirmerEcart: true }, "MOYEN")).toBe(false);
+    expect(confirmationCouvre({ confirmerEcart: false, valeurCouranteConfirmee: "MOYEN" }, "MOYEN")).toBe(false);
+  });
+  it("la valeur a change entre le refus et le renvoi : la confirmation est perimee", () => {
+    expect(confirmationCouvre({ confirmerEcart: true, valeurCouranteConfirmee: "MOYEN" }, "CRITIQUE")).toBe(false);
+    expect(confirmationCouvre({ confirmerEcart: true, valeurCouranteConfirmee: null }, "BON")).toBe(false);
+  });
+  it("la valeur confirmee est la valeur courante : couvert (y compris vide)", () => {
+    expect(confirmationCouvre({ confirmerEcart: true, valeurCouranteConfirmee: "MOYEN" }, "MOYEN")).toBe(true);
+    expect(confirmationCouvre({ confirmerEcart: true, valeurCouranteConfirmee: null }, null)).toBe(true);
   });
 });
