@@ -346,6 +346,11 @@ export interface PendingMiseAJour {
   status: "pending" | "error" | "abandonnee" | "refus_droits";
   errorMessage?: string;
   tentatives?: number;
+  /**
+   * `true` quand la DERNIERE reponse du serveur est un refus retentable (releve pas encore rattache ou pas encore arrive) : on sait
+   * qu'il n'a rien cree, la saisie peut etre retiree de l'appareil. Efface des que la derniere tentative a une autre issue.
+   */
+  attenteServeur?: boolean;
   /** `true` quand le serveur a refuse DEFINITIVEMENT (ex. une valeur officielle plus recente existe, identifiant deja pris). */
   refusDefinitif?: boolean;
   causeRefusDroits?: CauseRefusDroits;

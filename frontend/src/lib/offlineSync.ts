@@ -929,7 +929,7 @@ async function syncOnePortion(item: PendingPortion, userId: string): Promise<boo
  *     le telephone la retire de sa file ;
  *   - il n'y a PAS de CONFLIT pour ce type : un identifiant deja pris est un refus DEFINITIF (`DEJA_EXISTANTE`), jamais renvoye ;
  *   - `RELEVE_NON_RATTACHE` et un releve encore absent (`REFERENCE_INCONNUE`) sont RETENTABLES (`reessayerDansMs`) : un responsable
- *     peut confirmer le rattachement, le releve peut arriver plus tard ;
+ *     peut confirmer le rattachement, le releve peut arriver plus tard. Ces refus NE CONSOMMENT PAS le quota d'abandon ;
  *   - tout autre refus est DEFINITIF : la saisie passe `abandonnee`, reste visible, avec la phrase du refus en francais ;
  *   - un refus de DROITS part en quarantaine, comme les autres files.
  *
@@ -949,25 +949,32 @@ async function syncOneMiseAJour(item: PendingMiseAJour, userId: string): Promise
     }
     const droits = causeRefusDroits(resultat);
     if (droits) {
-      await updatePendingMiseAJour({ ...item, ...marquageRefusDroits(droits) });
+      await updatePendingMiseAJour({ ...item, ...marquageRefusDroits(droits), attenteServeur: undefined });
       return false;
     }
     if (resultat?.statut === "REJETE" && estDejaProposee(resultat.motif)) {
       await removePendingMiseAJour(item.localId);
       return true;
     }
-    const definitif = resultat?.statut === "REJETE" && !resultat.reessayerDansMs;
-    if (definitif) {
+    if (resultat?.statut === "REJETE" && resultat.reessayerDansMs) {
+      // Refus RETENTABLE : le serveur a lu la saisie et n'a rien cree. Le compteur ne bouge pas (revue F2, M5).
+      await updatePendingMiseAJour({
+        ...item, tentatives: item.tentatives ?? 0, status: "error", attenteServeur: true, errorMessage: messageRefusSynchro(resultat.motif),
+      });
+      return false;
+    }
+    if (resultat?.statut === "REJETE") {
       await updatePendingMiseAJour({
         ...item,
         tentatives,
         status: "abandonnee",
+        attenteServeur: undefined,
         refusDefinitif: true,
         errorMessage: `${messageRefusSynchro(resultat?.motif)} Cette proposition ne passera pas en l'état.`,
       });
       return false;
     }
-    throw new Error(resultat?.statut === "REJETE" ? messageRefusSynchro(resultat.motif) : (resultat?.motif ?? "Le serveur n'a pas confirmé la synchronisation de la proposition."));
+    throw new Error(resultat?.motif ?? "Le serveur n'a pas confirmé la synchronisation de la proposition.");
   } catch (err) {
     if (signalerArret(err, userId)) return false;
     const message = messageErreur(err);
@@ -977,6 +984,7 @@ async function syncOneMiseAJour(item: PendingMiseAJour, userId: string): Promise
       ...item,
       tentatives: comptees,
       status: abandonnee ? "abandonnee" : "error",
+      attenteServeur: undefined,
       errorMessage: abandonnee ? `${message} (abandon après ${comptees} échecs consécutifs)` : message,
     });
     return false;
@@ -1111,6 +1119,41 @@ export async function relancerDefaut(item: PendingDefaut): Promise<void> {
   if (item.status !== "abandonnee") return;
   await updatePendingDefaut({ ...item, status: "pending", tentatives: 0, errorMessage: undefined });
   await refreshPendingCount();
+}
+
+/** Issue d'un renvoi ou d'un retrait demande par l'agent sur sa proposition. */
+export type IssueFileMiseAJour = "FAIT" | "IMPOSSIBLE" | "SYNCHRONISATION_EN_COURS";
+
+/**
+ * Remet en file une proposition abandonnee apres des echecs COMPTES (erreur du serveur). Un refus definitif n'est pas renvoye : le
+ * serveur rendrait la meme reponse.
+ */
+export async function relancerMiseAJour(localId: string): Promise<IssueFileMiseAJour> {
+  const item = await getPendingMiseAJour(localId);
+  if (!item || item.ownerUserId !== utilisateurSyncId || item.status !== "abandonnee" || item.refusDefinitif) return "IMPOSSIBLE";
+  await updatePendingMiseAJour({ ...item, status: "pending", tentatives: 0, errorMessage: undefined, attenteServeur: undefined });
+  await refreshPendingCount();
+  return "FAIT";
+}
+
+/**
+ * Retire de CET APPAREIL une proposition de l'agent que le serveur n'a pas prise : abandonnee, ou en attente apres un refus
+ * retentable. Aucune requete : rien ne change sur le serveur. Une saisie jamais envoyee, ou dont la derniere reponse s'est perdue,
+ * n'est pas retirable (on ne sait pas ce que le serveur a recu). Meme verrou que le cycle : un envoi en cours la reecrirait.
+ */
+export async function retirerMiseAJour(localId: string): Promise<IssueFileMiseAJour> {
+  if (syncing) return "SYNCHRONISATION_EN_COURS";
+  syncing = true;
+  try {
+    const item = await getPendingMiseAJour(localId);
+    const retirable = !!item && (item.status === "abandonnee" || (item.status === "error" && item.attenteServeur === true));
+    if (!item || !retirable || item.ownerUserId !== utilisateurSyncId) return "IMPOSSIBLE";
+    await removePendingMiseAJour(localId);
+    return "FAIT";
+  } finally {
+    syncing = false;
+    await refreshPendingCount();
+  }
 }
 
 /**

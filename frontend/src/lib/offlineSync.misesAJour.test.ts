@@ -44,7 +44,9 @@ import { fermerCompte, ouvrirCompte, ecrireStockageLocal, NOM_CLE_APPAREIL_SYNC 
 import {
   addPendingMiseAJour, addPendingObservation, getAllPendingMisesAJour, getPendingMiseAJour, type PendingMiseAJour,
 } from "./offlineDb";
-import { configurerUtilisateurSync, leverArretSynchronisation, relancerRefusDroits, syncPendingOfflineData } from "./offlineSync";
+import {
+  configurerUtilisateurSync, leverArretSynchronisation, relancerMiseAJour, relancerRefusDroits, retirerMiseAJour, syncPendingOfflineData,
+} from "./offlineSync";
 
 function fauxLocalStorage() {
   const m = new Map<string, string>();
@@ -77,6 +79,9 @@ const observation = (localId: string) => ({
 });
 
 const erreurReseau = () => new AxiosError("Network Error", "ERR_NETWORK");
+const erreurServeur = () => new AxiosError("Request failed", "ERR_BAD_RESPONSE", undefined, undefined, {
+  status: 500, statusText: "", headers: {}, config: {} as never, data: { message: "Erreur interne" },
+});
 
 beforeEach(() => {
   vi.stubGlobal("indexedDB", new IDBFactory());
@@ -203,5 +208,82 @@ describe("Refus du serveur", () => {
     serveur.push = () => ({ statut: "SYNCHRONISE" });
     expect(await relancerRefusDroits("p-1", "misesAJour")).toBe("ENVOYEE");
     expect(await getPendingMiseAJour("p-1")).toBeNull();
+  });
+});
+
+describe("Quota d'abandon et issues d'une proposition (revue M5)", () => {
+  const nonRattache = () => ({ statut: "REJETE", motif: "MISE_A_JOUR_REFUSEE:RELEVE_NON_RATTACHE", reessayerDansMs: 60_000 });
+
+  it("un refus retentable ne consomme pas le quota : sept passages plus tard la proposition part encore", async () => {
+    await ouvrirA();
+    await addPendingMiseAJour(proposition("p-1"));
+    serveur.push = nonRattache;
+    for (let i = 0; i < 7; i++) await syncPendingOfflineData();
+    expect(pushs).toHaveLength(7);
+    expect(await getPendingMiseAJour("p-1")).toMatchObject({ status: "error", tentatives: 0, attenteServeur: true });
+    serveur.push = () => ({ statut: "SYNCHRONISE" });
+    await syncPendingOfflineData();
+    expect(await getPendingMiseAJour("p-1")).toBeNull();
+  });
+
+  it("cinq erreurs du serveur : abandonnee, non définitive, « renvoyer » la remet en file avec la même clé", async () => {
+    await ouvrirA();
+    await addPendingMiseAJour(proposition("p-1"));
+    serveur.push = () => { throw erreurServeur(); };
+    for (let i = 0; i < 6; i++) await syncPendingOfflineData();
+    expect(pushs).toHaveLength(5);
+    const abandonnee = await getPendingMiseAJour("p-1");
+    expect(abandonnee?.status).toBe("abandonnee");
+    expect(abandonnee?.refusDefinitif).toBeUndefined();
+
+    expect(await relancerMiseAJour("p-1")).toBe("FAIT");
+    expect(await getPendingMiseAJour("p-1")).toMatchObject({ status: "pending", tentatives: 0 });
+    serveur.push = () => ({ statut: "SYNCHRONISE" });
+    await syncPendingOfflineData();
+    expect(pushs.at(-1)?.operationId).toBe("p-1");
+    expect(await getPendingMiseAJour("p-1")).toBeNull();
+  });
+
+  it("refus définitif : pas de renvoi ; le retrait enlève la saisie de l'appareil sans aucune requête", async () => {
+    await ouvrirA();
+    await addPendingMiseAJour(proposition("p-1"));
+    serveur.push = () => ({ statut: "REJETE", motif: "MISE_A_JOUR_REFUSEE:OFFICIEL_PLUS_RECENT" });
+    await syncPendingOfflineData();
+    expect(await relancerMiseAJour("p-1")).toBe("IMPOSSIBLE");
+    expect(await getPendingMiseAJour("p-1")).toMatchObject({ status: "abandonnee" });
+    pushs.length = 0;
+    expect(await retirerMiseAJour("p-1")).toBe("FAIT");
+    expect(await getAllPendingMisesAJour()).toEqual([]);
+    expect(pushs).toEqual([]);
+  });
+
+  it("le retrait ne touche ni une saisie jamais envoyée ni une saisie dont la réponse s'est perdue ; il reprend une attente du serveur", async () => {
+    await ouvrirA();
+    await addPendingMiseAJour(proposition("p-1"));
+    expect(await retirerMiseAJour("p-1")).toBe("IMPOSSIBLE");
+    serveur.push = () => { throw erreurReseau(); };
+    await syncPendingOfflineData();
+    expect(await retirerMiseAJour("p-1")).toBe("IMPOSSIBLE");
+    serveur.push = nonRattache;
+    await syncPendingOfflineData();
+    serveur.push = () => { throw erreurReseau(); };
+    await syncPendingOfflineData(); // la derniere reponse s'est perdue : on ne sait plus
+    expect(await retirerMiseAJour("p-1")).toBe("IMPOSSIBLE");
+    serveur.push = nonRattache;
+    await syncPendingOfflineData();
+    expect(await retirerMiseAJour("p-1")).toBe("FAIT");
+    expect(await getAllPendingMisesAJour()).toEqual([]);
+  });
+
+  it("pendant une synchronisation, rien n'est retiré", async () => {
+    await ouvrirA();
+    await addPendingMiseAJour(proposition("p-1"));
+    serveur.push = nonRattache;
+    await syncPendingOfflineData();
+    let issue: Promise<string> | undefined;
+    serveur.push = () => { issue = retirerMiseAJour("p-1"); return nonRattache(); };
+    await syncPendingOfflineData();
+    expect(await issue).toBe("SYNCHRONISATION_EN_COURS");
+    expect(await getPendingMiseAJour("p-1")).not.toBeNull();
   });
 });
