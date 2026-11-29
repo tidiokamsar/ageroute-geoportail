@@ -114,8 +114,15 @@ export async function proposerMiseAJour(corps: CorpsProposition): Promise<{ mise
   return { miseAJour: r.data, creee: r.status === 201 };
 }
 
-export async function validerMiseAJour(id: string, commentaire?: string): Promise<MiseAJour> {
-  return (await api.post<MiseAJour>(`${BASE}/mises-a-jour/${encodeURIComponent(id)}/valider`, commentaire ? { commentaire } : {})).data;
+/**
+ * `confirmerEcart` n'est envoyé que sur une confirmation EXPLICITE de la personne, après un 409
+ * `OFFICIEL_MODIFIE_DEPUIS_LA_PROPOSITION` : jamais de lui-même.
+ */
+export async function validerMiseAJour(id: string, commentaire?: string, confirmerEcart?: boolean): Promise<MiseAJour> {
+  return (await api.post<MiseAJour>(`${BASE}/mises-a-jour/${encodeURIComponent(id)}/valider`, {
+    ...(commentaire ? { commentaire } : {}),
+    ...(confirmerEcart === true ? { confirmerEcart: true } : {}),
+  })).data;
 }
 
 export async function rejeterMiseAJour(id: string, motif: string): Promise<MiseAJour> {

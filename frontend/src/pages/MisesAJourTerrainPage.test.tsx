@@ -16,7 +16,7 @@ import { erreurHttp, miseAJour, nouveauClient, rendre } from "../components/terr
  */
 
 const h = vi.hoisted(() => ({
-  user: { id: "u-resp", role: "GESTIONNAIRE", modulesAutorises: ["inspections"] } as { id: string; role: string; modulesAutorises: string[] },
+  user: { id: "u-resp", role: "GESTIONNAIRE", modulesAutorises: ["inspections", "troncons"] } as { id: string; role: string; modulesAutorises: string[] },
   get: vi.fn(),
   post: vi.fn(),
   succes: vi.fn(),
@@ -42,7 +42,7 @@ function monter() {
 const carte = () => screen.getByRole("listitem");
 
 beforeEach(() => {
-  h.user = { id: "u-resp", role: "GESTIONNAIRE", modulesAutorises: ["inspections"] };
+  h.user = { id: "u-resp", role: "GESTIONNAIRE", modulesAutorises: ["inspections", "troncons"] };
   h.get.mockReset(); h.post.mockReset(); h.succes.mockReset(); h.erreur.mockReset();
   h.pages = { A_VALIDER: page([miseAJour()]) };
   h.detail = { type: "DEGRADATION", gravite: "FORTE", description: "Affaissement du bord", observeA: "2026-11-03T08:12:00Z", agentId: "u-agent", medias: [{ chemin: "p1.jpg" }] };
@@ -279,5 +279,97 @@ describe("Relevé d'origine écarté depuis la proposition (champ facultatif)", 
     fireEvent.click(await screen.findByRole("button", { name: "Trancher" }));
     expect(screen.getByRole("button", { name: "Valider" })).toBeInTheDocument();
     expect(screen.queryByText(/ne peut plus être validée/)).toBeNull();
+  });
+});
+
+describe("Module de la cible (403 MODULE_NON_AUTORISE)", () => {
+  async function ouvrir() {
+    monter();
+    fireEvent.click(await screen.findByRole("button", { name: "Trancher" }));
+  }
+  it("sans le module « Tronçons routiers » : « Valider » n'est pas proposé, c'est dit, « Rejeter » reste", async () => {
+    h.user = { id: "u-resp", role: "GESTIONNAIRE", modulesAutorises: ["inspections"] };
+    await ouvrir();
+    expect(screen.getByText(/La validation exige le module « Tronçons routiers »/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Valider" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Rejeter" })).toBeInTheDocument();
+  });
+  it("une cible OUVRAGE exige le module « Ouvrages d'art » : celui des tronçons ne suffit pas ; avec lui, « Valider » est là", async () => {
+    h.pages.A_VALIDER = page([miseAJour({ cible: { type: "OUVRAGE", id: "o-1", code: null } })]);
+    await ouvrir();
+    expect(screen.getByText(/La validation exige le module « Ouvrages d'art »/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Valider" })).toBeNull();
+  });
+  it("contre-épreuve : avec le module des ouvrages, ou en ADMIN, « Valider » est proposé", async () => {
+    h.user = { id: "u-resp", role: "ADMIN", modulesAutorises: [] };
+    h.pages.A_VALIDER = page([miseAJour({ cible: { type: "OUVRAGE", id: "o-1", code: null } })]);
+    await ouvrir();
+    expect(screen.getByRole("button", { name: "Valider" })).toBeInTheDocument();
+    expect(screen.queryByText(/La validation exige le module/)).toBeNull();
+  });
+});
+
+describe("Valeur officielle modifiée depuis la proposition (409) : confirmation explicite, jamais automatique", () => {
+  const refus = () => erreurHttp(409, { error: "x", code: "OFFICIEL_MODIFIE_DEPUIS_LA_PROPOSITION", valeurAuMomentDeLaProposition: "BON", valeurCourante: "CRITIQUE" });
+  async function jusquAuRefus() {
+    h.post.mockRejectedValueOnce(refus());
+    monter();
+    fireEvent.click(await screen.findByRole("button", { name: "Trancher" }));
+    fireEvent.click(screen.getByRole("button", { name: "Valider" }));
+    return screen.findByRole("alert");
+  }
+  it("montre la valeur au moment de la proposition et la valeur courante ; rien n'est renvoyé tout seul", async () => {
+    const alerte = await jusquAuRefus();
+    expect(within(alerte).getByText("Au moment de la proposition").nextElementSibling).toHaveTextContent("Bon");
+    expect(within(alerte).getByText("Valeur officielle courante").nextElementSibling).toHaveTextContent("Critique");
+    expect(h.post).toHaveBeenCalledTimes(1);
+    expect(h.post.mock.calls[0][1]).toEqual({});
+    expect(screen.queryByRole("button", { name: "Valider" })).toBeNull(); // le bouton ordinaire disparaît : pas de renvoi par habitude
+    expect(screen.getByRole("button", { name: "Valider en remplaçant la valeur courante" })).toBeDisabled();
+  });
+  it("il faut cocher la confirmation, puis renvoyer : alors seulement « confirmerEcart: true » part", async () => {
+    await jusquAuRefus();
+    const case_ = screen.getByRole("checkbox", { name: /Je confirme remplacer « Critique » par « Mauvais »/ });
+    expect(case_).not.toBeChecked();
+    fireEvent.click(case_);
+    expect(h.post).toHaveBeenCalledTimes(1); // cocher n'envoie rien
+    fireEvent.click(screen.getByRole("button", { name: "Valider en remplaçant la valeur courante" }));
+    await waitFor(() => expect(h.post).toHaveBeenCalledTimes(2));
+    expect(h.post.mock.calls[1][1]).toEqual({ confirmerEcart: true });
+    await waitFor(() => expect(h.succes).toHaveBeenCalled());
+  });
+  it("« Annuler » abandonne la confirmation ; rouvrir ne reprend ni l'écart ni la case", async () => {
+    await jusquAuRefus();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Je confirme remplacer/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
+    fireEvent.click(screen.getByRole("button", { name: "Trancher" }));
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.getByRole("button", { name: "Valider" })).toBeInTheDocument();
+    expect(h.post).toHaveBeenCalledTimes(1);
+  });
+  it("la zone de confirmation n'a aucune violation axe", async () => {
+    await jusquAuRefus();
+    expect(await violationsAccessibilite(carte())).toEqual([]);
+  });
+});
+
+describe("Autres refus 409 de la revue, et pastille d'une proposition non affichée", () => {
+  it.each([
+    ["RELEVE_PLUS_RETENU", /ne fonde plus cette mise à jour/],
+    ["CIBLE_SUPPRIMEE", /cible a été supprimée/],
+  ])("%s est expliqué ; la proposition peut encore être rejetée", async (code, motif) => {
+    h.post.mockRejectedValueOnce(erreurHttp(409, { error: "x", code }));
+    monter();
+    fireEvent.click(await screen.findByRole("button", { name: "Trancher" }));
+    fireEvent.click(screen.getByRole("button", { name: "Valider" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(motif);
+    expect(screen.getByRole("button", { name: "Rejeter" })).toBeInTheDocument();
+  });
+  it("une proposition périmée n'est plus dite « constatée » sur la carte", async () => {
+    h.pages.A_VALIDER = page([miseAJour({ perimee: true })]);
+    monter();
+    await screen.findByRole("listitem");
+    expect(screen.queryByText("Constaté, non validé")).toBeNull();
+    expect(screen.getByText("Non affichée sur la carte")).toBeInTheDocument();
   });
 });

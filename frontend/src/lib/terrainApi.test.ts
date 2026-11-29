@@ -103,6 +103,10 @@ describe("Écritures", () => {
     expect(h.post).toHaveBeenLastCalledWith("/v2/terrain/mises-a-jour/m-1/valider", {});
     await validerMiseAJour("m-1", "ok");
     expect(h.post).toHaveBeenLastCalledWith("/v2/terrain/mises-a-jour/m-1/valider", { commentaire: "ok" });
+    await validerMiseAJour("m-1", "ok", false);
+    expect(h.post).toHaveBeenLastCalledWith("/v2/terrain/mises-a-jour/m-1/valider", { commentaire: "ok" }); // jamais envoyé de lui-même
+    await validerMiseAJour("m-1", undefined, true);
+    expect(h.post).toHaveBeenLastCalledWith("/v2/terrain/mises-a-jour/m-1/valider", { confirmerEcart: true });
     await rejeterMiseAJour("m-1", "Constat trop ancien");
     expect(h.post).toHaveBeenLastCalledWith("/v2/terrain/mises-a-jour/m-1/rejeter", { motif: "Constat trop ancien" });
   });

@@ -63,14 +63,15 @@ export interface ConstatAffiche {
   valeurConstatee: string;
   constateLe: string;
   constatePar: PersonneRef | null;
-  source: { type: NatureReleve; id: string };
+  /** `id` nul, comme `constatePar`, pour un compte qui n'est ni l'auteur de la proposition ni un responsable : rien n'est inventé. */
+  source: { type: NatureReleve; id: string | null };
   validation: "A_VALIDER";
   autresPropositions: number;
 }
 
 /**
- * CHAMPS FACULTATIFS ajoutés par la revue du backend F1 (pas encore dans le contrat commité au départ de ce lot). L'interface les lit
- * quand ils arrivent et se comporte comme avant quand ils manquent : aucune règle d'affichage ne dépend de leur présence.
+ * Provenance de l'état OFFICIEL (contrat, section 3.4). Les champs restent facultatifs : un serveur antérieur ne les rend pas, et
+ * l'interface se comporte alors comme avant.
  */
 export interface ProvenanceOfficielle {
   source?: string | null;
@@ -84,7 +85,7 @@ export interface ProvenanceOfficielle {
   mention?: string | null;
 }
 
-/** Ce que le relevé d'origine est devenu depuis la proposition (relu par le serveur à chaque lecture). Facultatif. */
+/** Ce que le relevé d'origine est devenu depuis la proposition, relu par le serveur à chaque lecture (contrat, section 3.3). */
 export interface EtatReleveVue {
   validation?: ValidationReleve;
   retenu?: boolean;
@@ -374,6 +375,15 @@ export function peutValiderMiseAJour(c: Compte): boolean {
   return !!c?.role && (c.role === "ADMIN" || c.role === "GESTIONNAIRE") && hasModuleAccess(c.modulesAutorises, c.role, "inspections");
 }
 
+/** Module du référentiel que la VALIDATION exige en plus (403 `MODULE_NON_AUTORISE`). Le rejet ne l'exige pas. */
+export function moduleDeLaCible(cible: CibleType): { cle: "troncons" | "ouvrages"; libelle: string } {
+  return cible === "OUVRAGE" ? { cle: "ouvrages", libelle: "Ouvrages d'art" } : { cle: "troncons", libelle: "Tronçons routiers" };
+}
+
+export function aLeModuleDeLaCible(c: Compte, cible: CibleType): boolean {
+  return !!c?.role && hasModuleAccess(c.modulesAutorises, c.role, moduleDeLaCible(cible).cle);
+}
+
 /** Vrai si ce compte a lui-même fait la proposition : le bouton « Valider » ne lui est pas proposé. */
 export function estAuteurDeLaProposition(m: Pick<MiseAJour, "auteur">, userId: string | undefined): boolean {
   return !!userId && m.auteur.id === userId;
@@ -395,13 +405,47 @@ export function phraseConstate(c: ConstatAffiche): string {
   return `${tete} : ${libelleValeur(c.champ, c.valeurOfficielle)} ; constaté le ${jourMois(c.constateLe)}${par} : ${libelleValeur(c.champ, c.valeurConstatee)} (non validé)`;
 }
 
+export const MENTION_INSPECTION_NON_VALIDEE = "Écrit directement par une inspection, non validé par un tiers";
+
+/**
+ * La mention à afficher à côté d'un état officiel. Quand le serveur dit `valideParUnTiers: false`, elle est TOUJOURS affichée, même s'il
+ * n'envoie pas la phrase : un état écrit sans validation ne doit pas se lire comme un état contrôlé.
+ */
+export function mentionProvenance(p: ProvenanceOfficielle | null | undefined): string | null {
+  if (!p) return null;
+  return p.mention ?? (p.valideParUnTiers === false ? MENTION_INSPECTION_NON_VALIDEE : null);
+}
+
+const MOTIF_RELEVE: Record<string, string> = {
+  RELEVE_REJETE: "Le relevé d'origine a été rejeté.",
+  RELEVE_SUPPRIME: "Le relevé d'origine a été supprimé.",
+  PORTION_REMPLACEE: "La portion d'origine a été remplacée.",
+  RELEVE_BROUILLON: "Le relevé d'origine est redevenu un brouillon.",
+  RELEVE_A_CORRIGER: "Le relevé d'origine a été renvoyé en correction.",
+  RELEVE_RATTACHE_AILLEURS: "Le relevé d'origine est désormais rattaché ailleurs.",
+  NON_ISSU_DU_TERRAIN: "La portion d'origine n'est pas un relevé de terrain.",
+  RELEVE_INTROUVABLE: "Le relevé d'origine n'existe plus.",
+};
+
+/** Vrai quand le relevé d'origine ne fonde plus la proposition : elle n'est plus affichée sur la carte et ne peut qu'être rejetée. */
+export function releveEcarte(m: Pick<MiseAJour, "releve">): boolean {
+  return m.releve.etat?.retenu === false;
+}
+
+/** Pourquoi le relevé n'est plus retenu : l'explication du serveur, sinon la phrase de son motif. */
+export function explicationReleveEcarte(m: Pick<MiseAJour, "releve">): string {
+  const e = m.releve.etat;
+  return e?.explication ?? (e?.motif ? MOTIF_RELEVE[e.motif] : undefined) ?? "Le relevé d'origine ne fonde plus cette proposition.";
+}
+
 /** Une phrase par champ constaté d'un élément de la superposition (état puis revêtement). */
 export function phrasesSuperposition(e: ElementSuperposition): string[] {
   const out: string[] = [];
   if (e.champs.etat) out.push(phraseConstate(e.champs.etat));
   if (e.champs.revetement) out.push(phraseConstate(e.champs.revetement));
   // L'état « officiel » peut lui-même n'avoir été validé par aucun tiers (écrit directement par une inspection) : on le dit.
-  if (e.etatOfficielProvenance?.mention) out.push(`État officiel : ${e.etatOfficielProvenance.mention}`);
+  const mention = mentionProvenance(e.etatOfficielProvenance);
+  if (mention) out.push(`État officiel : ${mention}`);
   return out;
 }
 
@@ -436,10 +480,12 @@ export interface ErreurTerrain {
   code: string | null;
   /** Vrai si le renvoi peut réussir plus tard (réseau, indisponibilité) : le brouillon est conservé. */
   retentable: boolean;
+  /** 409 `OFFICIEL_MODIFIE_DEPUIS_LA_PROPOSITION` : les deux valeurs à comparer avant une confirmation EXPLICITE. */
+  ecart?: { auMomentDeLaProposition: string | null; courante: string | null };
 }
 
 const MESSAGES_CODE: Record<string, string> = {
-  PARAMETRES_INVALIDES: "La demande est incomplète ou invalide. Vérifiez l'état choisi et la justification.",
+  PARAMETRES_INVALIDES: "La demande est incomplète ou invalide. Vérifiez la saisie ou rechargez l'écran.",
   INTROUVABLE: "Cet élément n'existe plus ou n'est pas dans votre périmètre.",
   VALEUR_NON_AUTORISEE: "Cette valeur n'est pas un constat : choisissez Bon, Moyen, Mauvais ou Critique.",
   RELEVE_NON_RATTACHE: "Ce relevé n'est pas rattaché à cette cible. Un responsable doit d'abord confirmer le rattachement du relevé.",
@@ -458,11 +504,11 @@ const MESSAGES_CODE: Record<string, string> = {
   DECISION_CONCURRENTE: "Un autre responsable vient de trancher cette mise à jour. Rechargez la liste.",
   COMMENTAIRE_REQUIS: "Le motif est obligatoire pour rejeter.",
   DEJA_EXISTANTE: "Une proposition existe déjà sur le serveur sous cet identifiant : cette saisie n'a pas été envoyée.",
-  // Codes ajoutés par la revue du backend F1 (lus s'ils arrivent).
+  // Revue du backend F1 (contrat, sections 5.2 et 10).
   RELEVE_PLUS_RETENU: "Le relevé d'origine ne fonde plus cette mise à jour : elle ne peut plus être validée. Vous pouvez la rejeter avec un motif.",
   CIBLE_SUPPRIMEE: "La cible a été supprimée depuis la proposition : elle ne peut plus être validée. Vous pouvez la rejeter avec un motif.",
-  OFFICIEL_MODIFIE_DEPUIS_LA_PROPOSITION: "La valeur officielle a été modifiée depuis la proposition : rechargez la liste avant de décider.",
-  MODULE_NON_AUTORISE: "Le module nécessaire n'est pas ouvert sur votre compte.",
+  OFFICIEL_MODIFIE_DEPUIS_LA_PROPOSITION: "La valeur officielle a changé depuis la proposition, sans trace qui l'explique. La valider écraserait la valeur courante.",
+  MODULE_NON_AUTORISE: "La validation exige le module nécessaire (Tronçons routiers ou Ouvrages d'art), qui n'est pas ouvert sur votre compte. Vous pouvez rejeter.",
 };
 
 /** Message affichable pour une réponse du serveur (400, 403, 404, 409, 422, 503) ou une coupure réseau. */
@@ -477,7 +523,11 @@ export function erreurTerrain(e: unknown): ErreurTerrain {
     return { message: "Le service est momentanément indisponible. Réessayez dans un instant ; votre saisie est conservée.", statut, code, retentable: true };
   }
   if (statut === 429) return { message: "Trop de demandes : patientez quelques secondes puis réessayez.", statut, code, retentable: true };
-  // Facultatif : un 404 qui précise que c'est le relevé (et non la cible) qui manque.
+  if (code === "OFFICIEL_MODIFIE_DEPUIS_LA_PROPOSITION") {
+    const d = r.data as { valeurAuMomentDeLaProposition?: string | null; valeurCourante?: string | null };
+    return { message: MESSAGES_CODE[code], statut, code, retentable: false, ecart: { auMomentDeLaProposition: d.valeurAuMomentDeLaProposition ?? null, courante: d.valeurCourante ?? null } };
+  }
+  // Un 404 peut préciser que c'est le relevé (et non la cible) qui manque.
   const reference = (r.data as { reference?: string } | undefined)?.reference;
   const connu = code === "INTROUVABLE" && reference === "releve"
     ? "Ce relevé n'existe plus ou n'est pas visible de votre compte."

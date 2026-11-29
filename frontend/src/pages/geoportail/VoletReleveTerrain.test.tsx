@@ -233,3 +233,20 @@ describe("Relevé portant un ouvrage ET un tronçon", () => {
     expect(demandes("/v2/terrain/mises-a-jour")[0]?.params ?? { cibleType: "OUVRAGE", cibleId: "o-1" }).toMatchObject({ cibleType: "OUVRAGE", cibleId: "o-1" });
   });
 });
+
+describe("Contrat corrigé : relevé non retenu et vignette refusée", () => {
+  it("une proposition dont le relevé n'est plus retenu n'est pas dite « constatée » : « non affichée sur la carte »", async () => {
+    h.majs = { suivant: null, items: [miseAJour({ id: "a", perimee: true, releve: { type: "OBSERVATION", id: "obs-1", etat: { retenu: false, motif: "RELEVE_REJETE" } } })] };
+    monter();
+    const section = await screen.findByRole("region", { name: "Mises à jour déjà proposées" });
+    expect(within(section).queryByText("Constaté, non validé")).toBeNull();
+    expect(section).toHaveTextContent("non affichée sur la carte");
+  });
+  it("vignette nulle avec des photos : dites « non consultables », aucune photo demandée ni proposée à charger", () => {
+    monter({ releve: epingle({ vignette: null, nbPhotos: 3 }) });
+    expect(screen.getByText("3 photos, non consultables avec votre compte")).toBeInTheDocument();
+    expect(screen.queryByText("Aucune photo.")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Voir les/ })).toBeNull();
+    expect(demandes("/photos/")).toHaveLength(0);
+  });
+});

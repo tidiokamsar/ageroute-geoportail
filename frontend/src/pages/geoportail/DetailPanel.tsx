@@ -962,7 +962,7 @@ export function DetailPanel({
               <section aria-label="Constat non validé" className="mb-3 rounded-lg border border-dashed border-violet-500 bg-violet-50 p-3">
                 <PastilleConstate />
                 {phrasesSuperposition(constatOuvrage).map((p) => <p key={p} className="mt-1 text-xs text-gray-900">{p}</p>)}
-                <p className="mt-1 text-[11px] text-gray-700">Un autre responsable doit valider ce constat avant qu'il devienne l'état officiel.</p>
+                <p className="mt-1 text-[11px] text-gray-700">Un autre responsable doit valider cette proposition avant qu'elle devienne l'état officiel.</p>
               </section>
             )}
             <SectionTitle icon={<Info className="h-3.5 w-3.5" />} title="Identification" />

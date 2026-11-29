@@ -128,7 +128,8 @@ export function LignesReleve({ r, onPhoto }: { r: ReleveResume; onPhoto?: (fichi
       </dl>
       {r.dateFuture && (
         <p role="note" className="mt-1.5 rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] text-amber-900">
-          La date de constat est dans le futur : l'horloge de l'appareil était sans doute fausse. Ce relevé est classé comme récent.
+          La date de constat est dans le futur : l'horloge de l'appareil était sans doute fausse. Cette date n'est pas fiable ; les relevés
+          aux dates plausibles passent avant celui-ci.
         </p>
       )}
       {r.vignette ? (
@@ -136,6 +137,11 @@ export function LignesReleve({ r, onPhoto }: { r: ReleveResume; onPhoto?: (fichi
           <MiniaturePhoto fichier={r.vignette.fichier} alt={`Photo du relevé du ${jour(r.constateLe)}`} onOuvrir={onPhoto} taille="h-14 w-14" />
           <span className="inline-flex items-center gap-1 text-xs text-gray-700"><Camera className="h-3.5 w-3.5" aria-hidden="true" />{r.nbPhotos} photo{r.nbPhotos > 1 ? "s" : ""}</span>
         </div>
+      ) : r.nbPhotos > 0 ? (
+        // Vignette nulle avec des photos : la route des photos les refuserait à ce compte. On le dit, sans inventer d'image.
+        <p className="mt-1.5 inline-flex items-center gap-1 text-xs text-gray-700">
+          <Camera className="h-3.5 w-3.5" aria-hidden="true" />{r.nbPhotos} photo{r.nbPhotos > 1 ? "s" : ""}, non consultable{r.nbPhotos > 1 ? "s" : ""} avec votre compte
+        </p>
       ) : (
         <p className="mt-1.5 text-xs text-gray-600">Aucune photo.</p>
       )}

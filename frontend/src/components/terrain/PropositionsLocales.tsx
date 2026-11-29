@@ -6,7 +6,7 @@ import { jour, libelleValeur } from "../../lib/terrain";
 import { messageStockageLocal } from "../AlerteStockageLocal";
 
 /**
- * Les propositions de mise à jour encore sur CET appareil : en attente d'envoi, à renvoyer, refusées ou en conflit.
+ * Les propositions de mise à jour encore sur CET appareil : en attente d'envoi, à renvoyer ou refusées.
  *
  * Sans cette liste, une proposition faite hors ligne puis refusée définitivement par le serveur (valeur officielle plus récente, relevé
  * non retenu) resterait dans la file sans que l'agent ne le sache. Elle est montrée avec la phrase du refus ; rien n'est effacé ici.
@@ -17,7 +17,6 @@ const STATUT: Record<string, string> = {
   pending: "En attente d'envoi",
   error: "Envoi à refaire",
   abandonnee: "Refusée, non envoyée",
-  conflit: "En conflit : un responsable doit trancher",
 };
 
 export function PropositionsLocales({ compteId }: { compteId: string | undefined }) {

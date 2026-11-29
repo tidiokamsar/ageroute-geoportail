@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ETATS_PROPOSABLES, FENETRES_JOURS, ZOOM_MINIMUM_RELEVES, depuisIso, erreurTerrain, estAuteurDeLaProposition, estDejaProposee, etendueAcceptable,
-  ciblesProposables, formaterBbox, jour, jourMois, libelleEpingle, libelleGravite, libelleMotifAbsence, messageRefusSynchro, nomElement, normaliserReleveSource,
+  MENTION_INSPECTION_NON_VALIDEE, aLeModuleDeLaCible, explicationReleveEcarte, mentionProvenance, moduleDeLaCible, releveEcarte, ciblesProposables, formaterBbox, jour, jourMois, libelleEpingle, libelleGravite, libelleMotifAbsence, messageRefusSynchro, nomElement, normaliserReleveSource,
   peutProposerMiseAJour, peutValiderMiseAJour, peutVoirReleves, peutVoirSuperposition, phraseConstate, phrasesSuperposition,
 } from "./terrain";
 import { constat, elementSuperposition, epingle, erreurHttp, miseAJour } from "../components/terrain/terrain.testutil";
@@ -168,7 +168,7 @@ describe("Relevé source (écran de validation)", () => {
   });
 });
 
-describe("Champs facultatifs de la revue du backend (lus s'ils arrivent, sans effet s'ils manquent)", () => {
+describe("Provenance et nouveaux refus (sans effet quand les champs manquent)", () => {
   it("la superposition dit qu'un état officiel écrit par une inspection n'a pas été validé, seulement quand le serveur le dit", () => {
     const sans = elementSuperposition();
     expect(phrasesSuperposition(sans)).toHaveLength(1);
@@ -179,7 +179,7 @@ describe("Champs facultatifs de la revue du backend (lus s'ils arrivent, sans ef
   it.each([
     ["RELEVE_PLUS_RETENU", 409, /ne fonde plus cette mise à jour/],
     ["CIBLE_SUPPRIMEE", 409, /cible a été supprimée/],
-    ["OFFICIEL_MODIFIE_DEPUIS_LA_PROPOSITION", 409, /modifiée depuis la proposition/],
+    ["OFFICIEL_MODIFIE_DEPUIS_LA_PROPOSITION", 409, /a changé depuis la proposition.*écraserait la valeur courante/],
     ["MODULE_NON_AUTORISE", 403, /module nécessaire/],
   ])("le code %s est expliqué", (code, statut, motif) => {
     expect(erreurTerrain(erreurHttp(statut as number, { error: "x", code })).message).toMatch(motif as RegExp);
@@ -206,5 +206,46 @@ describe("Cible d'une proposition faite depuis une épingle (le serveur refuse l
   });
   it("le refus de synchronisation DEJA_EXISTANTE est dit en français", () => {
     expect(messageRefusSynchro("MISE_A_JOUR_REFUSEE:DEJA_EXISTANTE")).toContain("existe déjà sur le serveur");
+  });
+});
+
+describe("Contrat corrigé après la revue du backend", () => {
+  it("auteur et identifiant du relevé nuls (compte ni auteur ni responsable) : la phrase ne nomme personne et n'invente rien", () => {
+    const c = constat({ constatePar: null, source: { type: "OBSERVATION", id: null } });
+    expect(phraseConstate(c)).toBe("État officiel : Bon ; constaté le 03/11 : Mauvais (non validé)");
+  });
+  it("état officiel écrit sans validation d'un tiers : la mention est dite même si le serveur n'envoie pas la phrase", () => {
+    expect(mentionProvenance({ source: "INSPECTION_TERRAIN", valideParUnTiers: false, mention: null })).toBe(MENTION_INSPECTION_NON_VALIDEE);
+    expect(MENTION_INSPECTION_NON_VALIDEE).toBe("Écrit directement par une inspection, non validé par un tiers");
+    expect(mentionProvenance({ valideParUnTiers: true, mention: null })).toBeNull();
+    expect(mentionProvenance({ valideParUnTiers: null })).toBeNull();
+    expect(mentionProvenance(null)).toBeNull();
+    expect(phrasesSuperposition(elementSuperposition({ etatOfficielProvenance: { valideParUnTiers: false } })).at(-1)).toBe(`État officiel : ${MENTION_INSPECTION_NON_VALIDEE}`);
+  });
+  it("le relevé écarté est expliqué par la phrase du serveur, sinon par son motif", () => {
+    const m = (etat: Record<string, unknown>) => miseAJour({ releve: { type: "OBSERVATION", id: "o", etat } });
+    expect(releveEcarte(m({ retenu: false }))).toBe(true);
+    expect(releveEcarte(m({ retenu: true }))).toBe(false);
+    expect(releveEcarte(miseAJour())).toBe(false);
+    expect(explicationReleveEcarte(m({ retenu: false, explication: "Phrase du serveur." }))).toBe("Phrase du serveur.");
+    expect(explicationReleveEcarte(m({ retenu: false, motif: "RELEVE_RATTACHE_AILLEURS" }))).toBe("Le relevé d'origine est désormais rattaché ailleurs.");
+  });
+  it("valider exige le module de la cible ; l'ADMIN en est exempté", () => {
+    const g = (modulesAutorises: string[]) => ({ role: "GESTIONNAIRE", modulesAutorises });
+    expect(aLeModuleDeLaCible(g(["inspections"]), "TRONCON")).toBe(false);
+    expect(aLeModuleDeLaCible(g(["inspections", "troncons"]), "TRONCON")).toBe(true);
+    expect(aLeModuleDeLaCible(g(["inspections", "troncons"]), "OUVRAGE")).toBe(false);
+    expect(aLeModuleDeLaCible(g(["ouvrages"]), "OUVRAGE")).toBe(true);
+    expect(aLeModuleDeLaCible({ role: "ADMIN", modulesAutorises: [] }, "OUVRAGE")).toBe(true);
+    expect(moduleDeLaCible("OUVRAGE").libelle).toBe("Ouvrages d'art");
+  });
+  it("409 « officiel modifié » : les deux valeurs sont rendues pour la comparaison", () => {
+    const e = erreurTerrain(erreurHttp(409, { error: "x", code: "OFFICIEL_MODIFIE_DEPUIS_LA_PROPOSITION", valeurAuMomentDeLaProposition: "BON", valeurCourante: "CRITIQUE" }));
+    expect(e.ecart).toEqual({ auMomentDeLaProposition: "BON", courante: "CRITIQUE" });
+    expect(e.retentable).toBe(false);
+    expect(erreurTerrain(erreurHttp(409, { error: "x", code: "CIBLE_SUPPRIMEE" })).ecart).toBeUndefined();
+  });
+  it("400 (curseur invalide, caractère nul) : une phrase qui vaut pour une lecture comme pour une saisie", () => {
+    expect(erreurTerrain(erreurHttp(400, { error: "Curseur invalide.", code: "PARAMETRES_INVALIDES" })).message).toBe("La demande est incomplète ou invalide. Vérifiez la saisie ou rechargez l'écran.");
   });
 });

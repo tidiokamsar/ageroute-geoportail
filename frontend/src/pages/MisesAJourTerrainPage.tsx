@@ -6,8 +6,8 @@ import { useAuth } from "../lib/auth";
 import { toast } from "../lib/toast";
 import { useMisesAJour, useReleveSource, useRejeterMiseAJour, useValiderMiseAJour, useEnLigne } from "../lib/terrainHooks";
 import {
-  LIBELLE_NATURE, estAuteurDeLaProposition, erreurTerrain, jour, libelleChamp, peutValiderMiseAJour,
-  type MiseAJour, type StatutMiseAJour,
+  LIBELLE_NATURE, aLeModuleDeLaCible, estAuteurDeLaProposition, erreurTerrain, explicationReleveEcarte, jour, libelleChamp, libelleValeur,
+  moduleDeLaCible, peutValiderMiseAJour, releveEcarte, type ErreurTerrain, type MiseAJour, type StatutMiseAJour,
 } from "../lib/terrain";
 import { BadgeStatutMaj } from "../components/terrain/MisesAJourListe";
 import { MiniaturePhoto, PastilleConstate, PhotoModal, ValeurChamp } from "../components/terrain/commun";
@@ -23,7 +23,12 @@ import { MiniaturePhoto, PastilleConstate, PhotoModal, ValeurChamp } from "../co
  *   - Nul ne tranche ce qu'il a proposé. Pour l'auteur de la proposition le bouton n'est PAS proposé et l'explication est affichée ;
  *     le serveur reste la référence (il refuse aussi l'auteur du relevé d'origine, que l'écran ne connaît pas toujours : le refus est alors expliqué).
  *   - Un motif est OBLIGATOIRE pour rejeter.
- *   - Une proposition PÉRIMÉE (une valeur plus récente existe) ne peut plus être validée : elle ne peut qu'être rejetée.
+ *   - Une proposition PÉRIMÉE (valeur plus récente, ou relevé d'origine plus retenu) ne peut plus être validée : elle ne peut qu'être
+ *     rejetée, et l'écran dit pourquoi.
+ *   - La validation exige en plus le module de la cible (Tronçons routiers ou Ouvrages d'art) : sans lui, « Valider » n'est pas proposé
+ *     (le rejet, lui, reste permis).
+ *   - Si la valeur officielle a changé sans trace qui l'explique, le serveur refuse : les deux valeurs sont montrées et il faut une
+ *     confirmation EXPLICITE avant de renvoyer avec `confirmerEcart`. Jamais automatique.
  *   - Les photos et le texte du relevé d'origine se voient avant de trancher.
  *
  * Après une décision, les lectures OFFICIELLES de la carte et des fiches sont invalidées : l'état officiel se rafraîchit à l'écran.
@@ -75,34 +80,50 @@ function ReleveSourceVue({ m }: { m: MiseAJour }) {
   );
 }
 
-function Carte({ m, userId, peutTrancher }: { m: MiseAJour; userId: string | undefined; peutTrancher: boolean }) {
+function Carte({ m, userId, peutTrancher, aLeModule }: { m: MiseAJour; userId: string | undefined; peutTrancher: boolean; aLeModule: boolean }) {
   const valider = useValiderMiseAJour();
   const rejeter = useRejeterMiseAJour();
   const [ouvert, setOuvert] = useState(false);
   const [texte, setTexte] = useState("");
   const [erreur, setErreur] = useState<string | null>(null);
   const [manqueMotif, setManqueMotif] = useState(false);
+  // 409 « valeur officielle modifiée » : les deux valeurs, et la case que la personne coche elle-même.
+  const [ecart, setEcart] = useState<ErreurTerrain["ecart"] | null>(null);
+  const [ecartConfirme, setEcartConfirme] = useState(false);
   const auteur = estAuteurDeLaProposition(m, userId);
   const occupe = valider.isPending || rejeter.isPending;
   const aTrancher = m.statut === "A_VALIDER";
-  // Facultatif (revue du backend F1) : le relevé d'origine a pu être rejeté, supprimé ou rattaché ailleurs depuis la proposition.
-  const releveEcarte = m.releve.etat?.retenu === false;
-  const nonValidable = m.perimee || releveEcarte;
+  // Le relevé d'origine a pu être rejeté, supprimé ou rattaché ailleurs depuis la proposition.
+  const ecarte = releveEcarte(m);
+  const nonValidable = m.perimee || ecarte;
 
-  async function decider(decision: "VALIDE" | "REJETE") {
+  async function decider(decision: "VALIDE" | "REJETE", confirmerEcart = false) {
     setErreur(null);
     if (decision === "REJETE" && texte.trim() === "") { setManqueMotif(true); return; }
     setManqueMotif(false);
     try {
-      if (decision === "VALIDE") await valider.mutateAsync({ id: m.id, commentaire: texte.trim() || undefined });
+      if (decision === "VALIDE") await valider.mutateAsync({ id: m.id, commentaire: texte.trim() || undefined, ...(confirmerEcart ? { confirmerEcart: true } : {}) });
       else await rejeter.mutateAsync({ id: m.id, motif: texte.trim() });
       toast.success(decision === "VALIDE" ? "Mise à jour validée : la valeur officielle est changée." : "Mise à jour rejetée : l'affichage précédent est rétabli, rien n'est effacé.");
       setOuvert(false);
       setTexte("");
+      setEcart(null);
     } catch (e) {
       // Le serveur est la référence : son refus (auto-validation, délégation, valeur plus récente...) est dit en français, la carte reste là.
-      setErreur(erreurTerrain(e).message);
+      const refus = erreurTerrain(e);
+      // Un nouvel écart redemande une nouvelle confirmation : la case n'est jamais reprise d'un refus précédent.
+      setEcartConfirme(false);
+      setEcart(refus.ecart ?? null);
+      setErreur(refus.ecart ? null : refus.message);
     }
+  }
+
+  function fermer() {
+    setOuvert(false);
+    setTexte("");
+    setErreur(null);
+    setEcart(null);
+    setEcartConfirme(false);
   }
 
   return (
@@ -128,7 +149,8 @@ function Carte({ m, userId, peutTrancher }: { m: MiseAJour; userId: string | und
           <dt className="text-xs text-gray-700">Valeur proposée, choisie par l'auteur</dt>
           <dd>
             <ValeurChamp champ={m.champ} valeur={m.valeurProposee} />
-            {aTrancher && <div className="mt-1"><PastilleConstate /></div>}
+            {aTrancher && !nonValidable && <div className="mt-1"><PastilleConstate /></div>}
+            {aTrancher && nonValidable && <div className="mt-1 text-[11px] font-semibold text-gray-800">Non affichée sur la carte</div>}
           </dd>
         </div>
       </dl>
@@ -141,14 +163,14 @@ function Carte({ m, userId, peutTrancher }: { m: MiseAJour; userId: string | und
 
       <ReleveSourceVue m={m} />
 
-      {aTrancher && releveEcarte && (
+      {aTrancher && ecarte && (
         <p role="note" className="mt-3 flex items-start gap-2 rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{m.releve.etat?.explication ?? "Le relevé d'origine ne fonde plus cette proposition."} Elle ne peut plus être validée. Vous pouvez la rejeter avec un motif ; rien n'est effacé.</span>
+          <span>{explicationReleveEcarte(m)} Elle ne peut plus être validée. Vous pouvez la rejeter avec un motif ; rien n'est effacé.</span>
         </p>
       )}
 
-      {aTrancher && m.perimee && !releveEcarte && (
+      {aTrancher && m.perimee && !ecarte && (
         <p role="note" className="mt-3 flex items-start gap-2 rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span>Une valeur plus récente existe pour ce champ : cette proposition ne peut plus être validée. Vous pouvez la rejeter avec un motif ; rien n'est effacé.</span>
@@ -180,12 +202,33 @@ function Carte({ m, userId, peutTrancher }: { m: MiseAJour; userId: string | und
           />
           {manqueMotif && <p id={`motif-${m.id}`} role="alert" className="text-xs text-red-900">Le motif est obligatoire pour rejeter une mise à jour.</p>}
           {erreur && <p role="alert" className="rounded border border-red-300 bg-red-50 p-2 text-sm text-red-900">{erreur}</p>}
+          {!nonValidable && !aLeModule && (
+            <p role="note" className="rounded border border-gray-300 bg-gray-50 p-2 text-sm text-gray-900">
+              La validation exige le module « {moduleDeLaCible(m.cible.type).libelle} » sur votre compte : « Valider » ne vous est pas proposé. Vous pouvez rejeter.
+            </p>
+          )}
+          {ecart && (
+            <div role="alert" className="space-y-2 rounded border border-amber-400 bg-amber-50 p-3 text-sm text-amber-900">
+              <p className="font-semibold">La valeur officielle a changé depuis la proposition, sans trace qui l'explique.</p>
+              <dl className="grid grid-cols-2 gap-2">
+                <div><dt className="text-xs">Au moment de la proposition</dt><dd className="font-semibold">{libelleValeur(m.champ, ecart.auMomentDeLaProposition)}</dd></div>
+                <div><dt className="text-xs">Valeur officielle courante</dt><dd className="font-semibold">{libelleValeur(m.champ, ecart.courante)}</dd></div>
+              </dl>
+              <label className="flex items-start gap-2">
+                <input type="checkbox" checked={ecartConfirme} onChange={(e) => setEcartConfirme(e.target.checked)} className="mt-1" />
+                <span>
+                  Je confirme remplacer « {libelleValeur(m.champ, ecart.courante)} » par « {libelleValeur(m.champ, m.valeurProposee)} », en connaissance de cause (l'écart est consigné).
+                </span>
+              </label>
+              <Button onClick={() => void decider("VALIDE", true)} disabled={occupe || !ecartConfirme}>Valider en remplaçant la valeur courante</Button>
+            </div>
+          )}
           <div className="flex flex-wrap gap-2">
-            {!nonValidable && (
+            {!nonValidable && aLeModule && !ecart && (
               <Button onClick={() => void decider("VALIDE")} disabled={occupe}><CheckCircle2 className="mr-1 h-4 w-4" aria-hidden="true" />Valider</Button>
             )}
             <Button variant="outline" onClick={() => void decider("REJETE")} disabled={occupe}><XCircle className="mr-1 h-4 w-4" aria-hidden="true" />Rejeter</Button>
-            <Button variant="outline" onClick={() => { setOuvert(false); setTexte(""); setErreur(null); }}>Annuler</Button>
+            <Button variant="outline" onClick={fermer}>Annuler</Button>
           </div>
         </div>
       )}
@@ -243,7 +286,7 @@ export function MisesAJourTerrainPage() {
       )}
 
       <ul className="space-y-3">
-        {items.map((m) => <Carte key={m.id} m={m} userId={user?.id} peutTrancher={peutTrancher && enLigne} />)}
+        {items.map((m) => <Carte key={m.id} m={m} userId={user?.id} peutTrancher={peutTrancher && enLigne} aLeModule={aLeModuleDeLaCible(user, m.cible.type)} />)}
       </ul>
 
       {q.hasNextPage && (

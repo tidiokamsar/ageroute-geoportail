@@ -28,11 +28,11 @@ describe("PropositionsLocales", () => {
     await Promise.resolve();
     expect(container).toBeEmptyDOMElement();
   });
-  it("montre l'attente, le refus définitif avec sa phrase et le conflit ; ni un autre compte, ni un refus de droits", async () => {
+  it("montre l'attente, le refus définitif avec sa phrase et l'envoi à refaire ; ni un autre compte, ni un refus de droits", async () => {
     h.liste = [
       saisie(),
       saisie({ localId: "p2", status: "abandonnee", errorMessage: "Une valeur officielle plus récente existe déjà." }),
-      saisie({ localId: "p3", status: "conflit" }),
+      saisie({ localId: "p3", status: "error", errorMessage: "Le serveur ne répond pas." }),
       saisie({ localId: "p4", ownerUserId: "u-2", cibleLibelle: "AUTRE COMPTE" }),
       saisie({ localId: "p5", status: "refus_droits", cibleLibelle: "REFUS DROITS" }),
     ];
@@ -41,7 +41,7 @@ describe("PropositionsLocales", () => {
     expect(screen.getByText(/En attente d'envoi/)).toBeInTheDocument();
     expect(screen.getByText(/Refusée, non envoyée/)).toBeInTheDocument();
     expect(screen.getByText("Une valeur officielle plus récente existe déjà.")).toBeInTheDocument();
-    expect(screen.getByText(/En conflit/)).toBeInTheDocument();
+    expect(screen.getByText(/Envoi à refaire/)).toBeInTheDocument();
     expect(screen.queryByText(/AUTRE COMPTE/)).toBeNull();
     expect(screen.queryByText(/REFUS DROITS/)).toBeNull();
     expect(await violationsAccessibilite(container)).toEqual([]);

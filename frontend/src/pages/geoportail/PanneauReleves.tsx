@@ -68,7 +68,7 @@ export function PanneauReleves({
 
   return (
     <div className="space-y-2">
-      <Case coche={actif} onChange={onActif} aide="Relevés de terrain récents et marquage « constaté, non validé ». Un constat n'est officiel qu'après validation par un autre responsable.">
+      <Case coche={actif} onChange={onActif} aide="Relevés de terrain récents et marquage « constaté, non validé ». Une mise à jour proposée ne devient officielle qu'après validation par un autre responsable ; une inspection, elle, écrit directement l'état officiel.">
         <span className="font-medium text-navy">{peutVoirReleves ? "Relevés terrain" : "Constaté, non validé"}</span>
       </Case>
 

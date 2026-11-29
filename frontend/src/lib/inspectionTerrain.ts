@@ -44,3 +44,11 @@ export function manquesFiche(s: SaisieFiche): string[] {
 }
 
 export const nombreOuRien = (v: string): number | undefined => (v.trim() === "" ? undefined : Number(v.replace(",", ".")));
+
+/** Annonce commune aux deux saisies d'inspection : `POST /api/inspections` refuse (400) une date postérieure à demain. */
+export const AIDE_DATE_INSPECTION = "La date ne peut pas dépasser demain : le serveur refuse une inspection datée plus tard.";
+
+/** Dernière date acceptée (demain), au format des champs `date`. */
+export function dateMaxInspection(maintenant: Date = new Date()): string {
+  return new Date(maintenant.getTime() + 86_400_000).toISOString().slice(0, 10);
+}

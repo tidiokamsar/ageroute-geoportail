@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CONSTATS, METHODES, manquesFiche, nombreOuRien } from "../lib/inspectionTerrain";
+import { CONSTATS, METHODES, manquesFiche, nombreOuRien, AIDE_DATE_INSPECTION, dateMaxInspection } from "../lib/inspectionTerrain";
 import { useNavigate } from "react-router-dom";
 import { MapPin, Camera, X, CloudOff, CheckCircle2, ClipboardList } from "lucide-react";
 import { api } from "../lib/api";
@@ -323,9 +323,12 @@ export function InspectionTerrainPage() {
           <input id="inspection-terrain-page-champ-1"
             type="date"
             value={dateInspection}
+            max={dateMaxInspection()}
+            aria-describedby="inspection-terrain-date-aide"
             onChange={(e) => setDateInspection(e.target.value)}
             className="w-full rounded-lg border border-gray-300 px-3 py-3 text-base focus:outline-none focus:ring-2 focus:ring-navy/30"
           />
+          <p id="inspection-terrain-date-aide" className="mt-1 text-xs text-gray-600">{AIDE_DATE_INSPECTION}</p>
         </div>
         <div>
           <label htmlFor="inspection-terrain-page-champ-2" className="block text-sm font-medium text-gray-700 mb-1.5">État observé (appréciation visuelle)</label>

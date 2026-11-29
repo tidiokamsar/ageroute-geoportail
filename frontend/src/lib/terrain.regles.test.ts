@@ -96,6 +96,20 @@ describe("2 bis. Curseur temporel : aucun constat d'aujourd'hui sur une date pas
   });
 });
 
+describe("2 ter. L'interface ne promet pas ce qui est faux : les inspections écrivent encore directement l'état officiel", () => {
+  const fichiers = [
+    "lib/terrain.ts", "components/terrain/commun.tsx", "components/terrain/BlocDernierReleve.tsx", "components/terrain/ProposerMiseAJourDialog.tsx",
+    "components/terrain/MisesAJourListe.tsx", "components/terrain/PropositionsLocales.tsx", "pages/MisesAJourTerrainPage.tsx",
+    "pages/geoportail/PanneauReleves.tsx", "pages/geoportail/VoletReleveTerrain.tsx", "pages/geoportail/LegendeEtat.tsx", "pages/geoportail/DetailPanel.tsx",
+  ];
+  it.each(fichiers)("%s : aucune phrase ne dit que le public ne voit jamais un état non validé", (f) => {
+    expect(sansCommentaires(lire(f))).not.toMatch(/public[^"'<\n]*(ne voit|jamais|ne verra)|jamais[^"'<\n]*(public|publi[ée])/i);
+  });
+  it("la rubrique des couches dit qu'une inspection écrit directement l'état officiel", () => {
+    expect(lire("pages/geoportail/PanneauReleves.tsx")).toContain("une inspection, elle, écrit directement l'état officiel");
+  });
+});
+
 describe("3. etatDeclare et constateNonValide ne se fusionnent jamais", () => {
   const fichiers = [
     "lib/terrain.ts", "lib/terrainApi.ts", "lib/terrainHooks.ts", "pages/GeoportailPage.tsx", "pages/geoportail/affichageTroncon.ts",

@@ -82,7 +82,7 @@ export function useMiseAJour(id: string | undefined) {
 export function useValiderMiseAJour() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, commentaire }: { id: string; commentaire?: string }) => validerMiseAJour(id, commentaire),
+    mutationFn: ({ id, commentaire, confirmerEcart }: { id: string; commentaire?: string; confirmerEcart?: boolean }) => validerMiseAJour(id, commentaire, confirmerEcart),
     // Après un refus (409 « plus récente déjà validée », 403) la liste est quand même relue : elle a peut-être changé.
     onSettled: () => invaliderApresDecision(qc),
   });

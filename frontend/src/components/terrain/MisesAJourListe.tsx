@@ -1,4 +1,4 @@
-import { LIBELLE_STATUT_MAJ, jour, libelleChamp, type MiseAJour } from "../../lib/terrain";
+import { LIBELLE_STATUT_MAJ, explicationReleveEcarte, jour, libelleChamp, releveEcarte, type MiseAJour } from "../../lib/terrain";
 import { ValeurChamp } from "./commun";
 
 /**
@@ -34,6 +34,9 @@ export function LigneMiseAJour({ m }: { m: MiseAJour }) {
       </p>
       <p className="text-gray-600">Proposée par {m.auteur.nom} (constat du {jour(m.constateLe)}, enregistrée le {jour(m.creeLe)})</p>
       {m.commentaire && <p className="mt-0.5 text-gray-800">Justification : {m.commentaire}</p>}
+      {m.statut === "A_VALIDER" && releveEcarte(m) && (
+        <p className="mt-0.5 text-amber-900">{explicationReleveEcarte(m)} La proposition n'est plus affichée sur la carte.</p>
+      )}
       {m.decision && (
         <p className="mt-0.5 text-gray-800">
           {m.statut === "VALIDE" ? "Validée" : "Rejetée"} par {m.decision.par.nom} le {jour(m.decision.le)}

@@ -335,14 +335,12 @@ export interface PendingMiseAJour {
   /** Libelle de la cible, pour montrer a l'agent ce qui attend (jamais envoye). */
   cibleLibelle?: string;
   createdAt: string;
-  /** `refus_droits` : quarantaine d'un refus de DROITS (voir `STATUT_REFUS_DROITS`). `conflit` : meme identifiant, deux versions. */
-  status: "pending" | "error" | "abandonnee" | "conflit" | "refus_droits";
+  /** `refus_droits` : quarantaine d'un refus de DROITS (voir `STATUT_REFUS_DROITS`). Il n'y a pas de conflit pour une proposition. */
+  status: "pending" | "error" | "abandonnee" | "refus_droits";
   errorMessage?: string;
   tentatives?: number;
-  /** `true` quand le serveur a refuse DEFINITIVEMENT (ex. une valeur officielle plus recente existe). */
+  /** `true` quand le serveur a refuse DEFINITIVEMENT (ex. une valeur officielle plus recente existe, identifiant deja pris). */
   refusDefinitif?: boolean;
-  conflitId?: string;
-  motifConflit?: string;
   causeRefusDroits?: CauseRefusDroits;
 }
 

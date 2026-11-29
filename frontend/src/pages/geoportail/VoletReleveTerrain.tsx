@@ -6,7 +6,7 @@ import { useFichiersPhotos, useMisesAJour } from "../../lib/terrainHooks";
 import { LignesReleve, MiniaturePhoto, PastilleConstate, PhotoModal, ValeurChamp } from "../../components/terrain/commun";
 import { ProposerMiseAJourDialog, type CibleProposable } from "../../components/terrain/ProposerMiseAJourDialog";
 import {
-  LIBELLE_NATURE, LIBELLE_STATUT_MAJ, libelleChamp, peutProposerMiseAJour, type Epingle, type ReleveResume,
+  LIBELLE_NATURE, LIBELLE_STATUT_MAJ, libelleChamp, peutProposerMiseAJour, releveEcarte, type Epingle, type ReleveResume,
 } from "../../lib/terrain";
 import { echapDansAutreDialogue } from "./echap";
 import { sourceDeNature } from "./symbolesReleves";
@@ -88,7 +88,8 @@ export function VoletReleveTerrain({
       <div className="flex-1 space-y-4 overflow-y-auto p-4 text-sm">
         <LignesReleve r={resume} onPhoto={setPhoto} />
 
-        {releve.nbPhotos > 1 && (
+        {/* Sans vignette, la route des photos refuserait ce compte (contrat, section 3.1) : rien n'est proposé à charger. */}
+        {releve.nbPhotos > 1 && releve.vignette && (
           <div>
             {!toutesLesPhotos ? (
               <Button variant="outline" size="sm" onClick={() => setToutesLesPhotos(true)}>Voir les {releve.nbPhotos} photos</Button>
@@ -130,7 +131,8 @@ export function VoletReleveTerrain({
               {miennes.map((m) => (
                 <li key={m.id} className="flex flex-wrap items-center gap-2 text-xs text-gray-800">
                   {libelleChamp(m.champ, m.cible.type)} : <ValeurChamp champ={m.champ} valeur={m.valeurProposee} /> ({LIBELLE_STATUT_MAJ[m.statut].toLowerCase()})
-                  {m.statut === "A_VALIDER" && <PastilleConstate />}
+                  {m.statut === "A_VALIDER" && !m.perimee && !releveEcarte(m) && <PastilleConstate />}
+                  {m.statut === "A_VALIDER" && (m.perimee || releveEcarte(m)) && <span className="text-[11px] font-semibold">non affichée sur la carte</span>}
                 </li>
               ))}
             </ul>

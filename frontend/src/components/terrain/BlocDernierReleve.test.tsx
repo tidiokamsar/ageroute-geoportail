@@ -111,7 +111,10 @@ describe("Le relevé le plus récent", () => {
   it("une date de constat dans le futur est signalée", async () => {
     h.dernier = dernierReleve({ dernierReleve: releve({ dateFuture: true }) });
     monter();
-    expect(await screen.findByRole("note")).toHaveTextContent("horloge de l'appareil");
+    const note = await screen.findByRole("note");
+    expect(note).toHaveTextContent("horloge de l'appareil");
+    expect(note).toHaveTextContent("les relevés aux dates plausibles passent avant celui-ci");
+    expect(note).not.toHaveTextContent("classé comme récent");
   });
   it("la gravité est dite telle qu'écrite, sans équivalent en état", async () => {
     monter();
@@ -280,5 +283,37 @@ describe("Provenance de l'état officiel (champ facultatif)", () => {
     monter();
     await screen.findByText("Relevé le plus récent du tronçon");
     expect(screen.queryByRole("note")).toBeNull();
+  });
+});
+
+describe("Contrat corrigé après la revue du backend", () => {
+  it("valideParUnTiers faux : la mention est affichée en note, même sans phrase du serveur", async () => {
+    h.dernier = dernierReleve({ troncon: { ...dernierReleve().troncon, etatProvenance: { source: "INSPECTION_TERRAIN", valideParUnTiers: false } } });
+    monter();
+    await screen.findByText("Relevé le plus récent du tronçon");
+    expect(screen.getByRole("note")).toHaveTextContent("Écrit directement par une inspection, non validé par un tiers");
+  });
+  it("la même mention apparaît sur un ouvrage dont l'état n'a pas été validé", async () => {
+    h.actifs.OUVRAGE = { tronconId: "t-1", type: "OUVRAGE", genereLe: "x", suivant: null, items: [{ id: "o-1", code: null, libelle: "Pont exemple", etatOfficiel: "MOYEN", dernierReleve: null, motifAbsence: "AUCUN_RELEVE", constat: null, etatProvenance: { valideParUnTiers: false }, aConfirmer: [] }] };
+    monter();
+    await screen.findByText("Relevé le plus récent du tronçon");
+    fireEvent.click(screen.getByText("Ouvrages"));
+    const article = await screen.findByRole("article", { name: /Pont exemple/ });
+    expect(within(article).getByRole("note")).toHaveTextContent("non validé par un tiers");
+  });
+  it("auteur du constat et identifiant du relevé nuls : aucun nom n'est inventé", async () => {
+    h.dernier = dernierReleve({ constats: { etat: constat({ constatePar: null, source: { type: "OBSERVATION", id: null } }), revetement: null }, dernierReleve: releve({ auteur: null }) });
+    monter();
+    await screen.findByText("Relevé le plus récent du tronçon");
+    expect(screen.getByText("État officiel : Bon ; constaté le 03/11 : Mauvais (non validé)")).toBeInTheDocument();
+    expect(screen.getByText("auteur non renseigné")).toBeInTheDocument();
+    expect(screen.queryByText("Agent Exemple")).toBeNull();
+  });
+  it("l'historique dit pourquoi une proposition en attente n'est plus affichée", async () => {
+    h.majs = { suivant: null, items: [miseAJour({ id: "m1", perimee: true, releve: { type: "OBSERVATION", id: "obs-1", etat: { retenu: false, motif: "RELEVE_SUPPRIME" } } })] };
+    monter();
+    await screen.findByText("Relevé le plus récent du tronçon");
+    fireEvent.click(screen.getByText("Historique des mises à jour"));
+    expect(await screen.findByText(/Le relevé d'origine a été supprimé\. La proposition n'est plus affichée sur la carte\./)).toBeInTheDocument();
   });
 });

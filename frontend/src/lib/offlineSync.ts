@@ -927,6 +927,7 @@ async function syncOnePortion(item: PendingPortion, userId: string): Promise<boo
  *
  *   - `DEJA_PROPOSEE` rendu en synchronisation est un SUCCES DEGUISE (contrat, section 6) : la proposition existe deja cote serveur,
  *     le telephone la retire de sa file ;
+ *   - il n'y a PAS de CONFLIT pour ce type : un identifiant deja pris est un refus DEFINITIF (`DEJA_EXISTANTE`), jamais renvoye ;
  *   - `RELEVE_NON_RATTACHE` et un releve encore absent (`REFERENCE_INCONNUE`) sont RETENTABLES (`reessayerDansMs`) : un responsable
  *     peut confirmer le rattachement, le releve peut arriver plus tard ;
  *   - tout autre refus est DEFINITIF : la saisie passe `abandonnee`, reste visible, avec la phrase du refus en francais ;
@@ -945,11 +946,6 @@ async function syncOneMiseAJour(item: PendingMiseAJour, userId: string): Promise
     if (resultat && ["SYNCHRONISE", "REJOUEE"].includes(resultat.statut ?? "")) {
       await removePendingMiseAJour(item.localId);
       return true;
-    }
-    const conflit = marquageConflit(resultat);
-    if (conflit) {
-      await updatePendingMiseAJour({ ...item, ...conflit });
-      return false;
     }
     const droits = causeRefusDroits(resultat);
     if (droits) {
@@ -974,7 +970,6 @@ async function syncOneMiseAJour(item: PendingMiseAJour, userId: string): Promise
     throw new Error(resultat?.statut === "REJETE" ? messageRefusSynchro(resultat.motif) : (resultat?.motif ?? "Le serveur n'a pas confirmé la synchronisation de la proposition."));
   } catch (err) {
     if (signalerArret(err, userId)) return false;
-    if (item.status === "conflit" && estErreurReseau(err)) return false;
     const message = messageErreur(err);
     const comptees = estErreurReseau(err) ? (item.tentatives ?? 0) : tentatives;
     const abandonnee = comptees >= MAX_TENTATIVES;

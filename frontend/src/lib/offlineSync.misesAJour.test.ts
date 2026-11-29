@@ -176,12 +176,18 @@ describe("Refus du serveur", () => {
     expect(pushs).toEqual([]);
   });
 
-  it("CONFLIT : la saisie reste en file, marquee, avec l'identifiant du conflit ; elle n'est pas comptee comme un echec", async () => {
+  it("DEJA_EXISTANTE (identifiant déjà pris) : définitif, message clair, aucun conflit, plus jamais renvoyée", async () => {
     await ouvrirA();
     await addPendingMiseAJour(proposition("p-1"));
-    serveur.push = () => ({ statut: "CONFLIT", motif: "DEJA_EXISTANTE", conflitId: "c-1" });
+    serveur.push = () => ({ statut: "REJETE", motif: "MISE_A_JOUR_REFUSEE:DEJA_EXISTANTE" });
     await syncPendingOfflineData();
-    expect((await getAllPendingMisesAJour())[0]).toMatchObject({ status: "conflit", conflitId: "c-1" });
+    const refusee = (await getAllPendingMisesAJour())[0];
+    expect(refusee).toMatchObject({ status: "abandonnee", refusDefinitif: true });
+    expect(refusee.errorMessage).toContain("Une proposition existe déjà sur le serveur sous cet identifiant");
+    pushs.length = 0;
+    await syncPendingOfflineData();
+    await syncPendingOfflineData();
+    expect(pushs).toEqual([]);
   });
 
   it("refus de DROITS : quarantaine (non rejouee seule), puis renvoi explicite accepte une fois les droits rendus", async () => {
