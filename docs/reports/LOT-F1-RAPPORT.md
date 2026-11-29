@@ -1,6 +1,6 @@
 # Lot F1 : dernier relevé de terrain et mise à jour d'un tronçon depuis un relevé (backend)
 
-Branche `feat/dernier-releve-terrain`, partie de `origin/main` 0782ea4. Rien n'est déployé, rien n'est poussé, la production n'est pas touchée. Le frontend (jonction partagée) n'est pas modifié : le lot d'interface lit le contrat `docs/terrain/CONTRAT-DERNIER-RELEVE.md`, commité en premier (da1fd49) puis corrigé avant tout code d'interface (9a21872 : `misesAJour` est un tableau).
+Branche `feat/dernier-releve-terrain`, partie de `origin/main` 0782ea4. **Corrigé après revue indépendante : lire la section 8, qui fait foi sur les sections 1 à 7.** Rien n'est déployé, rien n'est poussé, la production n'est pas touchée. Le frontend (jonction partagée) n'est pas modifié : le lot d'interface lit le contrat `docs/terrain/CONTRAT-DERNIER-RELEVE.md`, commité en premier (da1fd49) puis corrigé avant tout code d'interface (9a21872 : `misesAJour` est un tableau).
 
 ## 1. Ce qui est fait
 
@@ -73,3 +73,66 @@ Les échecs M1 et M2 qui apparaissent pendant les mutations viennent du volume r
 ## 7. Reproduire
 
 Conteneur jetable `f1-postgis` (PostGIS 17-3.5, port 127.0.0.1:5486), base `replay` fabriquée par `fabriquer-replay.sh` (100 migrations), supprimé en fin de lot. `bash tests-integration/run.sh` (banc ajouté) ou `npx tsx tests-integration/mises-a-jour-terrain.integration.mts` ; `TERRAIN_VOLUME` règle la section volume. Tests : `npx vitest run src/terrain src/api-v2/terrain.routes.test.ts src/securite`.
+
+## 8. Corrections après revue (revue indépendante du 22/11/2026, corrections du 23 au 29/11/2026)
+
+Verdict de la revue : fusionnable après corrections, aucun bloquant, 6 majeurs, 11 mineurs. Chaque correction a ses cas de banc exécutés ROUGES avant (hors artefacts V1/V2 du volume réduit), verts après. Les sections 1 à 7 décrivent l'état d'avant la revue ; là où elles divergent, cette section fait foi.
+
+### 8.1 Majeurs
+
+| Constat | Correction | Commit |
+|---|---|---|
+| M1 validation sans relire relevé ni cible | Sous le verrou : relevé et cible relus ; 409 `RELEVE_PLUS_RETENU` (motif, explication), 409 `CIBLE_SUPPRIMEE` ; superposition et `perimee` suivent la même règle ; `releve.etat` exposé au validateur ; le rejet reste permis. Curseur de liste retrouvé dans le filtre du compte | bd024b5 |
+| M2 écrasement par un autre écrivain | Comparaison-échange : 409 `OFFICIEL_MODIFIE_DEPUIS_LA_PROPOSITION` sauf `confirmerEcart` (audité) ; `bulk-etat` écrit une trace de fraîcheur (réponse inchangée) ; `propagateEtat` n'écrit que si l'inspection n'est pas plus ancienne que l'officiel, et `dateDerniereEvaluation` ne recule jamais | d78d82b |
+| M3 inspections hors de la superposition | Décision du DSI non prise : option minimale seulement (provenance non validée rendue avec sa mention, avis `REJETE` qui ne bloque plus). Les inspections ne basculent PAS | d78d82b |
+| M4 date d'inspection future | Schéma : au plus maintenant + 1 jour (400) ; un `observedAt` futur n'est plus une référence de fraîcheur. Pas de CHECK en base : avec `now()` elle ferait échouer la restauration d'une sauvegarde et toucherait la table existante `inspections` | d78d82b |
+| M5 garde de non-contamination contournable | Motifs dérivés de `schema.prisma` (champs de relation compris), `.ts .mts .js .cjs` de `src`, `scripts`, `prisma`, `tests-integration`, SQL des migrations, descentes et `infra`, concaténations recomposées, `require`, `import()`, réexportation, importation sans barre, accès calculé `prisma[...]`. Mutation hors dépôt (fichiers temporaires supprimés) : l'ancien test ne voyait que la réexportation, le nouveau voit les dix fichiers et la vue SQL | b8bae23 |
+| M6 conflits de synchronisation insolubles | Un `CREATE` sur un identifiant pris est un rejet définitif `DEJA_EXISTANTE` : aucun conflit, payload caviardé | 8b5912c |
+
+### 8.2 Mineurs
+
+Corrigés : m1 (date future après les relevés plausibles ; le test unitaire et le cas A6 qui affirmaient l'inverse sont réécrits), m3 (`constatePar` et `source.id` réservés à l'auteur et aux responsables), m4 (clé `troncons` ou `ouvrages` exigée à la validation, `MODULE_NON_AUTORISE`), m5 (une inspection fonde une proposition d'état), m6 (caractère nul : 400), m8 (confirmation à valeur égale : `dateDerniereEvaluation` inchangée), m10 (clés étrangères `ON UPDATE RESTRICT`, migration non déployée modifiée sur place, descente et dérive revérifiées), m11 (vignette rendue seulement si la route des photos la servirait) (554516a, b9df024, d78d82b).
+
+Restent ouverts, et pourquoi :
+
+- **m2 (oracles d'existence)** : le curseur de liste est corrigé (bd024b5). Restent le 422 `RELEVE_NON_RATTACHE` pour un relevé d'une autre région (contre 404 pour un inconnu) et 409 `OPERATION_NON_AUTORISEE` pour la clé d'un autre. Identifiants UUID v4 non devinables ; masquer le premier obligerait à dériver la région de chaque type de relevé avant toute règle ; le second suit le protocole de synchronisation existant. Risque jugé bas.
+- **m7 (plafond après rejet, tolérance de 24 h)** : demande une décision produit (combien de re-propositions par jour ?). Réduire la tolérance à quelques minutes refuserait les relevés de téléphones sans synchronisation d'heure, fréquents hors couverture. Une date de relevé jusqu'à +24 h peut donc encore passer devant les autres pendant un jour.
+- **m9 (ajout seul contre le propriétaire de la table)** : les déclencheurs gardent contre l'accident et le code applicatif, pas contre un acte volontaire avec le compte propriétaire. La correction (rôle applicatif sans propriété, `REVOKE`) concerne le déploiement et tous les journaux en ajout seul du projet (`infra/securite/s4-reduire-bdri-app.sql` va dans ce sens) : hors de ce lot.
+
+### 8.3 Limites des corrections
+
+- La comparaison-échange explique un écart par une trace datée plus ancienne que le constat. Un écrivain qui modifierait la colonne SANS trace alors qu'une trace ancienne existe passerait pour expliqué. Les écrivains connus (inspections, validation, `bulk-etat`, fiche via la fabrique CRUD) en laissent une.
+- `provenancesOfficielles` retrouve l'inspection par sa date exacte et sa cible : deux inspections de même date sont indiscernables (l'avis `VALIDE` l'emporte).
+- La superposition ne montre la provenance que des cibles qui ont un constat : une couche carte « états écrits par inspection non validée » sans proposition n'existe pas.
+- `bulk-etat` compte désormais comme « observé » dans les KPI de provenance et la programmation (comme une saisie dans la fiche).
+- Comportement existant modifié, à annoncer : `POST /api/inspections` refuse une date au-delà de demain ; une inspection plus ancienne que l'officiel n'écrit plus l'état.
+
+### 8.4 Option pour le DSI : faire passer les inspections par la superposition (non mise en œuvre)
+
+1. Drapeau `INSPECTION_VERS_SUPERPOSITION` (défaut faux, aucune migration de schéma : la table accepte déjà `releveType = 'Inspection'`).
+2. Drapeau vrai : `propagateEtat` n'écrit plus ni colonne ni qualité ; après création ou modification d'une inspection avec un `etatObserve` autre que `NON_EVALUE`, le service appelle `proposer` (champ `etat`, auteur = l'inspecteur, `constateLe = dateInspection`).
+3. Une seule file : l'avis d'un responsable sur l'inspection (`POST /v2/inspections/:id/validation`) appelle `trancher` pour la proposition liée.
+4. Les états déjà écrits restent (aucune reprise de l'historique), avec leur mention.
+5. À mesurer avant : volume de la file en saison, effet sur les KPI et la programmation (l'état n'avance plus sans validation), délégation (un domaine `INSPECTION` serait une valeur d'énumération irréversible).
+
+### 8.5 Chiffres après corrections
+
+| Mesure | Résultat |
+|---|---|
+| Suite backend complète | 308 fichiers, **6 517 tests passés**, 0 échec ; `tsc --noEmit` propre (après correction du typage d'un test, 50ccbd0) |
+| Banc du lot (`mises-a-jour-terrain.integration.mts`, 30 000 observations) | **188/188** (153 avant la revue) |
+| Bancs existants relancés | sync 67/67, conflits-sync 43/43, controle-acces 82/82, territoire 97/97, roulage 50/50, roulage-consultation 71/71, tableau-de-bord 116/116, aide-decision-kpi 147/147, aide-decision-priorites 76/76, aide-decision-securite 61/61, programmation 106/106, ppe 80/80, inspection-terrain 9/9 (replay ramené avant 20261027120000), photos-observation 8/8, tuiles 9/9, metadonnees 9/9, chemin 13/13 |
+| Descente de la migration du lot (après m10) | 4/4 |
+| Dérive du schéma | 0 écart sur les deux tables ; 137 écarts préexistants |
+
+Mutations après corrections (chacune restaurée par `git checkout`, arbre vide après chacune) :
+
+| Garde cassée | Détectée par |
+|---|---|
+| M1, relecture du relevé | banc : R-M1.3 (deux), R-M1.4, R-M1.5, R-M1.6, R-M1.8 |
+| M1, cible supprimée | banc : R-M1.7 |
+| M2, comparaison-échange | banc : R-M2.3, R-M2.4 |
+| M2, fraîcheur des inspections | banc : R-M2.5 ; 1 test unitaire |
+| M2, trace de `bulk-etat` | banc : R-M2.1, R-M2.2 ; 2 tests unitaires |
+
+Volume mesuré pendant ces vérifications, sur une machine chargée par les conteneurs d'autres travaux : carte petite emprise 880 ms, grande emprise 1 954 ms, dernier relevé 1 137 ms, superposition 1 104 ms. Les chiffres de la section 2 (39, 163, 61, 41 ms) avaient été pris au repos, avant les corrections. Les corrections ajoutent des requêtes à ces lectures (état des relevés, provenance) et je n'ai PAS refait la mesure au repos : on ne peut pas dire quelle part de l'écart vient de la charge.
