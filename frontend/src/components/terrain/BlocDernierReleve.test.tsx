@@ -325,3 +325,18 @@ describe("Impression de la fiche (revue M2)", () => {
     expect(screen.getByRole("region", { name: "Dernier relevé de terrain" }).className).toContain("print:hidden");
   });
 });
+
+describe("Relevé à corriger (revue m1)", () => {
+  it("ni sur le tronçon ni sur un actif : le serveur refuserait la proposition", async () => {
+    h.dernier = dernierReleve({ dernierReleve: releve({ validation: "A_CORRIGER" }) });
+    h.actifs.OUVRAGE = {
+      tronconId: "t-1", type: "OUVRAGE", genereLe: "x", suivant: null,
+      items: [{ id: "o-1", code: null, libelle: "Pont exemple", etatOfficiel: "MOYEN", dernierReleve: releve({ id: "obs-o", validation: "A_CORRIGER" }), motifAbsence: null, constat: null, aConfirmer: [] }],
+    };
+    monter();
+    await screen.findByText("Relevé le plus récent du tronçon");
+    fireEvent.click(screen.getByText("Ouvrages"));
+    await screen.findByRole("article", { name: /Pont exemple/ });
+    expect(screen.queryByRole("button", { name: /Proposer une mise à jour/ })).toBeNull();
+  });
+});

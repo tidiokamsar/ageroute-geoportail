@@ -67,6 +67,9 @@ function EtatCoteACote({ officiel, constat, libelle, champ = "etat", mention }: 
   );
 }
 
+/** Un relevé rejeté ou renvoyé en correction ne peut fonder aucune proposition : le serveur la refuserait. */
+const relevePrenable = (validation: string | null) => validation !== "REJETE" && validation !== "A_CORRIGER";
+
 function RubriqueActifs({ tronconId, type, peutProposer, onPhoto, onProposer }: {
   tronconId: string; type: TypeActif; peutProposer: boolean;
   onPhoto: (f: string) => void; onProposer: (a: ActifReleve) => void;
@@ -94,7 +97,7 @@ function RubriqueActifs({ tronconId, type, peutProposer, onPhoto, onProposer }: 
             {a.dernierReleve ? (
               <>
                 <div className="mt-1"><LignesReleve r={a.dernierReleve} onPhoto={onPhoto} /></div>
-                {type === "OUVRAGE" && peutProposer && a.dernierReleve.validation !== "REJETE" && (
+                {type === "OUVRAGE" && peutProposer && relevePrenable(a.dernierReleve.validation) && (
                   <Button variant="outline" size="sm" className="mt-1" onClick={() => onProposer(a)}>Proposer une mise à jour de l'ouvrage</Button>
                 )}
               </>
@@ -184,7 +187,7 @@ export function BlocDernierReleve({ tronconId, libelleTroncon }: { tronconId: st
             {q.data.dernierReleve ? (
               <>
                 <LignesReleve r={q.data.dernierReleve} onPhoto={setPhoto} />
-                {peutProposer && q.data.dernierReleve.validation !== "REJETE" && (
+                {peutProposer && relevePrenable(q.data.dernierReleve.validation) && (
                   <Button variant="outline" size="sm" className="mt-2" onClick={() => proposerPourTroncon(q.data!.dernierReleve!)}>Proposer une mise à jour du tronçon</Button>
                 )}
               </>
