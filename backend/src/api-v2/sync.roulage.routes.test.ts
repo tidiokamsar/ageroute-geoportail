@@ -44,7 +44,7 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("../utils/audit", () => ({ logAudit: vi.fn(), logAuditTransactionnelle: vi.fn() }));
-vi.mock("../lib/geo", () => ({ setPointGeom: vi.fn(), deriveGeomFromTroncon: vi.fn(), deriveGeomFromTronconAbscisse: vi.fn() }));
+vi.mock("../lib/geo", () => ({ setPointGeom: vi.fn(), deriveGeomFromTroncon: vi.fn(), deriveGeomFromTronconAbscisse: vi.fn(), synchroniserGeomObservation: vi.fn() }));
 vi.mock("../reseau/portions.depot", () => ({ depotDans: vi.fn() }));
 vi.mock("../reseau/portions.service", () => ({ creerPortion: vi.fn() }));
 

@@ -1,4 +1,5 @@
 import { Router, type NextFunction, type Request, type Response } from "express";
+import { synchroniserGeomObservation } from "../lib/geo";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { requireAuth } from "../middleware/auth.middleware";
@@ -409,6 +410,8 @@ syncV2Router.post("/resolve", requireAuth, requireModuleAccess("inspections"), a
           data: donnees as never,
         });
         if (maj.count !== 1) throw new ResolutionConflitConcurrente("L'observation a changé pendant l'arbitrage.");
+        // La version locale appliquee peut porter une autre position : son point suit (defaut D1).
+        await synchroniserGeomObservation(tx as never, actuel.id);
         // Toute ecriture est auditee : la version locale appliquee ici est une ecriture sur
         // l'observation, avec son avant et son apres, pas seulement une ligne sur le conflit.
         const apres = await tx.observation.findUnique({ where: { id: actuel.id } });
