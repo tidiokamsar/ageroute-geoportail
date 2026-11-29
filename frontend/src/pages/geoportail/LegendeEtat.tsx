@@ -10,7 +10,7 @@ import { COULEUR_CONSTATE, COULEUR_NATURE, COULEUR_TRACE, LETTRE_NATURE } from "
  * seulement declare par un gestionnaire, sans releve de terrain. Sans cette ligne, un tron-
  * con pointille serait lisible comme un defaut d'affichage plutot que comme une information.
  */
-export function LegendeEtat({ releves = false }: { releves?: boolean }) {
+export function LegendeEtat({ releves = false, substitution = false }: { releves?: boolean; substitution?: boolean }) {
   return (
     <div className="rounded-lg border border-gray-100 bg-white shadow-sm p-3">
       <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-2">État de la chaussée</h3>
@@ -30,7 +30,7 @@ export function LegendeEtat({ releves = false }: { releves?: boolean }) {
           </span>
         </div>
       </div>
-      {releves && <LegendeReleves />}
+      {releves && <LegendeReleves substitution={substitution} />}
     </div>
   );
 }
@@ -39,7 +39,7 @@ export function LegendeEtat({ releves = false }: { releves?: boolean }) {
  * Légende de la couche « Relevés terrain » : chaque marque est expliquée par sa FORME et son texte, la couleur ne faisant que doubler.
  * Le « constaté non validé » (violet) n'est PAS le pointillé de l'état déclaré (gris) : ce sont deux informations différentes.
  */
-function LegendeReleves() {
+function LegendeReleves({ substitution }: { substitution: boolean }) {
   return (
     <div className="mt-2 space-y-1 border-t border-gray-100 pt-2" aria-label="Légende des relevés de terrain" role="group">
       <h4 className="text-[11px] font-semibold uppercase tracking-wide text-gray-600">Relevés de terrain</h4>
@@ -50,6 +50,9 @@ function LegendeReleves() {
         </svg>
         <span className="text-gray-700 leading-snug">Liseré violet et pastille « Constaté, non validé » : un relevé propose une autre valeur, pas encore validée par un autre responsable. Différent du pointillé gris (état déclaré).</span>
       </div>
+      {substitution && (
+        <p className="leading-snug text-gray-700">Sur un tronçon à pastille, la couleur et le motif du trait sont ceux de la valeur proposée, non validée, pas de l'état officiel.</p>
+      )}
       {(["OBSERVATION", "DEFAUT", "INSPECTION"] as const).map((n) => (
         <div key={n} className="flex items-center gap-2">
           <span aria-hidden="true" style={{ borderColor: COULEUR_NATURE[n], color: COULEUR_NATURE[n], borderRadius: n === "OBSERVATION" ? "50%" : "3px", transform: n === "DEFAUT" ? "rotate(45deg)" : undefined }} className="inline-flex h-5 w-5 shrink-0 items-center justify-center border-2 text-[10px] font-bold">

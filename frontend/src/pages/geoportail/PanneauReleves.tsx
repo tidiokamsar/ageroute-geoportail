@@ -132,8 +132,10 @@ export function PanneauReleves({
         </p>
       )}
 
-      {peutVoirReleves && <PropositionsLocales compteId={compteId} />}
-      {peutVoirReleves && <PanneauRefusDroits compteId={compteId} files={["misesAJour"]} />}
+      {/* Les saisies de CET appareil ne dépendent pas du droit de lire les relevés : un changement de rôle ne doit pas les cacher
+          alors qu'elles empêchent d'effacer le compte. Chacun ne se montre que s'il a quelque chose à dire. */}
+      <PropositionsLocales compteId={compteId} />
+      <PanneauRefusDroits compteId={compteId} files={["misesAJour"]} />
 
       {actif && (
         <div className="ml-6 space-y-2 border-l border-gray-100 pl-2">
@@ -202,6 +204,7 @@ export function PanneauReleves({
               {etat.zoomSuffisant && etat.erreur && (
                 <div role="alert" className="rounded-md bg-red-50 px-2 py-1.5 text-[11px] leading-snug text-red-900">
                   <p>{etat.erreur}</p>
+                  {epingles.length > 0 && <p className="mt-1">Les épingles affichées viennent de la requête précédente : elles peuvent ne pas correspondre à la vue ou à la période choisie.</p>}
                   <button type="button" onClick={onReessayer} className="mt-1 font-semibold underline focus:outline-none focus-visible:ring-2 focus-visible:ring-navy">Réessayer</button>
                 </div>
               )}

@@ -55,12 +55,16 @@ describe("Commandes", () => {
     expect(screen.queryByRole("radiogroup")).toBeNull();
     expect(screen.queryByRole("checkbox", { name: /à la place de l'état officiel/ })).toBeNull();
   });
-  it("un compte qui ne lit pas les relevés (superposition seule) n'a ni période, ni liste, ni quarantaine", () => {
+  it("un compte qui ne lit pas les relevés (superposition seule) n'a ni période ni liste de relevés", () => {
     monter({ peutVoirReleves: false, etat: null });
     expect(screen.getByRole("checkbox", { name: /Constaté, non validé/ })).toBeInTheDocument();
     expect(screen.queryByRole("radiogroup")).toBeNull();
-    expect(screen.queryByTestId("refus")).toBeNull();
-    expect(screen.queryByTestId("locales")).toBeNull();
+    expect(screen.queryByRole("list", { name: "Relevés de la vue" })).toBeNull();
+  });
+  it("ses saisies restées sur l'appareil restent visibles : un changement de droits ne les cache pas (revue m3)", () => {
+    monter({ peutVoirReleves: false, etat: null });
+    expect(screen.getByTestId("refus")).toHaveAttribute("data-compte", "u-1");
+    expect(screen.getByTestId("locales")).toHaveAttribute("data-compte", "u-1");
   });
   it("les propositions en quarantaine de l'appareil sont montrées au compte courant seulement, pour la file des mises à jour", () => {
     monter();
@@ -209,5 +213,17 @@ describe("Accessibilité", () => {
   it("le panneau n'a aucune violation axe", async () => {
     const { container } = monter();
     expect(await violationsAccessibilite(container)).toEqual([]);
+  });
+});
+
+describe("Après un échec, les épingles affichées sont anciennes (revue m5)", () => {
+  const PHRASE = /Les épingles affichées viennent de la requête précédente/;
+  it("c'est dit quand des épingles restent à l'écran", () => {
+    monter({ etat: { ...ETAT, erreur: "Le serveur ne répond pas." } });
+    expect(screen.getByRole("alert")).toHaveTextContent(PHRASE);
+  });
+  it("pas quand rien n'est affiché", () => {
+    monter({ etat: { ...ETAT, epingles: [], erreur: "Le serveur ne répond pas." } });
+    expect(screen.getByRole("alert")).not.toHaveTextContent(PHRASE);
   });
 });

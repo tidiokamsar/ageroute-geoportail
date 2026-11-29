@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
   echec: false,
   appels: [] as string[],
   role: "GESTIONNAIRE",
+  modules: ["inspections"] as string[],
 }));
 
 vi.mock("html2canvas", () => ({
@@ -48,10 +49,11 @@ vi.mock("react-leaflet", async (orig) => {
 });
 vi.mock("../components/RechercheVille", () => ({ RechercheVille: () => null }));
 vi.mock("../components/session/PanneauRefusDroits", () => ({ PanneauRefusDroits: () => null }));
+vi.mock("../components/terrain/PropositionsLocales", () => ({ PropositionsLocales: () => <div data-testid="locales" /> }));
 vi.mock("../lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("../lib/auth", async (orig) => {
   const mod = await orig<typeof import("../lib/auth")>();
-  return { ...mod, useAuth: () => ({ user: { id: "u", role: h.role, modulesAutorises: ["inspections"] } }) };
+  return { ...mod, useAuth: () => ({ user: { id: "u", role: h.role, modulesAutorises: h.modules } }) };
 });
 
 import { GeoportailPage } from "./GeoportailPage";
@@ -74,7 +76,7 @@ async function exporter(format: "Image PNG" | "Document PDF") {
   return container;
 }
 
-beforeEach(() => { h.captures.length = 0; h.echec = false; h.appels.length = 0; h.role = "GESTIONNAIRE"; });
+beforeEach(() => { h.captures.length = 0; h.echec = false; h.appels.length = 0; h.role = "GESTIONNAIRE"; h.modules = ["inspections"]; });
 
 describe("Export de la carte : l'état officiel seulement", () => {
   it.each(["Image PNG", "Document PDF"] as const)("%s : au moment de la capture, ni pastille, ni liseré, ni rubrique, ni légende du constaté", async (format) => {
@@ -122,5 +124,14 @@ describe("La fiche d'un tronçon constaté, pour un LECTEUR (revue M7)", () => {
     within(liste).getByRole("button", { hidden: true }).focus();
     await u.keyboard("{Enter}");
     await constatDansLaFiche();
+  });
+});
+
+describe("Module « inspections » retiré (revue m3)", () => {
+  it("la rubrique disparaît, les saisies restées sur l'appareil restent montrées", async () => {
+    h.modules = ["troncons"];
+    rendre();
+    expect(await screen.findByTestId("locales")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Relevés terrain/ })).toBeNull();
   });
 });

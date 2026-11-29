@@ -61,6 +61,8 @@ import { TronconPicker } from "../components/TronconPicker";
 import { ReleveTerrainLayer, ETAT_INITIAL_RELEVES, type EtatCoucheReleves } from "./geoportail/ReleveTerrainLayer";
 import { SuperpositionConstateLayer, elementsAffichables } from "./geoportail/SuperpositionConstateLayer";
 import { PanneauReleves, type EtatSuperposition } from "./geoportail/PanneauReleves";
+import { PropositionsLocales } from "../components/terrain/PropositionsLocales";
+import { PanneauRefusDroits } from "../components/session/PanneauRefusDroits";
 import { VoletReleveTerrain } from "./geoportail/VoletReleveTerrain";
 import { useSuperposition } from "../lib/terrainHooks";
 import {
@@ -1298,6 +1300,14 @@ export function GeoportailPage() {
             </PanelSection>
           )}
 
+          {/* Module « inspections » retiré : la rubrique disparaît, mais les saisies restées sur cet appareil restent visibles. */}
+          {!peutSuperposition && !captureEnCours && (
+            <>
+              <PropositionsLocales compteId={user?.id} />
+              <PanneauRefusDroits compteId={user?.id} files={["misesAJour"]} />
+            </>
+          )}
+
           <PanelSection icon={<Route className="h-4 w-4" />} title="Réseau routier">
             <LayerRow checked={layers.troncons} onChange={() => toggleLayer("troncons")} label="Tous les tronçons" bold />
             {layers.troncons && (
@@ -1571,7 +1581,7 @@ export function GeoportailPage() {
             </div>
           </PanelSection>
 
-          <LegendeEtat releves={superpositionActive && !captureEnCours} />
+          <LegendeEtat releves={superpositionActive && !captureEnCours} substitution={substituerConstate && !curseur.actif} />
         </div>
 
         {/* Icônes visibles quand replié */}
