@@ -69,6 +69,8 @@ lancer "reseau-physique-logique.integration.mts"
 lancer "reseau-physique-logique-volume.integration.mts"
 # Dernier releve de terrain et mises a jour depuis un releve (lot F1) : clone `essai_mises_a_jour_terrain` ; applique lui-meme la migration 20261105100000 au clone si `replay` ne la porte pas.
 lancer "mises-a-jour-terrain.integration.mts"
+# Pack geographique et rattachement « troncon en direct » (lot G1) : clone `essai_pack_troncons` ; applique lui-meme les migrations 20261105100000 a 20261106100000 au clone si `replay` ne les porte pas.
+lancer "pack-troncons.integration.mts"
 
 printf '\n%s\n' "Resultat des bancs d'integration"
 printf '%s\n' "${lignes[@]}"
