@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { appliquerPortionSync, refusDefinitif } from "./portions.sync";
-import { deriveGeomFromTroncon, deriveGeomFromTronconAbscisse, setPointGeom } from "../lib/geo";
+import { deriveGeomFromTroncon, deriveGeomFromTronconAbscisse, setPointGeom, synchroniserGeomObservation } from "../lib/geo";
 import { logAuditTransactionnelle } from "../utils/audit";
 import { preparerDefautSync, type PreparationDefautSync } from "./defauts.sync";
 import { preparerPayloadObservationSync } from "./observation-sync-payload";
@@ -657,6 +657,8 @@ async function appliquerUneFois(
             statut: "PROPOSEE",
           } as never,
         });
+        // Le point de la carte derive de lat et lon, dans la meme transaction (defaut D1 : sans lui, aucune epingle).
+        await synchroniserGeomObservation(tx as never, cree.id);
         await trace("SYNCHRONISE");
         await logAuditTransactionnelle(tx, {
           userId: contexte.userId, action: "CREATE", entityType: "Observation",
@@ -864,6 +866,8 @@ async function appliquerUneFois(
       }
       return enregistrerConflit(courant, "VERSION_MODIFIEE");
     }
+    // Une position corrigee deplace aussi son point sur la carte (defaut D1).
+    await synchroniserGeomObservation(tx as never, op.entityId);
     const apres = await tx.observation.findUnique({ where: { id: op.entityId } });
     if (!apres) throw new Error("Observation absente après compare-et-échange.");
     await trace("SYNCHRONISE");

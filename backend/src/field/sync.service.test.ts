@@ -29,6 +29,7 @@ const h = vi.hoisted(() => ({
   defautsCrees: [] as Array<Record<string, unknown>>,
   qualites: [] as Array<Record<string, unknown>>,
   setPointGeom: vi.fn(async () => {}),
+  synchroniserGeom: vi.fn(async (_tx?: unknown, _id?: string) => {}),
   deriveGeomFromTroncon: vi.fn(async () => true),
   deriveGeomFromTronconAbscisse: vi.fn(async () => true),
   logAudit: vi.fn(async (_params?: Record<string, unknown>) => {}),
@@ -106,6 +107,7 @@ vi.mock("../lib/prisma", () => ({
 }));
 
 vi.mock("../lib/geo", () => ({
+  synchroniserGeomObservation: h.synchroniserGeom,
   setPointGeom: h.setPointGeom,
   deriveGeomFromTroncon: h.deriveGeomFromTroncon,
   deriveGeomFromTronconAbscisse: h.deriveGeomFromTronconAbscisse,
@@ -253,6 +255,8 @@ describe("synchronisation des observations", () => {
     }, contexte);
 
     expect(resultat.statut).toBe("SYNCHRONISE");
+    // Defaut D1 : le point de la carte est pose pour l'observation creee, dans la transaction.
+    expect(h.synchroniserGeom).toHaveBeenCalledWith(expect.anything(), "observation-1");
     expect(h.observationCreated).toMatchObject({
       id: "observation-1",
       clientOperationId: operationId,

@@ -567,6 +567,12 @@ async function main() {
   verifier("L2 le MEME operationId renvoye apres l'arrivee du releve est REEVALUE et accepte : releve puis proposition, dans l'ordre du lot", lot.status === 200 && lot.body.synchronisees === 2 && lot.body.resultats[1].statut === "SYNCHRONISE" && lot.body.resultats[1].entityId === maId, lot.body);
   const ligne = await sql<{ clientOperationId: string; statut: string; auteurId: string }>(`SELECT "clientOperationId", statut::text, "auteurId" FROM mises_a_jour_terrain WHERE id = $1`, maId);
   verifier("L2 la ligne existe : cle = operationId, A_VALIDER, auteur = le compte du telephone ; colonne officielle de T3 intacte", ligne[0]?.clientOperationId === maOp && ligne[0].statut === "A_VALIDER" && ligne[0].auteurId === agent.id && (await etatOfficiel(T3)).etat === t3AvantSync, ligne[0]);
+  // Defaut D1 (essai navigateur du 29/11/2026) : une observation SYNCHRONISEE doit porter son point, sinon elle n'a jamais d'epingle.
+  const geomSync = await sql<{ lon: number | null; lat: number | null }>(`SELECT ST_X(geom) lon, ST_Y(geom) lat FROM observations WHERE id = $1`, obsSyncId);
+  const carteSync = await get(T.chef, `/api/v2/terrain/carte?bbox=-13.52,9.77,-13.46,9.83&limite=500`);
+  verifier("L2 bis (D1) l'observation synchronisee porte son point (derive de lat et lon) et apparait en epingle sur la carte",
+    geomSync[0]?.lon !== null && Math.abs((geomSync[0]?.lon ?? 0) - -13.49) < 1e-9 && Math.abs((geomSync[0]?.lat ?? 0) - 9.8) < 1e-9
+    && carteSync.status === 200 && (carteSync.body.epingles ?? []).some((e: { id: string }) => e.id === obsSyncId), { geom: geomSync[0], n: carteSync.body.epingles?.length });
   const rejeuLot = await push(T.agent, devA.id, [opObs, opMa]);
   verifier("L3 reponse perdue : le lot renvoye a l'identique rend REJOUEE x2, aucun doublon", rejeuLot.body.rejouees === 2 && (await compter(`SELECT count(*) n FROM mises_a_jour_terrain WHERE "clientOperationId" = $1`, maOp)) === 1, rejeuLot.body);
   const autreOp = await push(T.agent, devA.id, [{ ...opMa, operationId: randomUUID() }]);
