@@ -2,7 +2,7 @@ import { LIBELLE_STATUT_MAJ, explicationReleveEcarte, jour, libelleChamp, releve
 import { ValeurChamp } from "./commun";
 
 /**
- * Une mise à jour proposée, en lecture : ce qui change, qui l'a proposé, quand le constat a été fait, et — une fois tranchée — qui a
+ * Une mise à jour proposée, en lecture : ce qui change, qui l'a proposé, quand le constat a été fait, et (une fois tranchée) qui a
  * décidé, quand et pourquoi. Utilisée par l'historique de la fiche et par l'écran de validation.
  */
 export function BadgeStatutMaj({ statut, perimee }: { statut: MiseAJour["statut"]; perimee?: boolean }) {

@@ -619,7 +619,7 @@ export interface CibleDeReleve {
 
 /**
  * La cible qu'un relevé de la carte peut mettre à jour. UNE SEULE : le serveur refuse (422 `RELEVE_NON_RATTACHE`) une mise à jour de
- * tronçon tirée d'un relevé qui porte un ouvrage — un relevé d'ouvrage appartient à l'ouvrage (contrat, sections 4.1 et 5.1). Un relevé
+ * tronçon tirée d'un relevé qui porte un ouvrage : un relevé d'ouvrage appartient à l'ouvrage (contrat, sections 4.1 et 5.1). Un relevé
  * non rattaché n'a aucune cible. Limite : l'épingle ne dit pas si le relevé porte un CHANTIER ; le serveur le refuse alors, et le dit.
  */
 export function ciblesProposables(
