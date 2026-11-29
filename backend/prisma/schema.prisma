@@ -5062,9 +5062,9 @@ model MiseAJourTerrain {
   /// "Troncon" ou "Ouvrage". Exactement un des deux liens ci-dessous est renseigne (contrainte `mut_cible`).
   entityType String
   tronconId  String?
-  troncon    Troncon? @relation(fields: [tronconId], references: [id], onDelete: Restrict)
+  troncon    Troncon? @relation(fields: [tronconId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   ouvrageId  String?
-  ouvrage    Ouvrage? @relation(fields: [ouvrageId], references: [id], onDelete: Restrict)
+  ouvrage    Ouvrage? @relation(fields: [ouvrageId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   /// Liste blanche : etat (troncon, ouvrage), revetement (troncon). Jamais de geometrie, d'identifiant ni de code.
   champ                 String
@@ -5076,9 +5076,9 @@ model MiseAJourTerrain {
   releveType     String
   releveId       String
   releveAuteurId String
-  releveAuteur   User   @relation("MiseAJourReleveAuteur", fields: [releveAuteurId], references: [id])
+  releveAuteur   User   @relation("MiseAJourReleveAuteur", fields: [releveAuteurId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   auteurId       String
-  auteur         User   @relation("MiseAJourAuteur", fields: [auteurId], references: [id])
+  auteur         User   @relation("MiseAJourAuteur", fields: [auteurId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   /// Date du CONSTAT (celle du releve), jamais la date d'ecriture.
   constateLe  DateTime
@@ -5087,7 +5087,7 @@ model MiseAJourTerrain {
   statut StatutValidation @default(A_VALIDER)
 
   decideParId                 String?
-  decidePar                   User?     @relation("MiseAJourDecideur", fields: [decideParId], references: [id], onDelete: Restrict)
+  decidePar                   User?     @relation("MiseAJourDecideur", fields: [decideParId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   decideLe                    DateTime?
   motifDecision               String?
   /// Valeur officielle que la validation a remplacee.
@@ -5115,7 +5115,7 @@ model MiseAJourTerrainHistorique {
   statutAvant           StatutValidation?
   statutApres           StatutValidation
   acteurId              String
-  acteur                User              @relation("MiseAJourHistoriqueActeur", fields: [acteurId], references: [id])
+  acteur                User              @relation("MiseAJourHistoriqueActeur", fields: [acteurId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   valeurProposee        String
   /// Valeur officielle au moment de l'evenement (pour VALIDEE : celle qui est remplacee).
   valeurOfficielle      String?
