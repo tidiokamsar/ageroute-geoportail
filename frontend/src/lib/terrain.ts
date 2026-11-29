@@ -68,11 +68,36 @@ export interface ConstatAffiche {
   autresPropositions: number;
 }
 
+/**
+ * CHAMPS FACULTATIFS ajoutés par la revue du backend F1 (pas encore dans le contrat commité au départ de ce lot). L'interface les lit
+ * quand ils arrivent et se comporte comme avant quand ils manquent : aucune règle d'affichage ne dépend de leur présence.
+ */
+export interface ProvenanceOfficielle {
+  source?: string | null;
+  methode?: string | null;
+  observeLe?: string | null;
+  observePar?: string | null;
+  inspectionId?: string | null;
+  validationInspection?: ValidationReleve;
+  valideParUnTiers?: boolean | null;
+  /** Phrase prête à afficher, par exemple pour un état écrit directement par une inspection et non validé par un tiers. */
+  mention?: string | null;
+}
+
+/** Ce que le relevé d'origine est devenu depuis la proposition (relu par le serveur à chaque lecture). Facultatif. */
+export interface EtatReleveVue {
+  validation?: ValidationReleve;
+  retenu?: boolean;
+  motif?: string | null;
+  explication?: string | null;
+}
+
 export interface DernierReleveTroncon {
   genereLe: string;
   troncon: {
     id: string; code: string; nom: string; regionId: number | null;
     etatOfficiel: EtatPatrimoine; revetementOfficiel: string | null; dateDerniereEvaluation: string | null;
+    etatProvenance?: ProvenanceOfficielle | null;
   };
   dernierReleve: ReleveResume | null;
   constats: { etat: ConstatAffiche | null; revetement: ConstatAffiche | null };
@@ -89,6 +114,7 @@ export interface ActifReleve {
   dernierReleve: ReleveResume | null;
   motifAbsence: string | null;
   constat: ConstatAffiche | null;
+  etatProvenance?: ProvenanceOfficielle | null;
   aConfirmer: ReleveResume[];
 }
 
@@ -147,6 +173,8 @@ export interface ElementSuperposition {
   etatConstate: EtatPatrimoine | null;
   /** Toujours vrai dans cette réponse. Distinct de `etatDeclare` (état importé non vérifié) : ne jamais les fusionner. */
   constateNonValide: boolean;
+  /** Facultatif : d'où vient la valeur officielle affichée (voir `ProvenanceOfficielle`). */
+  etatOfficielProvenance?: ProvenanceOfficielle | null;
   champs: { etat?: ConstatAffiche | null; revetement?: ConstatAffiche | null };
 }
 
@@ -181,7 +209,7 @@ export interface MiseAJour {
   champ: ChampMiseAJour;
   valeurProposee: string;
   valeurOfficielleAvant: string | null;
-  releve: { type: NatureReleve; id: string };
+  releve: { type: NatureReleve; id: string; etat?: EtatReleveVue | null };
   auteur: PersonneRef;
   constateLe: string;
   commentaire: string | null;
@@ -372,6 +400,8 @@ export function phrasesSuperposition(e: ElementSuperposition): string[] {
   const out: string[] = [];
   if (e.champs.etat) out.push(phraseConstate(e.champs.etat));
   if (e.champs.revetement) out.push(phraseConstate(e.champs.revetement));
+  // L'état « officiel » peut lui-même n'avoir été validé par aucun tiers (écrit directement par une inspection) : on le dit.
+  if (e.etatOfficielProvenance?.mention) out.push(`État officiel : ${e.etatOfficielProvenance.mention}`);
   return out;
 }
 
@@ -427,6 +457,11 @@ const MESSAGES_CODE: Record<string, string> = {
   MISE_A_JOUR_PLUS_RECENTE_VALIDEE: "Une mise à jour plus récente a déjà été validée pour ce champ : celle-ci ne peut plus l'être. Vous pouvez la rejeter avec un motif.",
   DECISION_CONCURRENTE: "Un autre responsable vient de trancher cette mise à jour. Rechargez la liste.",
   COMMENTAIRE_REQUIS: "Le motif est obligatoire pour rejeter.",
+  // Codes ajoutés par la revue du backend F1 (lus s'ils arrivent).
+  RELEVE_PLUS_RETENU: "Le relevé d'origine ne fonde plus cette mise à jour : elle ne peut plus être validée. Vous pouvez la rejeter avec un motif.",
+  CIBLE_SUPPRIMEE: "La cible a été supprimée depuis la proposition : elle ne peut plus être validée. Vous pouvez la rejeter avec un motif.",
+  OFFICIEL_MODIFIE_DEPUIS_LA_PROPOSITION: "La valeur officielle a été modifiée depuis la proposition : rechargez la liste avant de décider.",
+  MODULE_NON_AUTORISE: "Le module nécessaire n'est pas ouvert sur votre compte.",
 };
 
 /** Message affichable pour une réponse du serveur (400, 403, 404, 409, 422, 503) ou une coupure réseau. */
@@ -441,7 +476,11 @@ export function erreurTerrain(e: unknown): ErreurTerrain {
     return { message: "Le service est momentanément indisponible. Réessayez dans un instant ; votre saisie est conservée.", statut, code, retentable: true };
   }
   if (statut === 429) return { message: "Trop de demandes : patientez quelques secondes puis réessayez.", statut, code, retentable: true };
-  const connu = code ? MESSAGES_CODE[code] : undefined;
+  // Facultatif : un 404 qui précise que c'est le relevé (et non la cible) qui manque.
+  const reference = (r.data as { reference?: string } | undefined)?.reference;
+  const connu = code === "INTROUVABLE" && reference === "releve"
+    ? "Ce relevé n'existe plus ou n'est pas visible de votre compte."
+    : code ? MESSAGES_CODE[code] : undefined;
   // L'explication du serveur (refus de gouvernance, 409 « plus récent ») est plus précise que notre phrase : on la garde en complément.
   const complement = r.data?.explication && connu !== r.data.explication ? ` ${r.data.explication}` : "";
   if (connu) return { message: `${connu}${complement}`, statut, code, retentable: false };

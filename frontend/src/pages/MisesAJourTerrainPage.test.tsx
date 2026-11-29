@@ -37,7 +37,7 @@ const autre = { id: "u-resp", nom: "Responsable Exemple" };
 function monter() {
   const client = nouveauClient();
   const spy = vi.spyOn(client, "invalidateQueries");
-  return { client, spy, ...rendre(<MisesAJourTerrainPage />, client) };
+  return { spy, ...rendre(<MisesAJourTerrainPage />, client) };
 }
 const carte = () => screen.getByRole("listitem");
 
@@ -254,5 +254,30 @@ describe("Accessibilité", () => {
     const { container } = monter();
     fireEvent.click(await screen.findByRole("button", { name: "Trancher" }));
     expect(await violationsAccessibilite(container)).toEqual([]);
+  });
+});
+
+describe("Relevé d'origine écarté depuis la proposition (champ facultatif)", () => {
+  it("le dit avec l'explication du serveur, sans « Valider » ni le message « valeur plus récente » ; « Rejeter » reste", async () => {
+    h.pages.A_VALIDER = page([miseAJour({ perimee: true, releve: { type: "OBSERVATION", id: "obs-1", etat: { validation: "REJETE", retenu: false, motif: "RELEVE_REJETE", explication: "Le relevé d'origine a été rejeté par un responsable depuis la proposition." } } })]);
+    monter();
+    fireEvent.click(await screen.findByRole("button", { name: "Trancher" }));
+    expect(screen.getByText(/Le relevé d'origine a été rejeté par un responsable/)).toHaveTextContent("Elle ne peut plus être validée");
+    expect(screen.queryByText(/Une valeur plus récente existe/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Valider" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Rejeter" })).toBeInTheDocument();
+  });
+  it("un relevé écarté retire « Valider » même si le serveur ne dit pas encore « périmée »", async () => {
+    h.pages.A_VALIDER = page([miseAJour({ releve: { type: "OBSERVATION", id: "obs-1", etat: { retenu: false } } })]);
+    monter();
+    fireEvent.click(await screen.findByRole("button", { name: "Trancher" }));
+    expect(screen.queryByRole("button", { name: "Valider" })).toBeNull();
+  });
+  it("relevé toujours retenu : « Valider » est proposé, rien n'est signalé", async () => {
+    h.pages.A_VALIDER = page([miseAJour({ releve: { type: "OBSERVATION", id: "obs-1", etat: { validation: "VALIDE", retenu: true, motif: null, explication: null } } })]);
+    monter();
+    fireEvent.click(await screen.findByRole("button", { name: "Trancher" }));
+    expect(screen.getByRole("button", { name: "Valider" })).toBeInTheDocument();
+    expect(screen.queryByText(/ne peut plus être validée/)).toBeNull();
   });
 });

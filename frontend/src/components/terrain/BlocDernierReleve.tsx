@@ -32,13 +32,14 @@ function Squelette() {
   );
 }
 
-function EtatCoteACote({ officiel, constat, libelle, champ = "etat" }: { officiel: string | null | undefined; constat: ConstatAffiche | null; libelle: string; champ?: ChampMiseAJour }) {
+function EtatCoteACote({ officiel, constat, libelle, champ = "etat", mention }: { officiel: string | null | undefined; constat: ConstatAffiche | null; libelle: string; champ?: ChampMiseAJour; mention?: string | null }) {
   const different = constat && constat.valeurConstatee !== officiel;
   return (
     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
       <div className="rounded-md border border-gray-200 p-2">
         <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-600">{libelle} officiel</p>
         <p className="text-sm"><ValeurChamp champ={champ} valeur={officiel} /></p>
+        {mention && <p role="note" className="mt-1 text-[11px] text-amber-900">{mention}</p>}
       </div>
       {constat && (
         <div className={`rounded-md border p-2 ${different ? "border-dashed border-violet-500 bg-violet-50" : "border-gray-200"}`}>
@@ -77,8 +78,8 @@ function RubriqueActifs({ tronconId, type, peutProposer, onPhoto, onProposer }: 
         {items.map((a) => (
           <article key={a.id} aria-label={`${LIBELLE_ACTIF[type]} : ${a.libelle ?? a.code ?? a.id}`} className="border-t border-gray-100 pt-2 first:border-0 first:pt-0">
             <h4 className="text-xs font-semibold text-navy">{a.libelle ?? a.code ?? "Sans nom"}{a.code && a.libelle ? <span className="font-normal text-gray-600"> · {a.code}</span> : null}</h4>
-            {a.etatOfficiel && !a.constat && <p className="text-xs text-gray-700">État officiel : <ValeurChamp champ="etat" valeur={a.etatOfficiel} /></p>}
-            {a.constat && <EtatCoteACote officiel={a.etatOfficiel} constat={a.constat} libelle="État" />}
+            {a.etatOfficiel && !a.constat && <p className="text-xs text-gray-700">État officiel : <ValeurChamp champ="etat" valeur={a.etatOfficiel} />{a.etatProvenance?.mention ? ` (${a.etatProvenance.mention})` : ""}</p>}
+            {a.constat && <EtatCoteACote officiel={a.etatOfficiel} constat={a.constat} libelle="État" mention={a.etatProvenance?.mention} />}
             {a.dernierReleve ? (
               <>
                 <div className="mt-1"><LignesReleve r={a.dernierReleve} onPhoto={onPhoto} /></div>
@@ -159,7 +160,7 @@ export function BlocDernierReleve({ tronconId, libelleTroncon }: { tronconId: st
       )}
       {q.data?.troncon && q.data.constats && (
         <>
-          <EtatCoteACote officiel={q.data.troncon.etatOfficiel} constat={q.data.constats.etat} libelle="État" />
+          <EtatCoteACote officiel={q.data.troncon.etatOfficiel} constat={q.data.constats.etat} libelle="État" mention={q.data.troncon.etatProvenance?.mention} />
           {(q.data.constats.revetement || q.data.troncon.revetementOfficiel) && (
             <EtatCoteACote officiel={q.data.troncon.revetementOfficiel} constat={q.data.constats.revetement} libelle="Revêtement" champ="revetement" />
           )}

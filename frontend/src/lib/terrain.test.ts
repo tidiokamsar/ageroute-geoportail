@@ -167,3 +167,25 @@ describe("Relevé source (écran de validation)", () => {
     expect(normaliserReleveSource("PORTION", {})).toMatchObject({ fichiers: [], description: null });
   });
 });
+
+describe("Champs facultatifs de la revue du backend (lus s'ils arrivent, sans effet s'ils manquent)", () => {
+  it("la superposition dit qu'un état officiel écrit par une inspection n'a pas été validé, seulement quand le serveur le dit", () => {
+    const sans = elementSuperposition();
+    expect(phrasesSuperposition(sans)).toHaveLength(1);
+    const avec = elementSuperposition({ etatOfficielProvenance: { mention: "Écrit directement par une inspection, non validé par un tiers" } });
+    expect(phrasesSuperposition(avec)).toEqual([phrasesSuperposition(sans)[0], "État officiel : Écrit directement par une inspection, non validé par un tiers"]);
+    expect(phrasesSuperposition(elementSuperposition({ etatOfficielProvenance: { mention: null } }))).toHaveLength(1);
+  });
+  it.each([
+    ["RELEVE_PLUS_RETENU", 409, /ne fonde plus cette mise à jour/],
+    ["CIBLE_SUPPRIMEE", 409, /cible a été supprimée/],
+    ["OFFICIEL_MODIFIE_DEPUIS_LA_PROPOSITION", 409, /modifiée depuis la proposition/],
+    ["MODULE_NON_AUTORISE", 403, /module nécessaire/],
+  ])("le code %s est expliqué", (code, statut, motif) => {
+    expect(erreurTerrain(erreurHttp(statut as number, { error: "x", code })).message).toMatch(motif as RegExp);
+  });
+  it("un 404 qui désigne le relevé le dit ; sans ce champ, la phrase habituelle", () => {
+    expect(erreurTerrain(erreurHttp(404, { error: "x", code: "INTROUVABLE", reference: "releve" })).message).toContain("Ce relevé n'existe plus");
+    expect(erreurTerrain(erreurHttp(404, { error: "x", code: "INTROUVABLE" })).message).toContain("Cet élément n'existe plus");
+  });
+});

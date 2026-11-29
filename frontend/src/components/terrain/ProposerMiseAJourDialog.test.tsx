@@ -25,17 +25,17 @@ vi.mock("../../lib/api", () => ({ api: { post: h.post, get: vi.fn() } }));
 vi.mock("../../lib/offlineDb", () => ({ addPendingMiseAJour: h.ajout }));
 vi.mock("../../lib/offlineSync", () => ({ refreshPendingCount: vi.fn(async () => undefined), syncPendingOfflineData: vi.fn(async () => undefined) }));
 
-import { ProposerMiseAJourDialog } from "./ProposerMiseAJourDialog";
+import { ProposerMiseAJourDialog, type CibleProposable } from "./ProposerMiseAJourDialog";
 
 const RELEVE = { type: "OBSERVATION" as const, id: "obs-1", constateLe: "2026-11-03T08:12:00.000Z" };
 const TRONCON = { type: "TRONCON" as const, id: "t-1", libelle: "GN N0001 RN1", etatOfficiel: "BON" as const, revetementOfficiel: "BITUME" };
 const OUVRAGE = { type: "OUVRAGE" as const, id: "o-1", libelle: "Pont exemple", etatOfficiel: "MOYEN" as const };
 
-function monter(cibles = [TRONCON], onClose = vi.fn()) {
+function monter(cibles: CibleProposable[] = [TRONCON], onClose = vi.fn()) {
   const client = nouveauClient();
   const spy = vi.spyOn(client, "invalidateQueries");
   const vue = rendre(<ProposerMiseAJourDialog open onClose={onClose} releve={RELEVE} cibles={cibles} />, client);
-  return { client, spy, onClose, ...vue };
+  return { spy, onClose, ...vue };
 }
 const radioEtat = (nom: string) => screen.getByRole("radio", { name: new RegExp(nom, "i") });
 async function remplir(etat: string, justification = "Affaissement sur 40 m") {

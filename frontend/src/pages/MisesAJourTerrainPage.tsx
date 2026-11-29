@@ -84,6 +84,9 @@ function Carte({ m, userId, peutTrancher }: { m: MiseAJour; userId: string | und
   const auteur = estAuteurDeLaProposition(m, userId);
   const occupe = valider.isPending || rejeter.isPending;
   const aTrancher = m.statut === "A_VALIDER";
+  // Facultatif (revue du backend F1) : le relevé d'origine a pu être rejeté, supprimé ou rattaché ailleurs depuis la proposition.
+  const releveEcarte = m.releve.etat?.retenu === false;
+  const nonValidable = m.perimee || releveEcarte;
 
   async function decider(decision: "VALIDE" | "REJETE") {
     setErreur(null);
@@ -137,7 +140,14 @@ function Carte({ m, userId, peutTrancher }: { m: MiseAJour; userId: string | und
 
       <ReleveSourceVue m={m} />
 
-      {aTrancher && m.perimee && (
+      {aTrancher && releveEcarte && (
+        <p role="note" className="mt-3 flex items-start gap-2 rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{m.releve.etat?.explication ?? "Le relevé d'origine ne fonde plus cette proposition."} Elle ne peut plus être validée. Vous pouvez la rejeter avec un motif ; rien n'est effacé.</span>
+        </p>
+      )}
+
+      {aTrancher && m.perimee && !releveEcarte && (
         <p role="note" className="mt-3 flex items-start gap-2 rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span>Une valeur plus récente existe pour ce champ : cette proposition ne peut plus être validée. Vous pouvez la rejeter avec un motif ; rien n'est effacé.</span>
@@ -170,7 +180,7 @@ function Carte({ m, userId, peutTrancher }: { m: MiseAJour; userId: string | und
           {manqueMotif && <p id={`motif-${m.id}`} role="alert" className="text-xs text-red-900">Le motif est obligatoire pour rejeter une mise à jour.</p>}
           {erreur && <p role="alert" className="rounded border border-red-300 bg-red-50 p-2 text-sm text-red-900">{erreur}</p>}
           <div className="flex flex-wrap gap-2">
-            {!m.perimee && (
+            {!nonValidable && (
               <Button onClick={() => void decider("VALIDE")} disabled={occupe}><CheckCircle2 className="mr-1 h-4 w-4" aria-hidden="true" />Valider</Button>
             )}
             <Button variant="outline" onClick={() => void decider("REJETE")} disabled={occupe}><XCircle className="mr-1 h-4 w-4" aria-hidden="true" />Rejeter</Button>

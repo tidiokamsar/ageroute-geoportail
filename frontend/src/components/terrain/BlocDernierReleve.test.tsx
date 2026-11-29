@@ -267,3 +267,18 @@ describe("Accessibilité", () => {
     expect(await violationsAccessibilite(container)).toEqual([]);
   });
 });
+
+describe("Provenance de l'état officiel (champ facultatif)", () => {
+  it("un état écrit directement par une inspection et non validé par un tiers est signalé à côté de la valeur officielle", async () => {
+    h.dernier = dernierReleve({ troncon: { ...dernierReleve().troncon, etatProvenance: { source: "INSPECTION_TERRAIN", valideParUnTiers: false, mention: "Écrit directement par une inspection, non validé par un tiers" } } });
+    monter();
+    await screen.findByText("Relevé le plus récent du tronçon");
+    expect(screen.getByRole("note")).toHaveTextContent("Écrit directement par une inspection, non validé par un tiers");
+  });
+  it("sans le champ, ou sans mention, rien n'est ajouté", async () => {
+    h.dernier = dernierReleve({ troncon: { ...dernierReleve().troncon, etatProvenance: { mention: null } } });
+    monter();
+    await screen.findByText("Relevé le plus récent du tronçon");
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+});
