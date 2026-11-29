@@ -764,8 +764,7 @@ async function main() {
   const contP = await mkObs({ agentId: agent.id, observeA: J(2), tronconId: T20, missionId: mission.id, lon: -11.64, lat: 9.75 });
   const defP = await prisma.defaut.create({ data: { catalogueId: cat.id, observationId: contP.id, tronconId: T20, constateA: J(2), constateParId: agent.id, gravite: 3, missionId: mission.id } });
   const propP1 = await proposer(T.agent, { cible: { type: "TRONCON", id: T20 }, valeur: "MAUVAIS", releve: { type: "DEFAUT", id: defP.id } });
-  // Inspection creee SANS propagation : celle qui ecrit elle-meme l'officiel date sa propre proposition comme perimee a l'affichage (voir le rapport).
-  const inspP = await prisma.inspection.create({ data: { inspecteurId: agent2.id, tronconId: T21, dateInspection: J(2), etatObserve: "BON" } });
+  const inspP = await inspectionsService.create({ tronconId: T21, inspecteurId: agent2.id, dateInspection: J(2), etatObserve: "BON", clientInspectionId: randomUUID() }, agent2.id);
   const propP2 = await proposer(T.agent2, { cible: { type: "TRONCON", id: T21 }, valeur: "MAUVAIS", releve: { type: "INSPECTION", id: inspP.id } });
   const portP = await prisma.portion.create({ data: { tronconId: T22, debutM: 100, finM: 200, origine: "SAISIE_TERRAIN", source: "roulage:p", observeeLe: J(2), creeParId: agent.id } });
   const propP3 = await proposer(T.agent, { cible: { type: "TRONCON", id: T22 }, champ: "revetement", valeur: "TERRE", releve: { type: "PORTION", id: portP.id } });
@@ -807,6 +806,22 @@ async function main() {
   const provSansDate = (await supDe(T23))?.etatOfficielProvenance;
   const sansDate = await proposer(T.agent, { cible: { type: "TRONCON", id: T23 }, valeur: "CRITIQUE", releve: { type: "OBSERVATION", id: obsP5old.id } });
   verifier("P6 une trace sans date garde sa provenance (observeLe null) et ne sert pas de reference de fraicheur", provSansDate?.source === "INSPECTION_TERRAIN" && provSansDate.observeLe === null && provSansDate.inspectionId === null && sansDate.status === 201, { provSansDate, sansDate: sansDate.body });
+
+  // L'inspection qui a elle-meme ecrit l'officiel : sa trace ne perime pas sa propre proposition, ni a l'affichage ni dans les listes.
+  const T24 = await mkTr("F1-T24", -11.25, 9.75);
+  const inspE = await inspectionsService.create({ tronconId: T24, inspecteurId: agent2.id, dateInspection: J(2), etatObserve: "BON", clientInspectionId: randomUUID() }, agent2.id);
+  const propE = await proposer(T.agent2, { cible: { type: "TRONCON", id: T24 }, valeur: "MAUVAIS", releve: { type: "INSPECTION", id: inspE.id } });
+  const supE = await supDe(T24);
+  verifier("P7 proposition fondee sur l'inspection qui a ecrit l'officiel : affichee comme constat non valide dans la superposition",
+    propE.status === 201 && supE?.champs?.etat?.miseAJourId === propE.body.id && supE.etatOfficiel === "BON" && supE.etatConstate === "MAUVAIS" && supE.constateNonValide === true && supE.etatOfficielProvenance?.source === "INSPECTION_TERRAIN", { prop: propE.body, supE });
+  const detailE = await miseAJour(propE.body.id);
+  const listeE = (await get(T.chef, `/api/v2/terrain/mises-a-jour?cibleType=TRONCON&cibleId=${T24}`)).body.items?.[0];
+  const drE = (await get(T.chef, `/api/v2/terrain/troncons/${T24}/dernier-releve`)).body;
+  verifier("P8 ... ni perimee dans la liste et le detail, et presente dans le dernier releve", detailE.perimee === false && listeE?.id === propE.body.id && listeE.perimee === false && drE.constats?.etat?.miseAJourId === propE.body.id, { detail: detailE.perimee, liste: listeE?.perimee, dr: drE.constats });
+  await inspectionsService.create({ tronconId: T24, inspecteurId: agent2.id, dateInspection: J(1), etatObserve: "BON", clientInspectionId: randomUUID() }, agent2.id);
+  const apresE = await miseAJour(propE.body.id);
+  verifier("P9 une inspection PLUS RECENTE la perime : elle disparait de la superposition et la validation est refusee (409)",
+    apresE.perimee === true && !(await supDe(T24))?.champs?.etat && (await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propE.body.id}/valider`, {})).status === 409, apresE);
 
   // ================================================================ M. Volume
   console.log("\n== M. volume (poste de developpement, base fraiche) ==");

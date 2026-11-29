@@ -153,7 +153,7 @@ describe("fraicheur : jamais d'ecrasement muet", () => {
 });
 
 describe("superposition : quel constat s'affiche", () => {
-  const P = (id: string, constate: string, cree = "2026-11-05T00:00:00Z", valeur = "MAUVAIS") => ({ id, valeur, constateLe: D(constate), creeLe: D(cree) });
+  const P = (id: string, constate: string, cree = "2026-11-05T00:00:00Z", valeur = "MAUVAIS", releve: "OBSERVATION" | "INSPECTION" = "OBSERVATION") => ({ id, valeur, constateLe: D(constate), creeLe: D(cree), releve });
   const aucune = { valideeRecente: null, officielObserve: null };
 
   it("aucune proposition : rien ne s'affiche", () => {
@@ -169,6 +169,18 @@ describe("superposition : quel constat s'affiche", () => {
   it("a date de constat egale : la plus recemment creee, puis l'identifiant (ordre total)", () => {
     expect(choisirConstatAffiche([P("a", "2026-11-01T00:00:00Z", "2026-11-02T00:00:00Z"), P("b", "2026-11-01T00:00:00Z", "2026-11-03T00:00:00Z")], aucune).affiche?.id).toBe("b");
     expect(choisirConstatAffiche([P("a", "2026-11-01T00:00:00Z"), P("b", "2026-11-01T00:00:00Z")], aucune).affiche?.id).toBe("b");
+  });
+
+  it("une proposition fondee sur l'inspection qui a elle-meme ecrit l'officiel s'affiche : sa propre trace ne la perime pas", () => {
+    const trace = { valideeRecente: null, officielObserve: { observedAt: D("2026-11-03T00:00:00Z"), source: "INSPECTION_TERRAIN" } };
+    const r = choisirConstatAffiche([P("insp", "2026-11-03T00:00:00Z", undefined, "MAUVAIS", "INSPECTION")], trace);
+    expect(r.affiche?.id).toBe("insp");
+    expect(r.perimees).toBe(0);
+    // Meme date mais releve d'une autre nature, ou inspection plus ancienne que la trace : toujours perimees.
+    expect(choisirConstatAffiche([P("obs", "2026-11-03T00:00:00Z")], trace).perimees).toBe(1);
+    expect(choisirConstatAffiche([P("vieille", "2026-11-01T00:00:00Z", undefined, "MAUVAIS", "INSPECTION")], trace).perimees).toBe(1);
+    // Une mise a jour validee de meme date perime aussi la proposition issue d'une inspection.
+    expect(choisirConstatAffiche([P("insp", "2026-11-03T00:00:00Z", undefined, "MAUVAIS", "INSPECTION")], { ...trace, valideeRecente: { miseAJourId: "m", constateLe: D("2026-11-03T00:00:00Z") } }).affiche).toBeNull();
   });
 
   it("une proposition perimee ne s'affiche jamais par-dessus une valeur plus recente", () => {

@@ -160,6 +160,7 @@ Règle de choix : parmi les propositions `A_VALIDER` d'un même champ d'une mêm
 s'affiche (égalité : la plus récemment créée) ; les autres restent listées (`autresPropositions`, et la liste des
 propositions). Une proposition devenue **périmée** (une valeur validée ou une valeur officielle constatée à la même date ou
 plus tard existe pour ce champ) ne s'affiche jamais comme constat : elle ne peut plus être validée (409), seulement rejetée.
+Comme à la proposition, la trace laissée par l'inspection d'origine elle-même ne compte pas, ni à l'affichage ni pour `perimee`.
 `valeurOfficielle` est la valeur officielle COURANTE (celle des colonnes), pas celle du moment de la proposition.
 `constatePar` vaut `null` et `source.id` vaut `null` pour un compte qui n'est ni l'auteur ni un responsable (2.1).
 Une proposition dont le relevé n'est plus retenu (rejeté, brouillon, à corriger, supprimé, remplacé, rattaché ailleurs) ne

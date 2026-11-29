@@ -688,7 +688,8 @@ export async function lister(
 function estPerimee(l: LigneMiseAJour, fraicheur: Map<string, Fraicheur>): boolean {
   if (l.statut !== "A_VALIDER") return false;
   const f = fraicheur.get(cleCible(l.entityType, (l.tronconId ?? l.ouvrageId) as string, l.champ));
-  return !verdictFraicheur({ constateLe: l.constateLe }, f?.valideeRecente ?? null, f?.officielObserve ?? null).ok;
+  const officiel = officielHorsReleve(f?.officielObserve ?? null, TYPE_DE_RELEVE[l.releveType] ?? "OBSERVATION", l.constateLe);
+  return !verdictFraicheur({ constateLe: l.constateLe }, f?.valideeRecente ?? null, officiel).ok;
 }
 
 export interface DetailMiseAJour extends MiseAJourVue {

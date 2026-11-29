@@ -12,7 +12,7 @@
 
 import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
-import { choisirConstatAffiche, diagnosticReleve, type Champ, type Emprise } from "./regles";
+import { choisirConstatAffiche, diagnosticReleve, TYPE_DE_RELEVE, type Champ, type Emprise } from "./regles";
 import { cleCible, fraicheurPour, lirePropositionsEnAttente, lireTraces } from "./mises-a-jour.service";
 import { provenancesDepuis, type ProvenanceOfficielle, type TraceEtat } from "./traces.noyau";
 
@@ -69,7 +69,7 @@ export async function constatsAffiches(
   const officiels = new Map(cibles.map((c) => [`${c.entityType}:${c.id}`, c.officiel]));
   for (const [cle, { entityType, id, champ, liste }] of parCle) {
     const choix = choisirConstatAffiche(
-      liste.map((p) => ({ id: p.id, valeur: p.valeurProposee, constateLe: p.constateLe, creeLe: p.createdAt })),
+      liste.map((p) => ({ id: p.id, valeur: p.valeurProposee, constateLe: p.constateLe, creeLe: p.createdAt, releve: TYPE_DE_RELEVE[p.releveType] ?? "OBSERVATION" })),
       fraicheur.get(cle) ?? { valideeRecente: null, officielObserve: null },
     );
     if (!choix.affiche) continue;
