@@ -73,7 +73,7 @@ export function SuperpositionConstateLayer({
   return (
     <>
       {/* Liseré SOUS le trait d'état : un volet intermédiaire (au-dessus des tuiles, sous les tracés) le fait déborder de chaque côté. */}
-      <Pane name="liserei-constate" style={{ zIndex: 390 }}>
+      <Pane name="constate-lisere" style={{ zIndex: 390 }}>
         {aff.troncons.map(({ element, positions }) => (
           <Polyline
             key={`liserei-${element.id}`}
@@ -84,23 +84,39 @@ export function SuperpositionConstateLayer({
         ))}
       </Pane>
 
-      {aff.troncons.map(({ element, troncon, positions }) => {
-        const constate = substituer && element.etatConstate ? SYMBOLES[element.etatConstate] : null;
-        return (
-          <Polyline
-            key={`constate-${element.id}`}
-            positions={positions}
-            // Trait posé PAR-DESSUS le trait officiel : couleur ET motif de l'état constaté. Sinon, un trait invisible qui porte le
-            // survol et le clic (la couche réseau, dessous, garde son infobulle sans parler du constaté).
-            pathOptions={constate
-              ? { color: constate.trait, weight: 5, opacity: 1, dashArray: constate.tirets, lineCap: "butt" }
-              : { color: COULEUR_CONSTATE, weight: 8, opacity: 0 }}
-            eventHandlers={{ click: () => onSelectTroncon(troncon) }}
+      {/* Au-dessus de la couche réseau (400) et sous les marqueurs (600) : sans volet propre, un rechargement de cette couche
+          (filtre, curseur) recouvrirait le trait constaté, selon le seul ordre d'ajout des tracés. */}
+      <Pane name="constate-trait" style={{ zIndex: 450 }}>
+        {aff.troncons.map(({ element, troncon, positions }) => {
+          const constate = substituer && element.etatConstate ? SYMBOLES[element.etatConstate] : null;
+          return (
+            <Polyline
+              key={`constate-${element.id}`}
+              positions={positions}
+              // Trait posé PAR-DESSUS le trait officiel : couleur ET motif de l'état constaté. Sinon, un trait invisible qui porte le
+              // survol et le clic (la couche réseau, dessous, garde son infobulle sans parler du constaté).
+              pathOptions={constate
+                ? { color: constate.trait, weight: 5, opacity: 1, dashArray: constate.tirets, lineCap: "butt" }
+                : { color: COULEUR_CONSTATE, weight: 8, opacity: 0 }}
+              eventHandlers={{ click: () => onSelectTroncon(troncon) }}
+            >
+              <Tooltip sticky><Phrases e={element} /></Tooltip>
+            </Polyline>
+          );
+        })}
+        {aff.ouvrages.map(({ element, ouvrage }) => (
+          <CircleMarker
+            key={`anneau-${element.id}`}
+            center={[ouvrage.lat, ouvrage.lon]}
+            radius={19}
+            pathOptions={{ color: COULEUR_CONSTATE, weight: 3, fillOpacity: 0, opacity: 0.95, dashArray: "5 4" }}
+            eventHandlers={{ click: () => onSelectOuvrage(ouvrage) }}
           >
-            <Tooltip sticky><Phrases e={element} /></Tooltip>
-          </Polyline>
-        );
-      })}
+            <Tooltip><Phrases e={element} /></Tooltip>
+          </CircleMarker>
+        ))}
+      </Pane>
+
       {aff.troncons.map(({ element, troncon, positions }) => (
         <Marker
           key={`pastille-${element.id}`}
@@ -116,17 +132,6 @@ export function SuperpositionConstateLayer({
         </Marker>
       ))}
 
-      {aff.ouvrages.map(({ element, ouvrage }) => (
-        <CircleMarker
-          key={`anneau-${element.id}`}
-          center={[ouvrage.lat, ouvrage.lon]}
-          radius={19}
-          pathOptions={{ color: COULEUR_CONSTATE, weight: 3, fillOpacity: 0, opacity: 0.95, dashArray: "5 4" }}
-          eventHandlers={{ click: () => onSelectOuvrage(ouvrage) }}
-        >
-          <Tooltip><Phrases e={element} /></Tooltip>
-        </CircleMarker>
-      ))}
       {aff.ouvrages.map(({ element, ouvrage }) => (
         <Marker
           key={`pastille-ouvrage-${element.id}`}

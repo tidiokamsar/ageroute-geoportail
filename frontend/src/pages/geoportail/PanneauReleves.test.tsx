@@ -111,6 +111,16 @@ describe("États dits en texte", () => {
   });
 });
 
+describe("Curseur temporel", () => {
+  it("dit que les constats d'aujourd'hui ne sont pas superposés à une date passée, seulement quand le curseur est actif", () => {
+    const { unmount } = monter({ curseurActif: true });
+    expect(screen.getByText(/ne sont pas superposés à une date passée/)).toBeInTheDocument();
+    unmount();
+    monter();
+    expect(screen.queryByText(/ne sont pas superposés à une date passée/)).toBeNull();
+  });
+});
+
 describe("Liste des relevés : l'équivalent clavier des épingles", () => {
   it("chaque relevé est un bouton nommé (nature, date, statut, photos) ; Entrée l'ouvre", async () => {
     const user = userEvent.setup();

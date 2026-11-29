@@ -76,7 +76,7 @@ describe("Rapprochement avec les couches de référence", () => {
 describe("La marque, quel que soit l'interrupteur", () => {
   it.each([true, false])("interrupteur %s : liseré violet LARGE sous le trait, dans un volet sous les tracés, non interactif", (substituer) => {
     monter(substituer);
-    expect(h.panes).toEqual([{ name: "liserei-constate", zIndex: 390 }]);
+    expect(h.panes).toContainEqual({ name: "constate-lisere", zIndex: 390 });
     const lisere = h.lignes.find((l) => l.interactive === false)!;
     expect(lisere.options).toMatchObject({ color: COULEUR_CONSTATE, weight: 12 });
     expect(lisere.positions).toHaveLength(3);
@@ -97,6 +97,18 @@ describe("La marque, quel que soit l'interrupteur", () => {
     expect(h.cercles).toHaveLength(1);
     expect(h.cercles[0].options).toMatchObject({ color: COULEUR_CONSTATE, dashArray: "5 4" });
     expect(h.cercles[0].center).toEqual([9.52, -13.66]);
+  });
+});
+
+describe("Ordre d'empilement", () => {
+  it("le trait constaté et l'anneau ont leur volet AU-DESSUS de la couche réseau (400) et sous les marqueurs (600)", () => {
+    const { container } = render(
+      <SuperpositionConstateLayer elements={[EL_TRONCON, EL_OUVRAGE]} troncons={new Map([["t-1", TRONCON]])} ouvrages={new Map([["o-1", OUVRAGE]])} substituer onSelectTroncon={vi.fn()} onSelectOuvrage={vi.fn()} />,
+    );
+    expect(h.panes).toContainEqual({ name: "constate-trait", zIndex: 450 });
+    const volet = container.querySelector('[data-pane="constate-trait"]')!;
+    expect(volet.querySelectorAll('[data-testid="ligne"]')).toHaveLength(1);
+    expect(volet.querySelectorAll('[data-testid="anneau"]')).toHaveLength(1);
   });
 });
 

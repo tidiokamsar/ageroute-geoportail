@@ -115,7 +115,7 @@ export function ProposerMiseAJourDialog({
   const titre = cible?.type === "OUVRAGE" ? "Proposer une mise à jour de l'ouvrage" : cible?.type === "TRONCON" ? "Proposer une mise à jour du tronçon" : "Proposer une mise à jour";
 
   return (
-    <Modal open={open} onClose={onClose} title={titre} sale={sale}>
+    <Modal open={open} onClose={onClose} title={titre} sale={sale} surPanneau>
       {termine ? (
         <div className="space-y-3 text-sm">
           <p role="status" className="rounded-md border border-green-300 bg-green-50 p-3 text-green-900">

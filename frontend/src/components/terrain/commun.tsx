@@ -146,7 +146,7 @@ export function LignesReleve({ r, onPhoto }: { r: ReleveResume; onPhoto?: (fichi
 /** Photo en grand format dans une fenêtre : mêmes lecture, même URL, mêmes contrôles d'accès que la miniature. */
 export function PhotoModal({ fichier, alt, onClose }: { fichier: string | null; alt: string; onClose: () => void }) {
   return (
-    <Modal open={fichier !== null} onClose={onClose} title="Photo du relevé">
+    <Modal open={fichier !== null} onClose={onClose} title="Photo du relevé" surPanneau>
       {fichier && <PhotoGrandFormat fichier={fichier} alt={alt} />}
     </Modal>
   );

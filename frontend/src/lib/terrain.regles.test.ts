@@ -87,6 +87,15 @@ describe("2. La superposition vient de /v2/terrain/superposition, jamais de /tro
   });
 });
 
+describe("2 bis. Curseur temporel : aucun constat d'aujourd'hui sur une date passée", () => {
+  it("la couche de superposition, le détail d'ouvrage et la substitution dépendent d'un curseur éteint", () => {
+    const page = sansCommentaires(lire("pages/GeoportailPage.tsx"));
+    expect(page).toContain("const superpositionDessinee = superpositionActive && !curseur.actif;");
+    expect(page).toMatch(/\{superpositionDessinee && \(\s*<SuperpositionConstateLayer/);
+    expect(page).toContain("superpositionDessinee && substituerConstate");
+  });
+});
+
 describe("3. etatDeclare et constateNonValide ne se fusionnent jamais", () => {
   const fichiers = [
     "lib/terrain.ts", "lib/terrainApi.ts", "lib/terrainHooks.ts", "pages/GeoportailPage.tsx", "pages/geoportail/affichageTroncon.ts",

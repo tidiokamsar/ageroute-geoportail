@@ -44,10 +44,12 @@ function Case({ coche, onChange, children, aide }: { coche: boolean; onChange: (
 }
 
 export function PanneauReleves({
-  compteId, peutVoirReleves, actif, onActif, fenetre, onFenetre, substituer, onSubstituer, etat, superposition, selectionId, onChoisirEpingle, onReessayer,
+  compteId, curseurActif = false, peutVoirReleves, actif, onActif, fenetre, onFenetre, substituer, onSubstituer, etat, superposition, selectionId, onChoisirEpingle, onReessayer,
 }: {
   /** Compte courant : les propositions mises en quarantaine sur cet appareil (droits modifiés) ne sont montrées qu'à lui. */
   compteId?: string;
+  /** Curseur temporel allumé : la superposition d'aujourd'hui n'est pas posée sur une date passée, et le panneau le dit. */
+  curseurActif?: boolean;
   peutVoirReleves: boolean;
   actif: boolean;
   onActif: (v: boolean) => void;
@@ -99,6 +101,11 @@ export function PanneauReleves({
             <span className="text-[12px]">Afficher l'état constaté à la place de l'état officiel</span>
           </Case>
 
+          {curseurActif && (
+            <p role="status" className="rounded-md bg-amber-50 px-2 py-1.5 text-[11px] leading-snug text-amber-900">
+              Curseur temporel actif : les constats d'aujourd'hui ne sont pas superposés à une date passée.
+            </p>
+          )}
           {superposition?.chargement && <p role="status" className="flex items-center gap-1 text-[11px] text-gray-700"><Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />Chargement des constats…</p>}
           {superposition?.erreur && <p role="alert" className="rounded-md bg-red-50 px-2 py-1.5 text-[11px] leading-snug text-red-900">Constats indisponibles : {superposition.erreur}</p>}
           {superposition && !superposition.chargement && !superposition.erreur && (

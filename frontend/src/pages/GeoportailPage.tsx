@@ -63,7 +63,7 @@ import { PanneauReleves, type EtatSuperposition } from "./geoportail/PanneauRele
 import { VoletReleveTerrain } from "./geoportail/VoletReleveTerrain";
 import { useSuperposition } from "../lib/terrainHooks";
 import {
-  FENETRE_PAR_DEFAUT, ciblesProposables, erreurTerrain, peutVoirReleves, peutVoirSuperposition, type ElementSuperposition, type Epingle, type FenetreJours,
+  FENETRE_PAR_DEFAUT, ciblesProposables, erreurTerrain, phrasesSuperposition, peutVoirReleves, peutVoirSuperposition, type ElementSuperposition, type Epingle, type FenetreJours,
 } from "../lib/terrain";
 import {
   ETAT_COLORS,
@@ -453,6 +453,8 @@ export function GeoportailPage() {
   const regionIdFiltre = regionFilter ? regions?.find((r) => r.nom === regionFilter)?.id : undefined;
   const superpositionActive = relevesActifs && peutSuperposition && !focus;
   const superposition = useSuperposition({ actif: superpositionActive, regionId: regionIdFiltre });
+  // Curseur temporel allume : la carte montre une DATE PASSEE ; y poser les constats d'aujourd'hui dirait faux.
+  const superpositionDessinee = superpositionActive && !curseur.actif;
 
   // Arrivee depuis un lien externe (page Alertes/Rapports : "?select=ouvrage&id=...") :
   // une fois la couche correspondante chargee, on centre la carte et on ouvre la fiche
@@ -635,7 +637,7 @@ export function GeoportailPage() {
     };
   }, [elementsConstates, tronconsParId, ouvragesParId, constatsOuvrages, superposition.isLoading, superposition.isError, superposition.error, superposition.data]);
   // L'etat d'un ouvrage affiche sur la carte : le constate quand l'interrupteur le demande, sinon l'officiel. Le marquage, lui, reste.
-  const etatOuvrageAffiche = (o: OuvrageGeoPoint) => (superpositionActive && substituerConstate ? constatsOuvrages.get(o.id)?.etatConstate : null) ?? o.etat;
+  const etatOuvrageAffiche = (o: OuvrageGeoPoint) => (superpositionDessinee && substituerConstate ? constatsOuvrages.get(o.id)?.etatConstate : null) ?? o.etat;
 
   // Recherche unifiee (tous types confondus) : un utilisateur cherchant "Kindia" ou un nom
   // d'ouvrage ne devrait pas avoir a deviner dans quel module chercher. Chaque resultat
@@ -1270,6 +1272,7 @@ export function GeoportailPage() {
                 onSubstituer={setSubstituerConstate}
                 etat={relevesActifs && peutReleves && !focus ? etatReleves : null}
                 superposition={superpositionActive ? etatSuperposition : null}
+                curseurActif={curseur.actif}
                 selectionId={releveSelectionne?.id}
                 onChoisirEpingle={selectionnerReleve}
                 onReessayer={() => setRelanceReleves((n) => n + 1)}
@@ -1733,7 +1736,7 @@ export function GeoportailPage() {
           )}
 
           {/* Lot F2 : superposition « constate, non valide » (liseré, pastille, trait de l'etat constate) puis releves de terrain. */}
-          {superpositionActive && (
+          {superpositionDessinee && (
             <SuperpositionConstateLayer
               elements={elementsConstates}
               troncons={coucheVisible(focus, layers, "troncons") ? tronconsById : new Map()}
@@ -1799,6 +1802,9 @@ export function GeoportailPage() {
                       {/* Le contour discontinu se voit ; encore faut-il savoir ce
                           qu'il veut dire. Le survol l'ecrit, plutot que d'attendre
                           d'un agent qu'il devine une convention. */}
+                      {superpositionDessinee && constatsOuvrages.has(o.id) && phrasesSuperposition(constatsOuvrages.get(o.id)!).map((p) => (
+                        <span key={p} className="block font-medium">{p}</span>
+                      ))}
                       <span className="text-gray-500">
                         {o.repris
                           ? "repris d'une source externe — à valider sur le terrain"
@@ -1865,7 +1871,7 @@ export function GeoportailPage() {
           onDeplacerOuvrage={(o) => setDeplacementOuvrage(o)}
           onZoomTo={(center) => setFlyTarget(center)}
           afficherDernierReleve={peutReleves}
-          constatOuvrage={selectedFeature.kind === "ouvrage" && superpositionActive ? (constatsOuvrages.get(selectedFeature.data.id) ?? null) : null}
+          constatOuvrage={selectedFeature.kind === "ouvrage" && superpositionDessinee ? (constatsOuvrages.get(selectedFeature.data.id) ?? null) : null}
         />
       )}
 

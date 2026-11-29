@@ -84,6 +84,9 @@ describe("Photos", () => {
     expect(miniature).toHaveAttribute("src", "blob:photo");
     await user.click(screen.getByRole("button", { name: /Agrandir la photo/ }));
     expect(await screen.findByRole("img", { name: "Photo du relevé, grand format" })).toBeInTheDocument();
+    const grand = screen.getByRole("dialog", { name: "Photo du relevé" });
+    expect(grand.parentElement!.className).toContain("z-[1000]"); // au-dessus du volet
+    expect(await violationsAccessibilite(grand)).toEqual([]);
     expect(demandes("/photos/").every((a) => a.url === "/photos/a1b2c3.jpg")).toBe(true);
   });
   it("« Voir les n photos » lit toutes les photos par la route existante du relevé, à la demande seulement", async () => {

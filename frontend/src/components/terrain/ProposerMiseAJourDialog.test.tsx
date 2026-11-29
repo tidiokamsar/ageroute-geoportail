@@ -255,3 +255,12 @@ describe("Fermeture et accessibilité", () => {
     expect(within(dialogue).getAllByRole("radio")).toHaveLength(4);
   });
 });
+
+describe("Empilement : au-dessus des panneaux de la carte", () => {
+  it("le dialogue et son voile passent au-dessus de la fiche et du volet (z-[900])", () => {
+    monter();
+    const dialogue = screen.getByRole("dialog");
+    expect(dialogue.parentElement!.className).toContain("z-[1000]");
+    expect(dialogue.parentElement!.className).not.toContain("z-50");
+  });
+});

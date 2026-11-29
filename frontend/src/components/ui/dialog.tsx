@@ -34,16 +34,18 @@ const DialogContent = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
     /** Masque la croix standard : le `Modal` a deja son propre bouton « Fermer » colle en haut. */
     masquerCroix?: boolean
+    /** Dialogue ouvert depuis un panneau pose sur la carte (z-[900], voir tokens.css) : il doit passer au-dessus. */
+    surPanneau?: boolean
   }
->(({ className, children, masquerCroix = false, ...props }, ref) => (
+>(({ className, children, masquerCroix = false, surPanneau = false, ...props }, ref) => (
   <DialogPortal>
-    <DialogOverlay />
+    <DialogOverlay className={surPanneau ? "z-[1000]" : undefined} />
     {/* Centrage par flexbox plutot que par transform: translate(-50%,-50%) sur le
         Content lui-meme — ce transform persistant entrait en conflit avec la
         composition GPU des panneaux canvas/SVG de Leaflet en dessous (carte
         Geoportail), rendant le texte du contenu invisible a l'ecran bien que
         correctement present dans le DOM. */}
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className={cn("fixed inset-0 flex items-center justify-center p-4", surPanneau ? "z-[1000]" : "z-50")}>
       <DialogPrimitive.Content
         ref={ref}
         className={cn(
