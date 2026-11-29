@@ -210,7 +210,7 @@ Le détail (`GET /mises-a-jour/:id`) ajoute `historique` : les événements en a
 
 `source` : `INSPECTION_TERRAIN`, `RELEVE_TERRAIN_VALIDE`, `BULK_ETAT_CORRIDOR`, `SAISIE_APPLICATIVE`... ;
 `valideParUnTiers` : `true`, `false`, ou `null` quand rien ne permet de le dire ; `mention` non nulle seulement pour une
-inspection non validée. L'objet entier vaut `null` quand l'état n'a aucune provenance datée. Il apparaît dans
+inspection non validée. L'objet entier vaut `null` quand aucune trace n'existe pour l'état ; une trace sans date rend `observeLe: null`. Il apparaît dans
 `dernier-releve.troncon.etatProvenance`, dans les items `OUVRAGE` (`etatProvenance`) et dans la superposition
 (`etatOfficielProvenance`). Il ne couvre que les cibles qui portent déjà un constat pour la superposition.
 
