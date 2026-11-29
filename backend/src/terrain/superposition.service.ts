@@ -21,8 +21,9 @@ export interface ConstatAffiche {
   valeurOfficielle: string | null;
   valeurConstatee: string;
   constateLe: string;
-  constatePar: { id: string; nom: string };
-  source: { type: string; id: string };
+  /** `null` pour un compte qui n'a ni la gestion ni la paternite du releve (revue F1, m3) : la valeur et la date restent visibles. */
+  constatePar: { id: string; nom: string } | null;
+  source: { type: string; id: string | null };
   validation: "A_VALIDER";
   autresPropositions: number;
 }
@@ -41,7 +42,7 @@ const TYPES_PAR_NOM: Record<string, "OBSERVATION" | "DEFAUT" | "INSPECTION" | "P
  * Le constat affiche de chaque champ de chaque cible : les propositions A_VALIDER non perimees, la plus recente par date de constat
  * (regle `choisirConstatAffiche`). Trois requetes quel que soit le nombre de cibles.
  */
-export async function constatsAffiches(cibles: readonly CibleLue[]): Promise<Map<string, Partial<Record<Champ, ConstatAffiche>>>> {
+export async function constatsAffiches(cibles: readonly CibleLue[], voir: { gestion: boolean; userId: string }): Promise<Map<string, Partial<Record<Champ, ConstatAffiche>>>> {
   const sortie = new Map<string, Partial<Record<Champ, ConstatAffiche>>>();
   if (cibles.length === 0) return sortie;
   const troncons = cibles.filter((c) => c.entityType === "Troncon").map((c) => c.id);
@@ -91,8 +92,8 @@ export async function constatsAffiches(cibles: readonly CibleLue[]): Promise<Map
       valeurOfficielle: officiels.get(`${entityType}:${id}`)?.[champ as Champ] ?? null,
       valeurConstatee: p.valeurProposee,
       constateLe: p.constateLe.toISOString(),
-      constatePar: { id: p.auteur.id, nom: p.auteur.nomComplet },
-      source: { type: TYPE_DE_RELEVE_EN_MAJUSCULES(p.releveType), id: p.releveId },
+      constatePar: voir.gestion || p.auteur.id === voir.userId ? { id: p.auteur.id, nom: p.auteur.nomComplet } : null,
+      source: { type: TYPE_DE_RELEVE_EN_MAJUSCULES(p.releveType), id: voir.gestion || p.auteur.id === voir.userId ? p.releveId : null },
       validation: "A_VALIDER",
       autresPropositions: choix.autres,
     };
@@ -125,6 +126,8 @@ export interface OptionsSuperposition {
   limite: number;
   /** Curseur : derniere cle (`entityType`, `id`) rendue. */
   apres?: { entityType: string; id: string };
+  /** Compte qui lit : ce qui identifie l'auteur d'un constat lui est reserve, ou aux responsables. */
+  voir: { gestion: boolean; userId: string };
 }
 
 const regionsSql = (regions: readonly number[]) => Prisma.sql`ANY(${regions.map(String)}::text[]::int[])`;
@@ -170,7 +173,7 @@ export async function superposition(options: OptionsSuperposition): Promise<{ el
     ...ouvrages.map((o): CibleLue => ({ entityType: "Ouvrage", id: o.id, officiel: { etat: o.etat } })),
   ];
   const [constats, provenances] = await Promise.all([
-    constatsAffiches(lues),
+    constatsAffiches(lues, options.voir),
     provenancesOfficielles(prisma, lues.map((c) => ({ entityType: c.entityType, id: c.id }))),
   ]);
 

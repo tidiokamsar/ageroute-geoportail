@@ -66,6 +66,12 @@ export const releveCompatible = (cible: TypeCible, releve: TypeReleve): boolean 
 
 const identifiant = z.string().min(1).max(128);
 
+const sansNul = (s: string) => !s.includes(String.fromCharCode(0));
+const MESSAGE_NUL = { message: "Caractère nul interdit dans un texte." };
+
+/** Texte libre borne. L'octet NUL est refuse (400) : PostgreSQL ne le stocke pas dans un `text` (revue F1, m6, 500 auparavant). */
+export const texteLibre = (max: number) => z.string().max(max).refine(sansNul, MESSAGE_NUL);
+
 /**
  * Corps d'une proposition, SANS la cle d'idempotence (que la route lit dans le corps et que la synchronisation lit dans
  * `operationId`). `.strict()` partout : un champ inconnu est refuse, jamais ignore (un telephone ne glisse pas `statut` ou `auteurId`).
@@ -75,7 +81,7 @@ export const schemaProposition = z.object({
   champ: z.enum(CHAMPS),
   valeur: z.string().min(1).max(32),
   releve: z.object({ type: z.enum(TYPES_RELEVE), id: identifiant }).strict(),
-  commentaire: z.string().trim().max(1000).optional(),
+  commentaire: z.string().trim().max(1000).refine(sansNul, MESSAGE_NUL).optional(),
 }).strict().superRefine((p, ctx) => {
   if (!champAutorise(p.cible.type, p.champ)) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["champ"], message: `Le champ « ${p.champ} » n'est pas modifiable sur un ${p.cible.type === "TRONCON" ? "tronçon" : "ouvrage"}.` });
@@ -253,19 +259,24 @@ export const estDansLeFutur = (constateLe: Date, maintenant: Date): boolean =>
   constateLe.getTime() > maintenant.getTime() + TOLERANCE_FUTUR_MS;
 
 /**
- * Instant qui sert a CLASSER un releve. Une date posterieure a maintenant est ramenee a maintenant : un telephone dont l'horloge est
- * en 2030 ne devient pas, pour toujours, le dernier releve de tous les troncons qu'il a touches.
+ * Rang d'un releve (revue F1, m1) : les dates PLAUSIBLES d'abord (les plus recentes en tete), puis celles qui depassent maintenant de plus
+ * d'un jour. Un telephone dont l'horloge est en 2030 ne prend JAMAIS le rang d'un releve reellement passe (l'ancienne regle le classait
+ * « comme maintenant », donc devant tous les autres). Il reste rendu, avec `dateFuture`, quand il n'y a rien d'autre. Meme ordre que le
+ * SQL (`ordreDeClassement`).
  */
-export const instantDeClassement = (constateLe: Date, maintenant: Date): number => Math.min(constateLe.getTime(), maintenant.getTime());
+export const rangDeClassement = (constateLe: Date, maintenant: Date): { futur: boolean; t: number } => ({
+  futur: estDansLeFutur(constateLe, maintenant), t: constateLe.getTime(),
+});
 
-/** Du plus recent au plus ancien par instant de classement, puis par identifiant (ordre total, donc stable). */
+/** Le premier par rang de classement, puis par identifiant (ordre total, donc stable). */
 export function plusRecent<T extends { constateLe: Date; id: string }>(liste: readonly T[], maintenant: Date): T | null {
   let meilleur: T | null = null;
   for (const x of liste) {
     if (meilleur === null) { meilleur = x; continue; }
-    const a = instantDeClassement(x.constateLe, maintenant);
-    const b = instantDeClassement(meilleur.constateLe, maintenant);
-    if (a > b || (a === b && x.id > meilleur.id)) meilleur = x;
+    const a = rangDeClassement(x.constateLe, maintenant);
+    const b = rangDeClassement(meilleur.constateLe, maintenant);
+    const devant = a.futur !== b.futur ? !a.futur : a.t > b.t || (a.t === b.t && x.id > meilleur.id);
+    if (devant) meilleur = x;
   }
   return meilleur;
 }

@@ -18,6 +18,7 @@ import { Prisma, type PrismaClient } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { logAuditTransactionnelle } from "../utils/audit";
 import { verdictDelegation } from "../governance/delegation.service";
+import { modulesAutorisesDe, moduleAutorise } from "../lib/access";
 import {
   CIBLE_DE_ENTITE, ENTITE_DE_CIBLE, ErreurTerrain, RELEVE_DE_TYPE, TYPE_DE_RELEVE, erreurDeVerdict,
   diagnosticReleve, estDansLeFutur, officielHorsReleve, releveProposable, TOLERANCE_FUTUR_MS, releveRattacheA, validationDuReleve, valeurAutorisee, verdictDecision, verdictFraicheur,
@@ -481,6 +482,15 @@ export async function trancher(
   const ligne = await prisma.miseAJourTerrain.findUnique({ where: { id: demande.id }, include: INCLUDE });
   if (!ligne) throw new ErreurTerrain("INTROUVABLE", "Mise à jour introuvable.");
   const cible = (CIBLE_DE_ENTITE[ligne.entityType] ?? "TRONCON") as TypeCible;
+
+  // VALIDER ecrit une colonne du patrimoine (revue F1, m4) : la cle du module de la cible est exigee, comme pour `bulk-etat`. Rejeter
+  // n'ecrit rien et reste ouvert a la cle `inspections` de la route.
+  if (demande.decision === "VALIDE") {
+    const cle = cible === "TRONCON" ? "troncons" : "ouvrages";
+    if (!moduleAutorise(await modulesAutorisesDe(user as never), cle)) {
+      throw new ErreurTerrain("MODULE_NON_AUTORISE", `Valider une mise à jour de ${cible === "TRONCON" ? "tronçon" : "ouvrage"} exige l'accès au module « ${cle} ».`);
+    }
+  }
 
   // La delegation se lit hors transaction (lecture seule, comme les autres routes de validation).
   const delegation = await verdictDelegation({

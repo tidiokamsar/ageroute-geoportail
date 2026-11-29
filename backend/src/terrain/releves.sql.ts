@@ -24,9 +24,17 @@ export interface OptionsBranche {
   ordre?: Prisma.Sql;
 }
 
+/**
+ * Classement d'un releve : les dates plausibles d'abord (les plus recentes), puis celles qui depassent maintenant d'un jour (horloge
+ * fausse : revue F1, m1). Une date de 2030 ne prend JAMAIS le rang d'un releve reellement passe ; elle reste rendue, avec `dateFuture`,
+ * quand il n'y a rien d'autre.
+ */
+export const ordreDeClassement = (constat: Prisma.Sql, id: Prisma.Sql, maintenant: string): Prisma.Sql =>
+  Prisma.sql`(${constat} > ${maintenant}::timestamp + interval '1 day') ASC, ${constat} DESC, ${id} DESC`;
+
 function bornes(o: OptionsBranche, constat: Prisma.Sql, id: Prisma.Sql): Prisma.Sql {
   if (o.limite === undefined) return Prisma.empty;
-  const ordre = o.ordre ?? Prisma.sql`LEAST(${constat}, ${o.maintenant}::timestamp) DESC, ${id} DESC`;
+  const ordre = o.ordre ?? ordreDeClassement(constat, id, o.maintenant);
   return Prisma.sql`ORDER BY ${ordre} LIMIT ${o.limite}`;
 }
 

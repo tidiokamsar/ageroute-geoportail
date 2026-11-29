@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   CHAMPS_PAR_CIBLE, VALEURS_PAR_CHAMP, champAutorise, choisirConstatAffiche, decoderCurseurDate, encoderCurseurDate, estDansLeFutur,
-  instantDeClassement, lireDepuis, lireEmprise, plusRecent, releveAffichable, releveProposable, schemaProposition, validationDuReleve,
-  valeurAutorisee, verdictDecision, verdictFraicheur, STATUT_HTTP, ErreurTerrain, diagnosticReleve, officielHorsReleve,
+  rangDeClassement, lireDepuis, lireEmprise, plusRecent, releveAffichable, releveProposable, schemaProposition, validationDuReleve,
+  valeurAutorisee, verdictDecision, verdictFraicheur, STATUT_HTTP, ErreurTerrain, diagnosticReleve, officielHorsReleve, texteLibre,
 } from "./regles";
 
 const D = (s: string) => new Date(s);
@@ -107,16 +107,19 @@ describe("dates : constat et non ecriture, horloge fausse", () => {
     expect(plusRecent([], MAINTENANT)).toBeNull();
   });
 
-  it("une date dans le futur est signalee et classee comme maintenant : l'horloge d'un telephone ne confisque pas le rang", () => {
+  it("revue m1 : une date de 2030 ne prend jamais le rang d'un releve reellement passe, meme ancien", () => {
     const futur = D("2030-01-01T00:00:00Z");
     expect(estDansLeFutur(futur, MAINTENANT)).toBe(true);
     expect(estDansLeFutur(D("2026-11-06T11:00:00Z"), MAINTENANT)).toBe(false); // moins d'un jour : tolerance
-    expect(instantDeClassement(futur, MAINTENANT)).toBe(MAINTENANT.getTime());
-    // Un releve date de maintenant exactement et un releve date de 2030 : egalite d'instant, l'identifiant departage.
-    const l = [{ id: "z-horloge-fausse", constateLe: futur }, { id: "a-recent", constateLe: D("2026-11-05T11:59:00Z") }];
-    expect(plusRecent(l, MAINTENANT)?.id).toBe("z-horloge-fausse");
-    // Mais jamais devant un releve reellement posterieur a maintenant impossible : elle ne depasse pas maintenant.
-    expect(instantDeClassement(futur, MAINTENANT)).toBeLessThanOrEqual(MAINTENANT.getTime());
+    const hier = { id: "a-hier", constateLe: D("2026-11-04T08:00:00Z") };
+    const ancien = { id: "b-ancien", constateLe: D("2025-01-01T00:00:00Z") };
+    const horlogeFausse = { id: "z-horloge-fausse", constateLe: futur };
+    expect(plusRecent([horlogeFausse, hier], MAINTENANT)?.id).toBe("a-hier");
+    expect(plusRecent([hier, horlogeFausse], MAINTENANT)?.id).toBe("a-hier"); // l'ordre d'entree n'y change rien
+    expect(plusRecent([horlogeFausse, ancien], MAINTENANT)?.id).toBe("b-ancien");
+    // S'il n'y a que des dates futures, la plus recente d'entre elles est rendue (avec son drapeau dateFuture cote lecture).
+    expect(plusRecent([horlogeFausse, { id: "y", constateLe: D("2028-01-01T00:00:00Z") }], MAINTENANT)?.id).toBe("z-horloge-fausse");
+    expect(rangDeClassement(futur, MAINTENANT)).toMatchObject({ futur: true });
   });
 });
 
@@ -309,5 +312,14 @@ describe("une inspection fonde une proposition d'etat (revue F1, m5)", () => {
     const bulk = { observedAt: D("2026-11-03T00:00:00Z"), source: "BULK_ETAT_CORRIDOR" };
     expect(officielHorsReleve(bulk, "INSPECTION", D("2026-11-03T00:00:00Z"))).toBe(bulk);
     expect(officielHorsReleve(null, "INSPECTION", D("2026-11-03T00:00:00Z"))).toBeNull();
+  });
+});
+
+describe("texte libre : l'octet NUL est refuse (revue F1, m6)", () => {
+  const nul = "a" + String.fromCharCode(0) + "b";
+  it("commentaire de proposition et motifs", () => {
+    expect(schemaProposition.safeParse({ ...base, commentaire: nul }).success).toBe(false);
+    expect(texteLibre(10).safeParse(nul).success).toBe(false);
+    expect(texteLibre(10).safeParse("sain").success).toBe(true);
   });
 });

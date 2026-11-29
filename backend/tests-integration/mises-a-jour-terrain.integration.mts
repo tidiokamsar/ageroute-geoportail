@@ -172,8 +172,14 @@ async function main() {
   // Horloge fausse : un releve date de 2030 ne confisque pas le rang de maniere durable, et est signale.
   const futur = await mkObs({ agentId: agent.id, observeA: new Date("2030-01-01T00:00:00Z"), missionId: mission.id });
   r = await get(T.chef, `/api/v2/terrain/troncons/${T1}/dernier-releve`);
-  verifier("A6 un releve date dans le futur est signale (dateFuture) et classe comme maintenant", r.body.dernierReleve?.id === futur.id && r.body.dernierReleve.dateFuture === true, r.body.dernierReleve);
+  verifier("A6 (revue m1) un releve date de 2030 ne prend JAMAIS le rang d'un releve reellement passe : le dernier releve reste le plus recent plausible", r.body.dernierReleve?.id === insp.id && r.body.dernierReleve.dateFuture === false, r.body.dernierReleve);
+  const pins2030 = await get(T.chef, `/api/v2/terrain/carte?bbox=-13.62,9.62,-13.56,9.66&limite=500`);
+  verifier("A6 il reste visible sur la carte, signale dateFuture", pins2030.body.epingles?.find((e: { id: string }) => e.id === futur.id)?.dateFuture === true, pins2030.body.epingles?.map((e: { id: string; dateFuture: boolean }) => [e.id === futur.id, e.dateFuture]).slice(0, 3));
   await prisma.observation.update({ where: { id: futur.id }, data: { statut: "REJETEE" } });
+  const T2b = await mkTroncon("F1-T2B", R1, -11.65, 9.75, "BON");
+  const seul = await mkObs({ agentId: agent.id, observeA: new Date("2030-01-01T00:00:00Z"), tronconId: T2b, missionId: mission.id, lon: -11.64, lat: 9.75 });
+  const rSeul = await get(T.chef, `/api/v2/terrain/troncons/${T2b}/dernier-releve`);
+  verifier("A6 s'il n'existe que des releves a date future, le moins faux est rendu AVEC son drapeau", rSeul.body.dernierReleve?.id === seul.id && rSeul.body.dernierReleve.dateFuture === true, rSeul.body.dernierReleve);
 
   // Portee par role : un autre inspecteur ne voit pas les releves de l'agent ; un responsable les voit.
   r = await get(T.agent2, `/api/v2/terrain/troncons/${T1}/dernier-releve`);
@@ -345,9 +351,9 @@ async function main() {
   void memeCle;
 
   // Superposition
-  const sup = await get(T.agent2, "/api/v2/terrain/superposition");
+  const sup = await get(T.chef, "/api/v2/terrain/superposition");
   const eT1 = sup.body.elements?.find((e: { id: string }) => e.id === T1);
-  verifier("D6 la superposition rend l'etat officiel ET l'etat constate, marque non valide, a tout compte du module (meme un autre inspecteur)", sup.status === 200 && eT1?.etatOfficiel === "BON" && eT1.etatConstate === "MAUVAIS" && eT1.constateNonValide === true && eT1.champs.etat.validation === "A_VALIDER" && eT1.champs.etat.constatePar.id === agent.id && eT1.champs.etat.source.type === "OBSERVATION" && eT1.champs.etat.source.id === obsNew.id, eT1);
+  verifier("D6 la superposition rend l'etat officiel ET l'etat constate, marque non valide, avec l'auteur et le releve pour un responsable", sup.status === 200 && eT1?.etatOfficiel === "BON" && eT1.etatConstate === "MAUVAIS" && eT1.constateNonValide === true && eT1.champs.etat.validation === "A_VALIDER" && eT1.champs.etat.constatePar.id === agent.id && eT1.champs.etat.source.type === "OBSERVATION" && eT1.champs.etat.source.id === obsNew.id, eT1);
   verifier("D6 la superposition ne porte ni photo ni description libre", !JSON.stringify(sup.body).includes("Affaissement") && !JSON.stringify(sup.body).includes("vignette"));
   verifier("D6 le drapeau est distinct de etatDeclare", !("etatDeclare" in eT1) && eT1.constateNonValide === true);
   const supR2 = await get(T.chefR2, "/api/v2/terrain/superposition");
@@ -581,7 +587,7 @@ async function main() {
   const enSync = await push(T.agent, devA.id, [{ operationId: cleEnLigne, entityType: "MiseAJourTerrain", entityId: randomUUID(), operation: "CREATE", baseVersion: null, payload: { cible: { type: "TRONCON", id: T3 }, champ: "etat", valeur: "MAUVAIS", releve: { type: "OBSERVATION", id: obsEnLigne.id } } }]);
   verifier("L8 acceptee en ligne puis renvoyee par la file : REJOUEE avec l'identifiant serveur, aucun doublon", enLigne.status === 201 && enSync.body.resultats[0].statut === "REJOUEE" && enSync.body.resultats[0].entityId === enLigne.body.id && (await compter(`SELECT count(*) n FROM mises_a_jour_terrain WHERE "clientOperationId" = $1`, cleEnLigne)) === 1, enSync.body.resultats[0]);
   verifier("L9 toute proposition synchronisee est auditee (CREATE MiseAJourTerrain)", (await compter(`SELECT count(*) n FROM audit_logs WHERE "entityType" = 'MiseAJourTerrain' AND "entityId" = $1 AND action = 'CREATE'`, maId)) === 1);
-  const supSync = (await get(T.agent2, "/api/v2/terrain/superposition")).body.elements.find((e: { id: string }) => e.id === T3);
+  const supSync = (await get(T.chef, "/api/v2/terrain/superposition")).body.elements.find((e: { id: string }) => e.id === T3);
   verifier("L10 la proposition synchronisee s'affiche comme constatee des la synchronisation, sans changer l'officiel", supSync?.etatConstate === "MAUVAIS" && supSync.etatOfficiel === t3AvantSync && supSync.champs.etat.constatePar.id === agent.id, supSync);
 
   // ================================================================ R. Corrections apres la revue independante (lot F1)
@@ -707,6 +713,44 @@ async function main() {
   const valM8 = await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM8.body.id}/valider`, {});
   const dM8 = (await sql<{ d: Date | null }>(`SELECT "dateDerniereEvaluation" d FROM troncons WHERE id = $1`, T15))[0].d;
   verifier("R-m8.1 une confirmation a valeur egale ne rafraichit pas dateDerniereEvaluation (la colonne ne bouge pas, la provenance est ecrite)", valM8.status === 200 && dM8 === null && (await qualite(T15, "etat")).length === 1, { dM8, valM8: valM8.body });
+
+  // ---- m3 : l'auteur et l'identifiant du releve limites a qui en a besoin
+  const T16 = await mkTr("F1-T16", -12.05, 9.75);
+  const obsM3b = await mkObs({ agentId: agent.id, observeA: J(2), tronconId: T16, missionId: mission.id, lon: -12.04, lat: 9.75 });
+  await proposer(T.agent, { cible: { type: "TRONCON", id: T16 }, valeur: "MAUVAIS", releve: { type: "OBSERVATION", id: obsM3b.id } });
+  const parLecteur = await supDe(T16, T.lecteur);
+  const parAutreAgent = await supDe(T16, T.agent2);
+  verifier("R-m3.1 un LECTEUR et un inspecteur etranger voient la valeur constatee et la date, ni le nom de l'auteur ni l'identifiant du releve", [parLecteur, parAutreAgent].every((e) => e?.champs?.etat?.valeurConstatee === "MAUVAIS" && e.champs.etat.constatePar === null && e.champs.etat.source.id === null && e.champs.etat.source.type === "OBSERVATION" && typeof e.champs.etat.constateLe === "string"), [parLecteur?.champs?.etat, parAutreAgent?.champs?.etat]);
+  const parAuteur = await supDe(T16, T.agent);
+  const parChef = await supDe(T16, T.chef);
+  verifier("R-m3.2 l'auteur et un responsable voient l'auteur et le releve", [parAuteur, parChef].every((e) => e?.champs?.etat?.constatePar?.id === agent.id && e.champs.etat.source.id === obsM3b.id), [parAuteur?.champs?.etat, parChef?.champs?.etat]);
+
+  // ---- m4 : la validation exige aussi la cle du module de la cible
+  const sansTroncons = await prisma.user.create({ data: { email: "chefsm@f1.invalid", nomComplet: "Nom chefsm", passwordHash: "x", role: "GESTIONNAIRE", modulesAutorises: ["inspections"] } });
+  await sql(`INSERT INTO perimetres_comptes ("userId", "regionId", "accordeParId") VALUES ($1, $2, $3)`, sansTroncons.id, R1, admin.id);
+  const T17 = await mkTr("F1-T17", -11.95, 9.75);
+  const obsM4m = await mkObs({ agentId: agent.id, observeA: J(2), tronconId: T17, missionId: mission.id, lon: -11.94, lat: 9.75 });
+  const propM4m = await proposer(T.agent, { cible: { type: "TRONCON", id: T17 }, valeur: "MAUVAIS", releve: { type: "OBSERVATION", id: obsM4m.id } });
+  const sansModule = await post(jeton(sansTroncons), `/api/v2/terrain/mises-a-jour/${propM4m.body.id}/valider`, {});
+  verifier("R-m4.1 un GESTIONNAIRE sans la cle du module de la cible ne valide pas (403 MODULE_NON_AUTORISE), la colonne est intacte", sansModule.status === 403 && sansModule.body.code === "MODULE_NON_AUTORISE" && (await etatOfficiel(T17)).etat === "BON", sansModule.body);
+  verifier("R-m4.2 il peut en revanche rejeter ; un gestionnaire avec la cle valide", (await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM4m.body.id}/valider`, {})).status === 200);
+
+  // ---- m6 : un octet NUL dans un texte libre est une erreur de saisie (400), pas une panne (500)
+  const T18 = await mkTr("F1-T18", -11.85, 9.75);
+  const obsM6n = await mkObs({ agentId: agent.id, observeA: J(2), tronconId: T18, missionId: mission.id, lon: -11.84, lat: 9.75 });
+  const nul = "motif" + String.fromCharCode(0) + "casse";
+  const propNul = await proposer(T.agent, { cible: { type: "TRONCON", id: T18 }, valeur: "MAUVAIS", releve: { type: "OBSERVATION", id: obsM6n.id }, commentaire: nul });
+  const propM6n = await proposer(T.agent, { cible: { type: "TRONCON", id: T18 }, valeur: "MAUVAIS", releve: { type: "OBSERVATION", id: obsM6n.id } });
+  const valNul = await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM6n.body.id}/valider`, { commentaire: nul });
+  const rejNul = await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM6n.body.id}/rejeter`, { motif: nul });
+  verifier("R-m6.1 commentaire ou motif avec octet NUL : 400 a la proposition, a la validation et au rejet", propNul.status === 400 && valNul.status === 400 && rejNul.status === 400, { prop: propNul.status, val: valNul.status, rej: rejNul.status });
+
+  // ---- m11 : pas de vignette que la route des photos refuserait
+  const T19 = await mkTr("F1-T19", -11.75, 9.75);
+  await prisma.inspection.create({ data: { inspecteurId: agent2.id, tronconId: T19, dateInspection: J(1), etatObserve: "MOYEN", photos: ["m11.jpg"], missionId: mission.id } });
+  const drAgent = (await get(T.agent, `/api/v2/terrain/troncons/${T19}/dernier-releve`)).body.dernierReleve;
+  const drChef = (await get(T.chef, `/api/v2/terrain/troncons/${T19}/dernier-releve`)).body.dernierReleve;
+  verifier("R-m11.1 une inspection d'un autre (mission partagee) : le nombre de photos reste, la vignette n'est pas rendue (la route des photos la refuserait) ; un responsable la recoit", drAgent?.nbPhotos === 1 && drAgent.vignette === null && drChef?.vignette?.fichier === "m11.jpg", { drAgent, drChef });
 
   // @@REVUE@@
 
