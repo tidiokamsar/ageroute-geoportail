@@ -264,3 +264,22 @@ describe("Empilement : au-dessus des panneaux de la carte", () => {
     expect(dialogue.parentElement!.className).not.toContain("z-50");
   });
 });
+
+describe("Ce que le dialogue promet après l'envoi (revue m2)", () => {
+  it("envoyée : elle s'affiche comme constatée seulement si elle est la plus récente du champ", async () => {
+    monter();
+    await remplir("Mauvais");
+    envoyer();
+    await screen.findByText("Proposition envoyée.");
+    expect(screen.getByText(/S'il n'en existe pas de plus récente pour ce champ, elle s'affiche sur la carte comme « constatée, non validée »/)).toBeInTheDocument();
+  });
+  it("gardée sur l'appareil : rien n'est encore affiché sur la carte, et c'est dit", async () => {
+    Object.defineProperty(navigator, "onLine", { value: false, configurable: true });
+    monter();
+    await remplir("Mauvais");
+    envoyer();
+    await screen.findByText(/enregistrée sur cet appareil\. Elle partira/);
+    expect(screen.getByText(/Elle n'est pas encore affichée sur la carte/)).toBeInTheDocument();
+    expect(screen.queryByText(/elle s'affiche sur la carte/i)).toBeNull();
+  });
+});

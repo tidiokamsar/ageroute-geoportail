@@ -124,7 +124,10 @@ export function ProposerMiseAJourDialog({
               : "Proposition envoyée."}
           </p>
           <p className="text-gray-700">
-            Elle s'affiche sur la carte comme « constatée, non validée ». La valeur officielle ne change qu'après la validation par un autre responsable ; un rejet la retire sans rien effacer.
+            {Object.values(resultats).some((r) => r.etat === "ok" && r.mode === "EN_FILE")
+              ? "Elle n'est pas encore affichée sur la carte : elle y apparaîtra comme « constatée, non validée » une fois envoyée et acceptée, s'il n'en existe pas de plus récente pour ce champ."
+              : "S'il n'en existe pas de plus récente pour ce champ, elle s'affiche sur la carte comme « constatée, non validée »."}
+            {" "}La valeur officielle ne change qu'après la validation par un autre responsable ; un rejet la retire sans rien effacer.
           </p>
           <div className="flex justify-end"><Button onClick={onClose}>Fermer</Button></div>
         </div>
