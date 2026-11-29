@@ -1702,6 +1702,13 @@ model Observation {
   /// qu'on a vu, l'autre a quel point on sait ou.
   confianceAppariement Float?
 
+  /// Lot G1 (« troncon en direct ») : d'ou vient le lien `tronconId` quand l'observation a ete posee depuis le bandeau.
+  /// `LOCAL_PROVISOIRE` (identification locale du telephone) ou `CHOISI_PAR_L_AGENT` (choix parmi des candidats) ; nul pour
+  /// toute autre observation. Le serveur fait foi : `rattachementDetail` garde ce que le telephone proposait, ce que le
+  /// serveur a vu, sa decision et l'ecart. Voir docs/terrain/CONTRAT-TRONCON-EN-DIRECT.md, section 6.
+  rattachementOrigine String?
+  rattachementDetail  Json?
+
   observeA     DateTime
   valideeA     DateTime?
   validateurId String?

@@ -18,12 +18,39 @@ const champsObservation = z.object({
   observeA: z.string().datetime().optional(),
 }).strict();
 
+/**
+ * Lot G1 (« troncon en direct »), EXTENSION ADDITIVE : le troncon que le telephone propose et l'origine de ce rattachement.
+ * Contrat : docs/terrain/CONTRAT-TRONCON-EN-DIRECT.md, section 6. Le champ est FACULTATIF et n'existe qu'a la creation : sans lui,
+ * la charge est celle d'avant, a l'octet pres. Le serveur ne croit pas ce bloc sur parole : il rejoue l'appariement sur sa
+ * geometrie (`terrain-direct/rattachement.ts`) et c'est lui qui decide du `tronconId` enregistre.
+ */
+export const schemaRattachement = z.object({
+  origine: z.enum(["LOCAL_PROVISOIRE", "CHOISI_PAR_L_AGENT"]),
+  tronconId: z.string().min(1).max(128),
+  abscisseM: z.number().finite().nonnegative().max(10_000_000).optional(),
+  distanceM: z.number().finite().nonnegative().max(100_000).optional(),
+  confiance: z.number().finite().min(0).max(1).optional(),
+  capDeg: z.number().finite().min(0).max(360).nullable().optional(),
+  vitesseKmH: z.number().finite().nonnegative().max(1000).nullable().optional(),
+  tronconPrecedentId: z.string().min(1).max(128).nullable().optional(),
+  pack: z.object({ version: z.number().int().min(1).max(1000), empreinte: z.string().min(1).max(128) }).strict().optional(),
+}).strict();
+
+export type RattachementLocal = z.infer<typeof schemaRattachement>;
+
 const creationObservation = champsObservation.extend({
   type: z.enum([
     "DEGRADATION", "CHAUSSEE", "ASSAINISSEMENT", "SIGNALISATION", "OUVRAGE",
     "SECURITE", "TRAFIC", "ENVIRONNEMENT", "CHANTIER", "INCIDENT", "AUTRE",
   ]),
   observeA: z.string().datetime(),
+  rattachement: schemaRattachement.optional(),
+}).superRefine((v, ctx) => {
+  if (!v.rattachement) return;
+  // Le troncon propose est UN : celui du bloc et celui de l'observation ne peuvent pas diverger.
+  if (v.tronconId !== v.rattachement.tronconId) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["rattachement", "tronconId"], message: "tronconId incoherent" });
+  // Un rattachement local se verifie sur une POSITION : sans elle, le serveur n'aurait rien a rejouer.
+  if (typeof v.lat !== "number" || typeof v.lon !== "number") ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["lat"], message: "position requise" });
 });
 
 export type OperationObservationSync = "CREATE" | "UPDATE" | "DELETE";

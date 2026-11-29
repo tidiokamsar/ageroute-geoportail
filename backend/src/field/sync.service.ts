@@ -4,7 +4,8 @@ import { appliquerPortionSync, refusDefinitif } from "./portions.sync";
 import { deriveGeomFromTroncon, deriveGeomFromTronconAbscisse, setPointGeom } from "../lib/geo";
 import { logAuditTransactionnelle } from "../utils/audit";
 import { preparerDefautSync, type PreparationDefautSync } from "./defauts.sync";
-import { preparerPayloadObservationSync } from "./observation-sync-payload";
+import { preparerPayloadObservationSync, schemaRattachement } from "./observation-sync-payload";
+import { arbitrerRattachement, type Arbitrage } from "../terrain-direct/rattachement";
 import { ecrireEmprise } from "./defauts.emprise";
 import { decider, delaiAvantReessai, type Decision, type OperationEntrante } from "./sync";
 import { ecrireSessionRoulage, preparerSessionRoulage, type PreparationSession } from "../roulage/session.service";
@@ -62,6 +63,11 @@ export interface ResultatOperation {
    * tout seul ; il le met en quarantaine et ne le renvoie que sur action explicite apres un changement de droits.
    */
   definitif?: boolean;
+  /**
+   * Present a la CREATION d'une observation qui portait un rattachement local (lot G1) : ce que le serveur a decide. `tronconId` est
+   * le troncon ENREGISTRE (`null` : non rattachee) ; `ecart` dit qu'il differe de celui que le telephone proposait.
+   */
+  rattachement?: { decision: string; tronconId: string | null; ecart: boolean; aVerifier: boolean; motif: string | null };
 }
 
 /**
@@ -644,9 +650,30 @@ async function appliquerUneFois(
             return { operationId: op.operationId, statut: "REJETE" as const, motif };
           }
         }
-        const observationPayload = { ...op.payload };
+        // `rattachement` (lot G1) n'est pas une colonne : c'est ce que le telephone PROPOSE. Il sort de la charge avant l'ecriture.
+        const { rattachement: rattachementBrut, ...observationPayload } = op.payload as Record<string, unknown>;
         if (typeof observationPayload.observeA === "string") {
           observationPayload.observeA = new Date(observationPayload.observeA);
+        }
+        /**
+         * TRONCON IDENTIFIE SUR LE TELEPHONE : LE SERVEUR FAIT FOI (contrat du lot G1, section 6). Le rattachement local est provisoire
+         * (trace simplifie, pack qui peut dater) : le serveur rejoue le noyau d'appariement sur sa geometrie et decide du troncon
+         * enregistre. Ce que le telephone proposait et l'ecart sont conserves avec l'observation. Sans le bloc `rattachement`, rien ne
+         * change : le `tronconId` saisi dans un formulaire est enregistre tel quel, comme avant.
+         */
+        let arbitrage: Arbitrage | null = null;
+        const local = rattachementBrut === undefined ? null : schemaRattachement.safeParse(rattachementBrut);
+        if (local?.success && typeof observationPayload.lat === "number" && typeof observationPayload.lon === "number") {
+          arbitrage = await arbitrerRattachement(tx, local.data, {
+            lat: observationPayload.lat, lon: observationPayload.lon,
+            precisionM: typeof observationPayload.precisionM === "number" ? observationPayload.precisionM : null,
+          });
+          observationPayload.tronconId = arbitrage.tronconId;
+          observationPayload.confianceAppariement = arbitrage.confiance;
+          // Le PK est celui du serveur ; non rattachee, l'observation n'en porte pas (un PK sans troncon ne designe rien).
+          observationPayload.pk = arbitrage.pk;
+          observationPayload.rattachementOrigine = local.data.origine;
+          observationPayload.rattachementDetail = arbitrage.detail;
         }
         const cree = await tx.observation.create({
           data: {
@@ -662,7 +689,10 @@ async function appliquerUneFois(
           userId: contexte.userId, action: "CREATE", entityType: "Observation",
           entityId: cree.id, after: cree,
         });
-        return { operationId: op.operationId, statut: "SYNCHRONISE" as const, entityId: cree.id, version: cree.version };
+        return {
+          operationId: op.operationId, statut: "SYNCHRONISE" as const, entityId: cree.id, version: cree.version,
+          ...(arbitrage ? { rattachement: { decision: arbitrage.decision, tronconId: arbitrage.tronconId, ecart: arbitrage.ecart, aVerifier: arbitrage.aVerifier, motif: arbitrage.motif } } : {}),
+        };
       }
 
       if (op.entityType === "SessionRoulage") {
