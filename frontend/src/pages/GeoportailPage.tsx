@@ -637,6 +637,7 @@ export function GeoportailPage() {
   const ouvragesParId = useMemo(() => new Map((ouvrages ?? []).map((o) => [o.id, o])), [ouvrages]);
   const elementsConstates = useMemo<ElementSuperposition[]>(() => superposition.data?.elements ?? [], [superposition.data]);
   const constatsOuvrages = useMemo(() => new Map(elementsConstates.filter((e) => e.entite === "OUVRAGE").map((e) => [e.id, e])), [elementsConstates]);
+  const constatsTroncons = useMemo(() => new Map(elementsConstates.filter((e) => e.entite === "TRONCON").map((e) => [e.id, e])), [elementsConstates]);
   const etatSuperposition = useMemo<EtatSuperposition>(() => {
     const a = elementsAffichables(elementsConstates, tronconsParId, ouvragesParId);
     return {
@@ -1889,7 +1890,12 @@ export function GeoportailPage() {
           onDeplacerOuvrage={(o) => setDeplacementOuvrage(o)}
           onZoomTo={(center) => setFlyTarget(center)}
           afficherDernierReleve={peutReleves && !captureEnCours}
-          constatOuvrage={selectedFeature.kind === "ouvrage" && superpositionDessinee ? (constatsOuvrages.get(selectedFeature.data.id) ?? null) : null}
+          constatTerrain={
+            !superpositionDessinee ? null
+              : selectedFeature.kind === "troncon" ? (constatsTroncons.get(selectedFeature.data.id) ?? null)
+                : selectedFeature.kind === "ouvrage" ? (constatsOuvrages.get(selectedFeature.data.id) ?? null)
+                  : null
+          }
         />
       )}
 

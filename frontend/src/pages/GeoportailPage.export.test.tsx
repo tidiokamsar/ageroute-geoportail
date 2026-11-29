@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   captures: [] as { texte: string; html: string }[],
   echec: false,
   appels: [] as string[],
+  role: "GESTIONNAIRE",
 }));
 
 vi.mock("html2canvas", () => ({
@@ -50,7 +51,7 @@ vi.mock("../components/session/PanneauRefusDroits", () => ({ PanneauRefusDroits:
 vi.mock("../lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("../lib/auth", async (orig) => {
   const mod = await orig<typeof import("../lib/auth")>();
-  return { ...mod, useAuth: () => ({ user: { id: "u", role: "GESTIONNAIRE", modulesAutorises: ["inspections"] } }) };
+  return { ...mod, useAuth: () => ({ user: { id: "u", role: h.role, modulesAutorises: ["inspections"] } }) };
 });
 
 import { GeoportailPage } from "./GeoportailPage";
@@ -73,7 +74,7 @@ async function exporter(format: "Image PNG" | "Document PDF") {
   return container;
 }
 
-beforeEach(() => { h.captures.length = 0; h.echec = false; h.appels.length = 0; });
+beforeEach(() => { h.captures.length = 0; h.echec = false; h.appels.length = 0; h.role = "GESTIONNAIRE"; });
 
 describe("Export de la carte : l'état officiel seulement", () => {
   it.each(["Image PNG", "Document PDF"] as const)("%s : au moment de la capture, ni pastille, ni liseré, ni rubrique, ni légende du constaté", async (format) => {
@@ -94,5 +95,32 @@ describe("Export de la carte : l'état officiel seulement", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: /Relevés terrain/ })).toBeInTheDocument());
     await waitFor(() => expect(container.querySelector(".bdri-pastille-constate")).not.toBeNull());
     expect(screen.getByLabelText("Légende des relevés de terrain")).toBeInTheDocument();
+  });
+});
+
+describe("La fiche d'un tronçon constaté, pour un LECTEUR (revue M7)", () => {
+  async function attendreCarte() {
+    h.role = "LECTEUR";
+    const { container } = rendre();
+    await waitFor(() => expect(container.querySelector(".bdri-pastille-constate")).not.toBeNull());
+    return container;
+  }
+  async function constatDansLaFiche() {
+    const fiche = await screen.findByRole("dialog", { name: /Fiche : / });
+    expect(within(fiche).getByRole("region", { name: "Constat non validé" })).toHaveTextContent("(non validé)");
+    expect(h.appels.some((u) => u.includes("dernier-releve"))).toBe(false); // un LECTEUR ne lit pas les relevés
+  }
+  it("depuis la pastille de la carte", async () => {
+    const container = await attendreCarte();
+    fireEvent.click(container.querySelector(".bdri-pastille-constate")!);
+    await constatDansLaFiche();
+  });
+  it("depuis la liste des constats du panneau (clavier)", async () => {
+    await attendreCarte();
+    const u = userEvent.setup({ delay: null });
+    const liste = screen.getByRole("list", { name: "Constats non validés", hidden: true });
+    within(liste).getByRole("button", { hidden: true }).focus();
+    await u.keyboard("{Enter}");
+    await constatDansLaFiche();
   });
 });

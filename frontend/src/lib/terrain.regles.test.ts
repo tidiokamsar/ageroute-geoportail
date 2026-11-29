@@ -118,7 +118,7 @@ describe("3. etatDeclare et constateNonValide ne se fusionnent jamais", () => {
   ];
   it.each(fichiers)("%s : aucune ligne ne mêle les deux drapeaux", (f) => {
     for (const ligne of sansCommentaires(lire(f)).split("\n")) {
-      expect(/etatDeclare/.test(ligne) && /constateNonValide|etatConstate|valeurConstatee|ConstatAffiche|PastilleConstate|constatOuvrage/.test(ligne), ligne.trim()).toBe(false);
+      expect(/etatDeclare/.test(ligne) && /constateNonValide|etatConstate|valeurConstatee|ConstatAffiche|PastilleConstate|constatTerrain/.test(ligne), ligne.trim()).toBe(false);
     }
   });
   it("l'état déclaré ne rend pas un état « constaté » et la superposition ne rend pas un état « déclaré »", () => {

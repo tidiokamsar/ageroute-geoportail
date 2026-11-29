@@ -15,7 +15,7 @@ const CONSTAT = elementSuperposition({ entite: "OUVRAGE", id: "o-1", code: null,
 
 describe("DetailPanel : ouvrage constaté", () => {
   it("dit « État officiel : Moyen ; constaté le 03/11 par … : Critique (non validé) » et qu'un autre responsable doit valider", () => {
-    rendre(<DetailPanel feature={{ kind: "ouvrage", data: OUVRAGE }} onClose={() => {}} constatOuvrage={CONSTAT} />);
+    rendre(<DetailPanel feature={{ kind: "ouvrage", data: OUVRAGE }} onClose={() => {}} constatTerrain={CONSTAT} />);
     const bloc = screen.getByRole("region", { name: "Constat non validé" });
     expect(bloc).toHaveTextContent("État officiel : Moyen ; constaté le 03/11 par Agent Exemple : Critique (non validé)");
     expect(bloc).toHaveTextContent("Constaté, non validé");
