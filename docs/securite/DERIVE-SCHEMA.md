@@ -259,7 +259,9 @@ sur chaque `@@index`/`@@unique` concerne. L'outil imprime les 20 paires (tables 
 Deux tables ajoutees (`mises_a_jour_terrain`, `mises_a_jour_terrain_historique`) et leurs modeles Prisma. L'outil, lance sur la chaine
 complete (`--reconstruire`, 100 migrations), ne releve **aucun ecart** sur ces deux tables : les quatre cles etrangeres que le premier
 essai signalait (`ON DELETE SET NULL` par defaut de Prisma contre `RESTRICT` de la migration) ont ete alignees dans le schema
-(`onDelete: Restrict`), car aucune suppression physique n'est permise. Ce que Prisma ne sait pas decrire est dans la migration seule,
+(`onDelete: Restrict`), car aucune suppression physique n'est permise. Après la revue du lot (m10), les sept clés étrangères sont `ON UPDATE RESTRICT` aussi
+(déclencheur d'identité incompatible avec une cascade) ; la migration n'étant déployée nulle part, elle a été modifiée sur place et
+l'outil relancé : toujours aucun écart sur les deux tables. Ce que Prisma ne sait pas decrire est dans la migration seule,
 et donc invisible de l'outil : les contraintes CHECK (liste blanche des champs, valeurs, separation des taches, coherence de la
 decision), l'index unique partiel `mises_a_jour_terrain_un_releve_un_champ` (expression `COALESCE`) et les declencheurs
 `mises_a_jour_terrain_garde`, `mises_a_jour_terrain_historique_ajout_seul` et les deux de troncature. Un `prisma db push` sur une base
