@@ -739,7 +739,7 @@ export function DetailPanel({
                 {/* Un etat declare n'est pas un etat constate : la fiche ne doit jamais
                     presenter la valeur annoncee par un gestionnaire comme un releve. */}
                 <p className="text-xs text-gray-500">
-                  {d.etatDeclare ? "Déclaré, non constaté sur le terrain" : "Dernier état constaté"}
+                  {d.etatDeclare ? "Déclaré, non constaté sur le terrain" : "État officiel, constaté"}
                 </p>
               </div>
             </div>

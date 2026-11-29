@@ -102,7 +102,7 @@ function Carte({ m, userId, peutTrancher, aLeModule }: { m: MiseAJour; userId: s
     if (decision === "REJETE" && texte.trim() === "") { setManqueMotif(true); return; }
     setManqueMotif(false);
     try {
-      if (decision === "VALIDE") await valider.mutateAsync({ id: m.id, commentaire: texte.trim() || undefined, ...(confirmerEcart ? { confirmerEcart: true } : {}) });
+      if (decision === "VALIDE") await valider.mutateAsync({ id: m.id, commentaire: texte.trim() || undefined, ...(confirmerEcart && ecart ? { ecartVu: { courante: ecart.courante } } : {}) });
       else await rejeter.mutateAsync({ id: m.id, motif: texte.trim() });
       toast.success(decision === "VALIDE" ? "Mise à jour validée : la valeur officielle est changée." : "Mise à jour rejetée : l'affichage précédent est rétabli, rien n'est effacé.");
       setOuvert(false);

@@ -129,11 +129,11 @@ describe("DetailPanel : clavier et accessibilité", () => {
 });
 
 describe("DetailPanel : état déclaré, non constaté", () => {
-  it("un état constaté garde la mention « Dernier état constaté »", async () => {
+  it("un état constaté garde la mention « État officiel, constaté »", async () => {
     const u = userEvent.setup({ delay: null });
     rendre();
     await u.click(screen.getByRole("button", { name: /^État$/ }));
-    expect(await screen.findByText("Dernier état constaté")).toBeInTheDocument();
+    expect(await screen.findByText("État officiel, constaté")).toBeInTheDocument();
     expect(screen.queryByText(/Déclaré, non constaté/)).not.toBeInTheDocument();
   });
 
@@ -145,7 +145,7 @@ describe("DetailPanel : état déclaré, non constaté", () => {
     await u.click(screen.getByRole("button", { name: /^État$/ }));
     expect(await screen.findByText("Déclaré, non constaté sur le terrain")).toBeInTheDocument();
     expect(screen.getByRole("note")).toHaveTextContent("n'a pas fait l'objet d'un relevé de terrain");
-    expect(screen.queryByText("Dernier état constaté")).not.toBeInTheDocument();
+    expect(screen.queryByText("État officiel, constaté")).not.toBeInTheDocument();
     expect(screen.queryByText("État observé")).not.toBeInTheDocument();
   });
 });

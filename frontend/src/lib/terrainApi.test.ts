@@ -103,10 +103,12 @@ describe("Écritures", () => {
     expect(h.post).toHaveBeenLastCalledWith("/v2/terrain/mises-a-jour/m-1/valider", {});
     await validerMiseAJour("m-1", "ok");
     expect(h.post).toHaveBeenLastCalledWith("/v2/terrain/mises-a-jour/m-1/valider", { commentaire: "ok" });
-    await validerMiseAJour("m-1", "ok", false);
+    await validerMiseAJour("m-1", "ok", undefined);
     expect(h.post).toHaveBeenLastCalledWith("/v2/terrain/mises-a-jour/m-1/valider", { commentaire: "ok" }); // jamais envoyé de lui-même
-    await validerMiseAJour("m-1", undefined, true);
-    expect(h.post).toHaveBeenLastCalledWith("/v2/terrain/mises-a-jour/m-1/valider", { confirmerEcart: true });
+    await validerMiseAJour("m-1", undefined, { courante: "CRITIQUE" });
+    expect(h.post).toHaveBeenLastCalledWith("/v2/terrain/mises-a-jour/m-1/valider", { confirmerEcart: true, valeurCouranteConfirmee: "CRITIQUE" });
+    await validerMiseAJour("m-1", undefined, { courante: null });
+    expect(h.post).toHaveBeenLastCalledWith("/v2/terrain/mises-a-jour/m-1/valider", { confirmerEcart: true, valeurCouranteConfirmee: null });
     await rejeterMiseAJour("m-1", "Constat trop ancien");
     expect(h.post).toHaveBeenLastCalledWith("/v2/terrain/mises-a-jour/m-1/rejeter", { motif: "Constat trop ancien" });
   });

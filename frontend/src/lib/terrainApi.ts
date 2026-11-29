@@ -118,10 +118,11 @@ export async function proposerMiseAJour(corps: CorpsProposition): Promise<{ mise
  * `confirmerEcart` n'est envoyé que sur une confirmation EXPLICITE de la personne, après un 409
  * `OFFICIEL_MODIFIE_DEPUIS_LA_PROPOSITION` : jamais de lui-même.
  */
-export async function validerMiseAJour(id: string, commentaire?: string, confirmerEcart?: boolean): Promise<MiseAJour> {
+export async function validerMiseAJour(id: string, commentaire?: string, ecartVu?: { courante: string | null }): Promise<MiseAJour> {
   return (await api.post<MiseAJour>(`${BASE}/mises-a-jour/${encodeURIComponent(id)}/valider`, {
     ...(commentaire ? { commentaire } : {}),
-    ...(confirmerEcart === true ? { confirmerEcart: true } : {}),
+    // La confirmation ne vaut que pour la valeur que la personne a vue : si elle a encore changé, le serveur refuse de nouveau.
+    ...(ecartVu ? { confirmerEcart: true, valeurCouranteConfirmee: ecartVu.courante } : {}),
   })).data;
 }
 

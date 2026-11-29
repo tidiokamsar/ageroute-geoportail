@@ -335,7 +335,8 @@ describe("Valeur officielle modifiée depuis la proposition (409) : confirmation
     expect(h.post).toHaveBeenCalledTimes(1); // cocher n'envoie rien
     fireEvent.click(screen.getByRole("button", { name: "Valider en remplaçant la valeur courante" }));
     await waitFor(() => expect(h.post).toHaveBeenCalledTimes(2));
-    expect(h.post.mock.calls[1][1]).toEqual({ confirmerEcart: true });
+    // La valeur vue accompagne la confirmation : une valeur qui aurait encore changé serait refusée par le serveur.
+    expect(h.post.mock.calls[1][1]).toEqual({ confirmerEcart: true, valeurCouranteConfirmee: "CRITIQUE" });
     await waitFor(() => expect(h.succes).toHaveBeenCalled());
   });
   it("« Annuler » abandonne la confirmation ; rouvrir ne reprend ni l'écart ni la case", async () => {
