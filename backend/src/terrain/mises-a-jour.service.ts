@@ -21,9 +21,10 @@ import { verdictDelegation } from "../governance/delegation.service";
 import { modulesAutorisesDe, moduleAutorise } from "../lib/access";
 import {
   CIBLE_DE_ENTITE, ENTITE_DE_CIBLE, ErreurTerrain, RELEVE_DE_TYPE, TYPE_DE_RELEVE, erreurDeVerdict,
-  diagnosticReleve, estDansLeFutur, officielHorsReleve, releveProposable, TOLERANCE_FUTUR_MS, releveRattacheA, validationDuReleve, valeurAutorisee, verdictDecision, verdictFraicheur, confirmationCouvre,
+  diagnosticReleve, estDansLeFutur, officielHorsReleve, releveProposable, releveRattacheA, validationDuReleve, valeurAutorisee, verdictDecision, verdictFraicheur, confirmationCouvre,
   type Champ, type ConstatValideConnu, type MotifReleve, type OfficielObserve, type Proposition, type ReleveEtat, type TypeCible, type TypeReleve,
 } from "./regles";
+import { referenceDeFraicheur, type TraceEtat } from "./traces.noyau";
 
 type Client = PrismaClient | Prisma.TransactionClient;
 
@@ -101,21 +102,52 @@ function vue(l: LigneMiseAJour, perimee: boolean, etatReleve: EtatReleveVue | nu
 export interface Fraicheur { valideeRecente: ConstatValideConnu | null; officielObserve: OfficielObserve | null }
 export const cleCible = (entityType: string, id: string, champ: string): string => `${entityType}:${id}:${champ}`;
 
+const idsDe = (cibles: ReadonlyArray<{ entityType: string; id: string }>, type: string) => [...new Set(cibles.filter((c) => c.entityType === type).map((c) => c.id))];
+
 /**
- * Pour un ensemble de (cible, champ), ce qui est deja OFFICIEL et DATE : la derniere mise a jour validee, et la ligne de qualite
- * OBSERVED (une inspection, ou une validation precedente). Deux requetes quel que soit le nombre de cibles.
+ * Les traces des champs officiels des cibles (lignes `valeurs_qualite` OBSERVED), avec le resume des inspections qui les ont ecrites, en
+ * UNE requete. Deux lectures successives (la qualite, puis les inspections) coutaient un aller-retour de plus a chaque appel.
+ */
+export async function lireTraces(client: Client, cibles: ReadonlyArray<{ entityType: string; id: string }>): Promise<TraceEtat[]> {
+  if (cibles.length === 0) return [];
+  const troncons = idsDe(cibles, "Troncon");
+  const ouvrages = idsDe(cibles, "Ouvrage");
+  return client.$queryRaw<TraceEtat[]>`
+    SELECT q."entityType", q."entityId", q."champ", q."source", q."methode", q."observedAt", q."observedById",
+           COALESCE(insp."n", 0)::int AS "nInspections", COALESCE(insp."rejetees", 0)::int AS "nRejetees",
+           insp."inspectionId", insp."validationInspection"
+      FROM "valeurs_qualite" q
+      LEFT JOIN LATERAL (
+        SELECT count(*) AS "n", count(*) FILTER (WHERE i."statutValidation" = 'REJETE') AS "rejetees",
+               (array_agg(i."id" ORDER BY COALESCE(i."statutValidation" = 'VALIDE', false) DESC, i."createdAt" DESC))[1] AS "inspectionId",
+               (array_agg(i."statutValidation"::text ORDER BY COALESCE(i."statutValidation" = 'VALIDE', false) DESC, i."createdAt" DESC))[1] AS "validationInspection"
+          FROM "inspections" i
+         WHERE q."source" = 'INSPECTION_TERRAIN' AND i."deletedAt" IS NULL AND i."etatObserve" <> 'NON_EVALUE'
+           AND ((q."entityType" = 'Troncon' AND i."tronconId" = q."entityId") OR (q."entityType" = 'Ouvrage' AND i."ouvrageId" = q."entityId"))
+           AND i."dateInspection" = q."observedAt"
+      ) insp ON q."source" = 'INSPECTION_TERRAIN'
+     WHERE q."statut" = 'OBSERVED'
+       AND ((q."entityType" = 'Troncon' AND q."entityId" = ANY(${troncons}::text[])) OR (q."entityType" = 'Ouvrage' AND q."entityId" = ANY(${ouvrages}::text[])))`;
+}
+
+/**
+ * Pour un ensemble de (cible, champ), ce qui est deja OFFICIEL et DATE : la derniere mise a jour validee, et la trace de qualite (une
+ * inspection, une decision de corridor, une validation precedente ; voir `referenceDeFraicheur`). Deux requetes EN PARALLELE quel que soit
+ * le nombre de cibles. `traces` deja lues par l'appelant (superposition, dernier releve, qui s'en servent aussi pour la provenance) : une
+ * seule requete.
  */
 export async function fraicheurPour(
   client: Client,
   cibles: ReadonlyArray<{ entityType: string; id: string; champ: string }>,
+  traces?: Promise<TraceEtat[]>,
 ): Promise<Map<string, Fraicheur>> {
   const sortie = new Map<string, Fraicheur>();
   for (const c of cibles) sortie.set(cleCible(c.entityType, c.id, c.champ), { valideeRecente: null, officielObserve: null });
   if (cibles.length === 0) return sortie;
-  const troncons = [...new Set(cibles.filter((c) => c.entityType === "Troncon").map((c) => c.id))];
-  const ouvrages = [...new Set(cibles.filter((c) => c.entityType === "Ouvrage").map((c) => c.id))];
+  const troncons = idsDe(cibles, "Troncon");
+  const ouvrages = idsDe(cibles, "Ouvrage");
 
-  const [validees, qualites] = await Promise.all([
+  const [validees, lues] = await Promise.all([
     client.miseAJourTerrain.findMany({
       where: {
         statut: "VALIDE",
@@ -127,111 +159,19 @@ export async function fraicheurPour(
       select: { id: true, tronconId: true, ouvrageId: true, champ: true, constateLe: true },
       orderBy: { constateLe: "desc" },
     }),
-    client.valeurQualite.findMany({
-      where: {
-        statut: "OBSERVED",
-        // Un observedAt posterieur a demain n'est PAS une reference de fraicheur (revue F1, M4) : une horloge fausse ne gele pas le champ.
-        observedAt: { not: null, lte: new Date(Date.now() + TOLERANCE_FUTUR_MS) },
-        OR: [
-          ...(troncons.length ? [{ entityType: "Troncon", entityId: { in: troncons } }] : []),
-          ...(ouvrages.length ? [{ entityType: "Ouvrage", entityId: { in: ouvrages } }] : []),
-        ],
-      },
-      select: { entityType: true, entityId: true, champ: true, observedAt: true, source: true },
-    }),
+    traces ?? lireTraces(client, cibles),
   ]);
   for (const v of validees) {
     const cle = cleCible(v.tronconId ? "Troncon" : "Ouvrage", (v.tronconId ?? v.ouvrageId) as string, v.champ);
     const f = sortie.get(cle);
     if (f && (!f.valideeRecente || f.valideeRecente.constateLe < v.constateLe)) f.valideeRecente = { miseAJourId: v.id, constateLe: v.constateLe };
   }
-  // Une inspection dont TOUS les avis sont REJETE n'est plus une reference : sa ligne OBSERVED ne refuse plus les propositions plus anciennes
-  // (revue F1, M3). Une inspection sans avis, validee ou supprimee garde sa valeur de reference.
-  const delInspection = qualites.filter((q) => q.source === "INSPECTION_TERRAIN" && q.observedAt);
-  const inspections = delInspection.length === 0 ? [] : await client.inspection.findMany({
-    where: {
-      deletedAt: null, etatObserve: { not: "NON_EVALUE" },
-      OR: delInspection.map((q) => (q.entityType === "Troncon" ? { tronconId: q.entityId, dateInspection: q.observedAt as Date } : { ouvrageId: q.entityId, dateInspection: q.observedAt as Date })),
-    },
-    select: { tronconId: true, ouvrageId: true, dateInspection: true, statutValidation: true },
-  });
-  const rejetee = (q: (typeof qualites)[number]) => {
-    if (q.source !== "INSPECTION_TERRAIN" || !q.observedAt) return false;
-    const lignes = inspections.filter((i) => (q.entityType === "Troncon" ? i.tronconId === q.entityId : i.ouvrageId === q.entityId) && i.dateInspection.getTime() === q.observedAt!.getTime());
-    return lignes.length > 0 && lignes.every((i) => i.statutValidation === "REJETE");
-  };
-  for (const q of qualites) {
-    if (rejetee(q)) continue;
-    const f = sortie.get(cleCible(q.entityType, q.entityId, q.champ));
-    if (f && q.observedAt) f.officielObserve = { observedAt: q.observedAt, source: q.source };
-  }
-  return sortie;
-}
-
-// ------------------------------------------------------------------ provenance de l'etat officiel (revue F1, M3 minimal)
-
-/**
- * D'ou vient la valeur officielle de l'etat : une inspection, une validation, une decision de corridor. Une valeur ecrite DIRECTEMENT par
- * une inspection n'a ete validee par aucun tiers : la superposition et le dernier releve le disent, au lieu de la presenter comme officielle
- * au meme titre qu'une valeur validee.
- */
-export interface ProvenanceOfficielle {
-  source: string | null;
-  methode: string | null;
-  observeLe: string | null;
-  observePar: string | null;
-  inspectionId: string | null;
-  /** Avis d'un responsable sur l'inspection qui a ecrit la valeur (route `/v2/inspections/:id/validation`). */
-  validationInspection: "A_VALIDER" | "VALIDE" | "REJETE" | "A_CORRIGER" | null;
-  /** `true` : un tiers a valide (mise a jour validee, avis d'inspection VALIDE) ; `false` : ecrit sans validation ; `null` : non determinable. */
-  valideParUnTiers: boolean | null;
-  mention: string | null;
-}
-
-export const MENTION_INSPECTION_NON_VALIDEE = "Écrit directement par une inspection, non validé par un tiers";
-
-export async function provenancesOfficielles(
-  client: Client,
-  cibles: ReadonlyArray<{ entityType: string; id: string }>,
-): Promise<Map<string, ProvenanceOfficielle>> {
-  const sortie = new Map<string, ProvenanceOfficielle>();
-  if (cibles.length === 0) return sortie;
-  const troncons = [...new Set(cibles.filter((c) => c.entityType === "Troncon").map((c) => c.id))];
-  const ouvrages = [...new Set(cibles.filter((c) => c.entityType === "Ouvrage").map((c) => c.id))];
-  const qualites = await client.valeurQualite.findMany({
-    where: {
-      champ: "etat", statut: "OBSERVED",
-      OR: [
-        ...(troncons.length ? [{ entityType: "Troncon", entityId: { in: troncons } }] : []),
-        ...(ouvrages.length ? [{ entityType: "Ouvrage", entityId: { in: ouvrages } }] : []),
-      ],
-    },
-    select: { entityType: true, entityId: true, source: true, methode: true, observedAt: true, observedById: true },
-  });
-  const delInspection = qualites.filter((q) => q.source === "INSPECTION_TERRAIN" && q.observedAt);
-  const inspections = delInspection.length === 0 ? [] : await client.inspection.findMany({
-    where: {
-      deletedAt: null, etatObserve: { not: "NON_EVALUE" },
-      OR: delInspection.map((q) => (q.entityType === "Troncon" ? { tronconId: q.entityId, dateInspection: q.observedAt as Date } : { ouvrageId: q.entityId, dateInspection: q.observedAt as Date })),
-    },
-    select: { id: true, tronconId: true, ouvrageId: true, dateInspection: true, statutValidation: true },
-    orderBy: { createdAt: "desc" },
-  });
-  for (const q of qualites) {
-    let validation: ProvenanceOfficielle["validationInspection"] = null;
-    let inspectionId: string | null = null;
-    if (q.source === "INSPECTION_TERRAIN" && q.observedAt) {
-      const lignes = inspections.filter((i) => (q.entityType === "Troncon" ? i.tronconId === q.entityId : i.ouvrageId === q.entityId) && i.dateInspection.getTime() === q.observedAt!.getTime());
-      const retenue = lignes.find((i) => i.statutValidation === "VALIDE") ?? lignes[0];
-      validation = (retenue?.statutValidation as ProvenanceOfficielle["validationInspection"]) ?? null;
-      inspectionId = retenue?.id ?? null;
-    }
-    const valide = q.source === "RELEVE_TERRAIN_VALIDE" ? true : q.source === "INSPECTION_TERRAIN" ? validation === "VALIDE" : null;
-    sortie.set(`${q.entityType}:${q.entityId}`, {
-      source: q.source, methode: q.methode, observeLe: q.observedAt?.toISOString() ?? null, observePar: q.observedById, inspectionId,
-      validationInspection: validation, valideParUnTiers: valide,
-      mention: q.source === "INSPECTION_TERRAIN" && validation !== "VALIDE" ? MENTION_INSPECTION_NON_VALIDEE : null,
-    });
+  const maintenant = new Date();
+  for (const t of lues) {
+    const f = sortie.get(cleCible(t.entityType, t.entityId, t.champ));
+    if (!f) continue;
+    const reference = referenceDeFraicheur(t, maintenant);
+    if (reference) f.officielObserve = reference;
   }
   return sortie;
 }
@@ -301,6 +241,70 @@ export function etatDuReleve(r: ReleveLu | null, cible: TypeCible, cibleId: stri
     motif: d.retenu ? null : d.motif,
     explication: d.retenu ? null : d.explication,
   };
+}
+
+/** Une proposition A_VALIDER avec l'etat de son releve d'origine (`null` : il n'existe plus). */
+export interface PropositionEnAttente {
+  id: string;
+  entityType: string;
+  tronconId: string | null;
+  ouvrageId: string | null;
+  champ: string;
+  valeurProposee: string;
+  constateLe: Date;
+  createdAt: Date;
+  releveType: string;
+  releveId: string;
+  auteurId: string;
+  auteurNom: string;
+  releve: ReleveEtat | null;
+}
+
+type LigneProposition = Omit<PropositionEnAttente, "releve"> & {
+  releveExiste: boolean;
+  releveStatut: string | null;
+  releveSupprime: boolean;
+  releveRemplace: boolean;
+  releveTronconId: string | null;
+  releveOuvrageId: string | null;
+  releveChantierId: string | null;
+  releveDeTerrain: boolean;
+};
+
+/**
+ * Chemin d'AFFICHAGE (superposition, dernier releve) : les propositions en attente des cibles et l'etat de leur releve d'origine en UNE
+ * requete, au lieu d'une lecture des propositions puis d'une lecture par type de releve. Les colonnes rendues sont celles de `lireReleves`
+ * (le banc `mises-a-jour-terrain` compare les deux) et le verdict reste `diagnosticReleve`. La VALIDATION, elle, relit le releve par
+ * `lireReleves` sous verrou.
+ */
+export async function lirePropositionsEnAttente(client: Client, cibles: ReadonlyArray<{ entityType: string; id: string }>): Promise<PropositionEnAttente[]> {
+  if (cibles.length === 0) return [];
+  const troncons = idsDe(cibles, "Troncon");
+  const ouvrages = idsDe(cibles, "Ouvrage");
+  const lignes = await client.$queryRaw<LigneProposition[]>`
+    SELECT m."id", m."entityType", m."tronconId", m."ouvrageId", m."champ", m."valeurProposee", m."constateLe", m."createdAt",
+           m."releveType", m."releveId", u."id" AS "auteurId", u."nomComplet" AS "auteurNom",
+           COALESCE(o."id", d."id", i."id", p."id") IS NOT NULL AS "releveExiste",
+           COALESCE(o."statut"::text, d."statutValidation"::text, i."statutValidation"::text, p."statutValidation"::text) AS "releveStatut",
+           COALESCE(o."deletedAt", d."deletedAt", i."deletedAt", p."deletedAt") IS NOT NULL AS "releveSupprime",
+           p."remplaceeLe" IS NOT NULL AS "releveRemplace",
+           COALESCE(o."tronconId", d."tronconId", i."tronconId", p."tronconId") AS "releveTronconId",
+           COALESCE(o."ouvrageId", d."ouvrageId", i."ouvrageId") AS "releveOuvrageId",
+           o."chantierId" AS "releveChantierId",
+           COALESCE(p."origine"::text = 'SAISIE_TERRAIN', TRUE) AS "releveDeTerrain"
+      FROM "mises_a_jour_terrain" m
+      JOIN "users" u ON u."id" = m."auteurId"
+      LEFT JOIN "observations" o ON m."releveType" = 'Observation' AND o."id" = m."releveId"
+      LEFT JOIN "defauts" d ON m."releveType" = 'Defaut' AND d."id" = m."releveId"
+      LEFT JOIN "inspections" i ON m."releveType" = 'Inspection' AND i."id" = m."releveId"
+      LEFT JOIN "portions" p ON m."releveType" = 'Portion' AND p."id" = m."releveId"
+     WHERE m."statut" = 'A_VALIDER' AND (m."tronconId" = ANY(${troncons}::text[]) OR m."ouvrageId" = ANY(${ouvrages}::text[]))`;
+  return lignes.map(({ releveExiste, releveStatut, releveSupprime, releveRemplace, releveTronconId, releveOuvrageId, releveChantierId, releveDeTerrain, ...p }) => ({
+    ...p,
+    releve: releveExiste
+      ? { type: TYPE_DE_RELEVE[p.releveType] ?? "OBSERVATION", statutBrut: releveStatut, supprime: releveSupprime, remplace: releveRemplace, tronconId: releveTronconId, ouvrageId: releveOuvrageId, chantierId: releveChantierId, deTerrain: releveDeTerrain }
+      : null,
+  }));
 }
 
 /** Un INSPECTEUR ne voit que ses releves et ceux de ses missions (meme regle que `/v2/observations` et `/v2/defauts`). */
@@ -684,7 +688,8 @@ export async function lister(
 function estPerimee(l: LigneMiseAJour, fraicheur: Map<string, Fraicheur>): boolean {
   if (l.statut !== "A_VALIDER") return false;
   const f = fraicheur.get(cleCible(l.entityType, (l.tronconId ?? l.ouvrageId) as string, l.champ));
-  return !verdictFraicheur({ constateLe: l.constateLe }, f?.valideeRecente ?? null, f?.officielObserve ?? null).ok;
+  const officiel = officielHorsReleve(f?.officielObserve ?? null, TYPE_DE_RELEVE[l.releveType] ?? "OBSERVATION", l.constateLe);
+  return !verdictFraicheur({ constateLe: l.constateLe }, f?.valideeRecente ?? null, officiel).ok;
 }
 
 export interface DetailMiseAJour extends MiseAJourVue {

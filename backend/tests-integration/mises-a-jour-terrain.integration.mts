@@ -34,6 +34,7 @@ const { lireEtatReseau, lireParBailleur } = await banc.imp("aide-decision/kpi.de
 const { chargerCandidats } = await banc.imp("programmation/moteur.depot");
 const { chargerFaits } = await banc.imp("programmation/priorite.depot");
 const { tronconsService } = await banc.imp("modules/troncons/troncons.service");
+const { lirePropositionsEnAttente, lireReleves, cleReleve } = await banc.imp("terrain/mises-a-jour.service");
 const request = (await import("supertest")).default;
 const app = createApp();
 
@@ -756,7 +757,71 @@ async function main() {
   const drChef = (await get(T.chef, `/api/v2/terrain/troncons/${T19}/dernier-releve`)).body.dernierReleve;
   verifier("R-m11.1 une inspection d'un autre (mission partagee) : le nombre de photos reste, la vignette n'est pas rendue (la route des photos la refuserait) ; un responsable la recoit", drAgent?.nbPhotos === 1 && drAgent.vignette === null && drChef?.vignette?.fichier === "m11.jpg", { drAgent, drChef });
 
-  // @@REVUE@@
+  // ================================================================ P. Chemin d'affichage (une requete jointe) : memes verdicts que la validation
+  console.log("\n== P. chemin d'affichage ==");
+  // Un releve de chaque nature qui cesse d'etre retenu APRES la proposition.
+  const T20 = await mkTr("F1-T20", -11.65, 9.75), T21 = await mkTr("F1-T21", -11.55, 9.75), T22 = await mkTr("F1-T22", -11.45, 9.75);
+  const contP = await mkObs({ agentId: agent.id, observeA: J(2), tronconId: T20, missionId: mission.id, lon: -11.64, lat: 9.75 });
+  const defP = await prisma.defaut.create({ data: { catalogueId: cat.id, observationId: contP.id, tronconId: T20, constateA: J(2), constateParId: agent.id, gravite: 3, missionId: mission.id } });
+  const propP1 = await proposer(T.agent, { cible: { type: "TRONCON", id: T20 }, valeur: "MAUVAIS", releve: { type: "DEFAUT", id: defP.id } });
+  const inspP = await inspectionsService.create({ tronconId: T21, inspecteurId: agent2.id, dateInspection: J(2), etatObserve: "BON", clientInspectionId: randomUUID() }, agent2.id);
+  const propP2 = await proposer(T.agent2, { cible: { type: "TRONCON", id: T21 }, valeur: "MAUVAIS", releve: { type: "INSPECTION", id: inspP.id } });
+  const portP = await prisma.portion.create({ data: { tronconId: T22, debutM: 100, finM: 200, origine: "SAISIE_TERRAIN", source: "roulage:p", observeeLe: J(2), creeParId: agent.id } });
+  const propP3 = await proposer(T.agent, { cible: { type: "TRONCON", id: T22 }, champ: "revetement", valeur: "TERRE", releve: { type: "PORTION", id: portP.id } });
+  const avantP = await Promise.all([supDe(T20), supDe(T21), supDe(T22)]);
+  verifier("P1 defaut, inspection et portion : les trois constats s'affichent tant que leur releve est retenu", [propP1, propP2, propP3].every((x) => x.status === 201) && !!avantP[0]?.champs?.etat && !!avantP[1]?.champs?.etat && !!avantP[2]?.champs?.revetement, avantP);
+  await prisma.defaut.update({ where: { id: defP.id }, data: { statutValidation: "REJETE" } });
+  await prisma.inspection.update({ where: { id: inspP.id }, data: { deletedAt: new Date() } });
+  await prisma.portion.update({ where: { id: portP.id }, data: { origine: "IMPORT" } });
+  const apresP = await Promise.all([supDe(T20), supDe(T21), supDe(T22), supDe(T7), supDe(T4)]);
+  verifier("P2 releve rejete (defaut), supprime (inspection), hors terrain (portion), rattache ailleurs (T7), remplace (portion de T4) : aucun constat affiche",
+    !apresP[0]?.champs?.etat && !apresP[1]?.champs?.etat && !apresP[2]?.champs?.revetement && !apresP[3]?.champs?.etat && apresP[4]?.champs?.revetement?.miseAJourId !== propM1e.body.id, apresP);
+  const drP = (await get(T.chef, `/api/v2/terrain/troncons/${T20}/dernier-releve`)).body;
+  verifier("P3 le dernier releve n'affiche pas non plus un constat dont le releve est rejete ; la proposition reste comptee en attente", drP.constats?.etat === null && drP.propositionsEnAttente === 1, drP.constats);
+
+  // La requete jointe de l'affichage rend, proposition par proposition, ce que rend la lecture par type utilisee a la validation.
+  const enAttente = await prisma.miseAJourTerrain.findMany({ where: { statut: "A_VALIDER" }, select: { entityType: true, tronconId: true, ouvrageId: true } });
+  const jointes = await lirePropositionsEnAttente(prisma, enAttente.map((m: { entityType: string; tronconId: string | null; ouvrageId: string | null }) => ({ entityType: m.entityType, id: (m.tronconId ?? m.ouvrageId) as string })));
+  const natureDe: Record<string, string> = { Observation: "OBSERVATION", Defaut: "DEFAUT", Inspection: "INSPECTION", Portion: "PORTION" };
+  const parType = await lireReleves(prisma, jointes.map((p: any) => ({ type: natureDe[p.releveType], id: p.releveId })));
+  const champsDuReleve = (r: any) => (r ? [r.type, r.statutBrut, r.supprime, r.remplace, r.tronconId, r.ouvrageId, r.chantierId, r.deTerrain] : null);
+  const ecarts = jointes.filter((p: any) => JSON.stringify(champsDuReleve(p.releve)) !== JSON.stringify(champsDuReleve(parType.get(cleReleve(natureDe[p.releveType], p.releveId)) ?? null)));
+  verifier("P4 requete jointe = lecture par type pour chaque proposition en attente (quatre natures de releve couvertes)", jointes.length === enAttente.length && ecarts.length === 0 && new Set(jointes.map((p: any) => p.releveType)).size === 4, { attendu: enAttente.length, lu: jointes.length, natures: [...new Set(jointes.map((p: any) => p.releveType))], ecarts: ecarts.slice(0, 3) });
+
+  // Traces de qualite lues en une requete avec le resume des inspections : choix de l'inspection de reference et rejet PARTIEL.
+  const T23 = await mkTr("F1-T23", -11.35, 9.75);
+  const dateP = J(1);
+  const inspValidee = await inspectionsService.create({ tronconId: T23, inspecteurId: agent2.id, dateInspection: dateP, etatObserve: "BON", clientInspectionId: randomUUID() }, agent2.id);
+  const inspRejetee = await inspectionsService.create({ tronconId: T23, inspecteurId: agent2.id, dateInspection: dateP, etatObserve: "BON", clientInspectionId: randomUUID() }, agent2.id);
+  await prisma.inspection.update({ where: { id: inspValidee.id }, data: { statutValidation: "VALIDE" } });
+  await prisma.inspection.update({ where: { id: inspRejetee.id }, data: { statutValidation: "REJETE" } });
+  const obsP5 = await mkObs({ agentId: agent.id, observeA: J(0.5), tronconId: T23, missionId: mission.id, lon: -11.34, lat: 9.75 });
+  const obsP5old = await mkObs({ agentId: agent.id, observeA: J(3), tronconId: T23, missionId: mission.id, lon: -11.34, lat: 9.75 });
+  await proposer(T.agent, { cible: { type: "TRONCON", id: T23 }, valeur: "MAUVAIS", releve: { type: "OBSERVATION", id: obsP5.id } });
+  const provP = (await supDe(T23))?.etatOfficielProvenance;
+  const refusP = await proposer(T.agent, { cible: { type: "TRONCON", id: T23 }, valeur: "CRITIQUE", releve: { type: "OBSERVATION", id: obsP5old.id } });
+  verifier("P5 deux inspections a la meme date : la provenance retient celle qui est VALIDE (meme plus ancienne) ; un rejet PARTIEL laisse la reference de fraicheur",
+    provP?.inspectionId === inspValidee.id && provP.validationInspection === "VALIDE" && provP.valideParUnTiers === true && provP.mention === null && refusP.status === 409 && refusP.body.code === "OFFICIEL_PLUS_RECENT", { provP, refus: refusP.body });
+  await sql(`UPDATE valeurs_qualite SET "observedAt" = NULL WHERE "entityType" = 'Troncon' AND "entityId" = $1 AND champ = 'etat'`, T23);
+  const provSansDate = (await supDe(T23))?.etatOfficielProvenance;
+  const sansDate = await proposer(T.agent, { cible: { type: "TRONCON", id: T23 }, valeur: "CRITIQUE", releve: { type: "OBSERVATION", id: obsP5old.id } });
+  verifier("P6 une trace sans date garde sa provenance (observeLe null) et ne sert pas de reference de fraicheur", provSansDate?.source === "INSPECTION_TERRAIN" && provSansDate.observeLe === null && provSansDate.inspectionId === null && sansDate.status === 201, { provSansDate, sansDate: sansDate.body });
+
+  // L'inspection qui a elle-meme ecrit l'officiel : sa trace ne perime pas sa propre proposition, ni a l'affichage ni dans les listes.
+  const T24 = await mkTr("F1-T24", -11.25, 9.75);
+  const inspE = await inspectionsService.create({ tronconId: T24, inspecteurId: agent2.id, dateInspection: J(2), etatObserve: "BON", clientInspectionId: randomUUID() }, agent2.id);
+  const propE = await proposer(T.agent2, { cible: { type: "TRONCON", id: T24 }, valeur: "MAUVAIS", releve: { type: "INSPECTION", id: inspE.id } });
+  const supE = await supDe(T24);
+  verifier("P7 proposition fondee sur l'inspection qui a ecrit l'officiel : affichee comme constat non valide dans la superposition",
+    propE.status === 201 && supE?.champs?.etat?.miseAJourId === propE.body.id && supE.etatOfficiel === "BON" && supE.etatConstate === "MAUVAIS" && supE.constateNonValide === true && supE.etatOfficielProvenance?.source === "INSPECTION_TERRAIN", { prop: propE.body, supE });
+  const detailE = await miseAJour(propE.body.id);
+  const listeE = (await get(T.chef, `/api/v2/terrain/mises-a-jour?cibleType=TRONCON&cibleId=${T24}`)).body.items?.[0];
+  const drE = (await get(T.chef, `/api/v2/terrain/troncons/${T24}/dernier-releve`)).body;
+  verifier("P8 ... ni perimee dans la liste et le detail, et presente dans le dernier releve", detailE.perimee === false && listeE?.id === propE.body.id && listeE.perimee === false && drE.constats?.etat?.miseAJourId === propE.body.id, { detail: detailE.perimee, liste: listeE?.perimee, dr: drE.constats });
+  await inspectionsService.create({ tronconId: T24, inspecteurId: agent2.id, dateInspection: J(1), etatObserve: "BON", clientInspectionId: randomUUID() }, agent2.id);
+  const apresE = await miseAJour(propE.body.id);
+  verifier("P9 une inspection PLUS RECENTE la perime : elle disparait de la superposition et la validation est refusee (409)",
+    apresE.perimee === true && !(await supDe(T24))?.champs?.etat && (await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propE.body.id}/valider`, {})).status === 409, apresE);
 
   // ================================================================ M. Volume
   console.log("\n== M. volume (poste de developpement, base fraiche) ==");
@@ -789,5 +854,6 @@ try {
 } finally {
   conclure();
   await prisma.$disconnect();
-  await banc.fermer();
+  // TERRAIN_GARDER=1 : conserve le clone et ses donnees (mesures A/B : tests-integration/perf/terrain-lectures.mts).
+  if (process.env.TERRAIN_GARDER !== "1") await banc.fermer();
 }

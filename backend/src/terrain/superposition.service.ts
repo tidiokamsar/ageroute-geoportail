@@ -12,8 +12,9 @@
 
 import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
-import { choisirConstatAffiche, type Champ, type Emprise } from "./regles";
-import { cleCible, cleReleve, etatDuReleve, fraicheurPour, lireReleves, provenancesOfficielles, type ProvenanceOfficielle } from "./mises-a-jour.service";
+import { choisirConstatAffiche, diagnosticReleve, TYPE_DE_RELEVE, type Champ, type Emprise } from "./regles";
+import { cleCible, fraicheurPour, lirePropositionsEnAttente, lireTraces } from "./mises-a-jour.service";
+import { provenancesDepuis, type ProvenanceOfficielle, type TraceEtat } from "./traces.noyau";
 
 export interface ConstatAffiche {
   miseAJourId: string;
@@ -36,37 +37,26 @@ export interface CibleLue {
 }
 
 const TYPE_DE_RELEVE_EN_MAJUSCULES = (t: string) => t.toUpperCase();
-const TYPES_PAR_NOM: Record<string, "OBSERVATION" | "DEFAUT" | "INSPECTION" | "PORTION"> = { Observation: "OBSERVATION", Defaut: "DEFAUT", Inspection: "INSPECTION", Portion: "PORTION" };
 
 /**
  * Le constat affiche de chaque champ de chaque cible : les propositions A_VALIDER non perimees, la plus recente par date de constat
- * (regle `choisirConstatAffiche`). Trois requetes quel que soit le nombre de cibles.
+ * (regle `choisirConstatAffiche`). Trois requetes EN PARALLELE quel que soit le nombre de cibles (deux si l'appelant fournit `traces`,
+ * qu'il lit aussi pour la provenance).
  */
-export async function constatsAffiches(cibles: readonly CibleLue[], voir: { gestion: boolean; userId: string }): Promise<Map<string, Partial<Record<Champ, ConstatAffiche>>>> {
+export async function constatsAffiches(
+  cibles: readonly CibleLue[],
+  voir: { gestion: boolean; userId: string },
+  traces?: Promise<TraceEtat[]>,
+): Promise<Map<string, Partial<Record<Champ, ConstatAffiche>>>> {
   const sortie = new Map<string, Partial<Record<Champ, ConstatAffiche>>>();
   if (cibles.length === 0) return sortie;
-  const troncons = cibles.filter((c) => c.entityType === "Troncon").map((c) => c.id);
-  const ouvrages = cibles.filter((c) => c.entityType === "Ouvrage").map((c) => c.id);
 
-  const propositions = await prisma.miseAJourTerrain.findMany({
-    where: {
-      statut: "A_VALIDER",
-      OR: [...(troncons.length ? [{ tronconId: { in: troncons } }] : []), ...(ouvrages.length ? [{ ouvrageId: { in: ouvrages } }] : [])],
-    },
-    select: {
-      id: true, entityType: true, tronconId: true, ouvrageId: true, champ: true, valeurProposee: true, constateLe: true, createdAt: true,
-      releveType: true, releveId: true, auteur: { select: { id: true, nomComplet: true } },
-    },
-  });
-  if (propositions.length === 0) return sortie;
-
+  const [propositions, fraicheur] = await Promise.all([
+    lirePropositionsEnAttente(prisma, cibles),
+    fraicheurPour(prisma, cibles.flatMap((c) => Object.keys(c.officiel).map((champ) => ({ entityType: c.entityType, id: c.id, champ }))), traces),
+  ]);
   // Un constat dont le releve a ete rejete, supprime ou rattache ailleurs ne s'affiche plus : meme regle que la validation (409).
-  const releves = await lireReleves(prisma, propositions.map((p) => ({ type: TYPES_PAR_NOM[p.releveType] ?? "OBSERVATION", id: p.releveId })));
-  const retenues = propositions.filter((p) => etatDuReleve(
-    releves.get(cleReleve(TYPES_PAR_NOM[p.releveType] ?? "OBSERVATION", p.releveId)) ?? null,
-    p.entityType === "Ouvrage" ? "OUVRAGE" : "TRONCON",
-    (p.tronconId ?? p.ouvrageId) as string,
-  ).retenu);
+  const retenues = propositions.filter((p) => diagnosticReleve(p.releve, p.entityType === "Ouvrage" ? "OUVRAGE" : "TRONCON", (p.tronconId ?? p.ouvrageId) as string).retenu);
   if (retenues.length === 0) return sortie;
 
   const parCle = new Map<string, { entityType: string; id: string; champ: string; liste: typeof propositions }>();
@@ -75,12 +65,11 @@ export async function constatsAffiches(cibles: readonly CibleLue[], voir: { gest
     const cle = cleCible(p.entityType, id, p.champ);
     (parCle.get(cle) ?? parCle.set(cle, { entityType: p.entityType, id, champ: p.champ, liste: [] }).get(cle)!).liste.push(p);
   }
-  const fraicheur = await fraicheurPour(prisma, [...parCle.values()].map(({ entityType, id, champ }) => ({ entityType, id, champ })));
 
   const officiels = new Map(cibles.map((c) => [`${c.entityType}:${c.id}`, c.officiel]));
   for (const [cle, { entityType, id, champ, liste }] of parCle) {
     const choix = choisirConstatAffiche(
-      liste.map((p) => ({ id: p.id, valeur: p.valeurProposee, constateLe: p.constateLe, creeLe: p.createdAt })),
+      liste.map((p) => ({ id: p.id, valeur: p.valeurProposee, constateLe: p.constateLe, creeLe: p.createdAt, releve: TYPE_DE_RELEVE[p.releveType] ?? "OBSERVATION" })),
       fraicheur.get(cle) ?? { valideeRecente: null, officielObserve: null },
     );
     if (!choix.affiche) continue;
@@ -92,8 +81,8 @@ export async function constatsAffiches(cibles: readonly CibleLue[], voir: { gest
       valeurOfficielle: officiels.get(`${entityType}:${id}`)?.[champ as Champ] ?? null,
       valeurConstatee: p.valeurProposee,
       constateLe: p.constateLe.toISOString(),
-      constatePar: voir.gestion || p.auteur.id === voir.userId ? { id: p.auteur.id, nom: p.auteur.nomComplet } : null,
-      source: { type: TYPE_DE_RELEVE_EN_MAJUSCULES(p.releveType), id: voir.gestion || p.auteur.id === voir.userId ? p.releveId : null },
+      constatePar: voir.gestion || p.auteurId === voir.userId ? { id: p.auteurId, nom: p.auteurNom } : null,
+      source: { type: TYPE_DE_RELEVE_EN_MAJUSCULES(p.releveType), id: voir.gestion || p.auteurId === voir.userId ? p.releveId : null },
       validation: "A_VALIDER",
       autresPropositions: choix.autres,
     };
@@ -172,10 +161,10 @@ export async function superposition(options: OptionsSuperposition): Promise<{ el
     ...troncons.map((t): CibleLue => ({ entityType: "Troncon", id: t.id, officiel: { etat: t.etat, revetement: t.revetement } })),
     ...ouvrages.map((o): CibleLue => ({ entityType: "Ouvrage", id: o.id, officiel: { etat: o.etat } })),
   ];
-  const [constats, provenances] = await Promise.all([
-    constatsAffiches(lues, options.voir),
-    provenancesOfficielles(prisma, lues.map((c) => ({ entityType: c.entityType, id: c.id }))),
-  ]);
+  // Une seule lecture des traces, pour la fraicheur des constats ET la provenance de la valeur officielle.
+  const traces = lireTraces(prisma, lues);
+  const [constats, lignesTraces] = await Promise.all([constatsAffiches(lues, options.voir, traces), traces]);
+  const provenances = provenancesDepuis(lignesTraces);
 
   const elements: ElementSuperpose[] = [];
   for (const c of page) {

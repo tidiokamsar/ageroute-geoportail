@@ -354,6 +354,8 @@ export interface PropositionAffichable {
   valeur: string;
   constateLe: Date;
   creeLe: Date;
+  /** Nature du releve d'origine : une inspection ne se perime pas par sa propre trace (`officielHorsReleve`). */
+  releve: TypeReleve;
 }
 
 /**
@@ -367,7 +369,8 @@ export function choisirConstatAffiche<T extends PropositionAffichable>(
   propositions: readonly T[],
   fraicheur: { valideeRecente: ConstatValideConnu | null; officielObserve: OfficielObserve | null },
 ): { affiche: T | null; autres: number; perimees: number } {
-  const vivantes = propositions.filter((p) => verdictFraicheur(p, fraicheur.valideeRecente, fraicheur.officielObserve).ok);
+  // Meme regle qu'a la proposition et a la validation.
+  const vivantes = propositions.filter((p) => verdictFraicheur(p, fraicheur.valideeRecente, officielHorsReleve(fraicheur.officielObserve, p.releve, p.constateLe)).ok);
   const trie = [...vivantes].sort((a, b) =>
     b.constateLe.getTime() - a.constateLe.getTime()
     || b.creeLe.getTime() - a.creeLe.getTime()

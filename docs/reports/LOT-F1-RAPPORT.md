@@ -102,7 +102,7 @@ Restent ouverts, et pourquoi :
 ### 8.3 Limites des corrections
 
 - La comparaison-échange explique un écart par une trace datée plus ancienne que le constat. Un écrivain qui modifierait la colonne SANS trace alors qu'une trace ancienne existe passerait pour expliqué. Les écrivains connus (inspections, validation, `bulk-etat`, fiche via la fabrique CRUD) en laissent une.
-- `provenancesOfficielles` retrouve l'inspection par sa date exacte et sa cible : deux inspections de même date sont indiscernables (l'avis `VALIDE` l'emporte).
+- La provenance (`traces.noyau.ts`) retrouve l'inspection par sa date exacte et sa cible : deux inspections de même date sont indiscernables (l'avis `VALIDE` l'emporte).
 - La superposition ne montre la provenance que des cibles qui ont un constat : une couche carte « états écrits par inspection non validée » sans proposition n'existe pas.
 - `bulk-etat` compte désormais comme « observé » dans les KPI de provenance et la programmation (comme une saisie dans la fiche).
 - Comportement existant modifié, à annoncer : `POST /api/inspections` refuse une date au-delà de demain ; une inspection plus ancienne que l'officiel n'écrit plus l'état.
@@ -136,3 +136,31 @@ Mutations après corrections (chacune restaurée par `git checkout`, arbre vide 
 | M2, trace de `bulk-etat` | banc : R-M2.1, R-M2.2 ; 2 tests unitaires |
 
 Volume mesuré pendant ces vérifications, sur une machine chargée par les conteneurs d'autres travaux : carte petite emprise 880 ms, grande emprise 1 954 ms, dernier relevé 1 137 ms, superposition 1 104 ms. Les chiffres de la section 2 (39, 163, 61, 41 ms) avaient été pris au repos, avant les corrections. Les corrections ajoutent des requêtes à ces lectures (état des relevés, provenance) et je n'ai PAS refait la mesure au repos : on ne peut pas dire quelle part de l'écart vient de la charge.
+
+### 8.6 Performance des lectures après corrections (29/11/2026)
+
+Signalement : sur la même machine, banc du lot à 30 000 observations, avant corrections (d2e9b62) carte petite emprise 98 ms, grande 506 ms, dernier relevé 489 ms, superposition 145 ms ; après (342c135) 1 273, 1 318, 1 346 et 302 ms.
+
+**Méthode.** `tests-integration/perf/terrain-lectures.mts` : les versions sont interrogées EN ALTERNANCE dans la même boucle, sur la même base (30 000 observations, `VACUUM ANALYZE`), à travers `createApp()` ; médiane et nombre d'opérations Prisma par appel. Le banc, lui, ne mesure chaque lecture qu'UNE fois, juste après l'insertion massive : sur cette machine chargée, ses chiffres varient d'un facteur 3 à 6 d'une passe à l'autre.
+
+**Constats.**
+
+- Carte : le x13 n'est pas dû au code. Entre d2e9b62 et 342c135, le SQL de la carte est le même (seul l'ordre PAR DÉFAUT change, la carte passe un ordre explicite) et la migration ne change que des actions `ON UPDATE` de clés étrangères, aucun index. 9 opérations avant, 9 après, mêmes temps en alternance. L'écart mesuré n'a pas été reproduit ; la charge et le cache au moment de la mesure unique sont l'explication probable, non démontrée.
+- Dernier relevé et superposition : régression réelle, plus modeste. Une lecture par type de relevé (jusqu'à quatre), une seconde lecture de `valeurs_qualite` et des inspections pour la provenance, en partie en série : 15 puis 17 opérations (dernier relevé), 8 puis 15 (superposition).
+
+**Correction** (chemin d'AFFICHAGE seulement) : les propositions en attente et l'état de leur relevé en une requête jointe ; une seule lecture des traces de qualité avec le résumé des inspections, partagée entre fraîcheur et provenance ; lectures indépendantes en parallèle. La règle reste `diagnosticReleve`. La VALIDATION relit toujours le relevé par `lireReleves` et la cible sous verrou. Filtre des relevés non retenus, périmètre et non-contamination inchangés. Les deux nouvelles requêtes passent par des index (`EXPLAIN` sur base vide, parcours séquentiel désactivé : plan possible, pas plan de production).
+
+| Médiane (passe 1 de 21 répétitions / passe 2 de 31) | avant corrections | après revue | optimisé | opérations |
+|---|---|---|---|---|
+| Carte petite emprise | 290 / 56 ms | 250 / 56 ms | 318 / 65 ms | 9 / 9 / 9 |
+| Carte grande emprise | 732 / 926 ms | 858 / 982 ms | 773 / 803 ms | 9 / 9 / 9 |
+| Dernier relevé | 92 / 119 ms | 94 / 124 ms | 74 / 107 ms | 15 / 17 / 15 |
+| Superposition | 58 / 74 ms | 73 / 92 ms | 49 / 58 ms | 8 / 15 / 8 |
+
+La passe 1 de la carte petite emprise est bruitée (minimum 72, 63 et 62 ms ; passe 2 : 42, 43 et 38 ms) : même chemin dans les trois versions. La superposition d'avant les corrections rend 11 éléments contre 7 ensuite : elle montrait des constats dont le relevé n'était plus retenu.
+
+**Preuves.** Section P du banc (P1 à P6) : constats masqués quand le relevé est rejeté, supprimé, remplacé, hors terrain ou rattaché ailleurs ; requête jointe identique à `lireReleves` pour chaque proposition en attente ; choix de l'inspection de référence, rejet partiel, trace sans date. Mutations (restaurées) : filtre des relevés non retenus retiré, détecté par R-M1.1, R-M1.5, P2, P3 ; colonne « remplacé » de la requête jointe neutralisée, par P4 ; choix de l'inspection de référence sans la priorité à l'avis VALIDE, par P5.
+
+**Après optimisation.** Banc du lot à 30 000 observations : **195/195** ; mesure unique du banc : carte petite emprise 953 ms, grande 1 877 ms, dernier relevé 499 ms, superposition 97 ms. Un premier passage, processeur à 100 %, avait donné 193/195 (le cas P1 mal construit, et la grande emprise à 3 133 ms pour un seuil de 3 000). `tsc --noEmit` propre. Suite backend complète : 308 fichiers, 6 520 tests passés, 0 échec.
+
+**Constat signalé puis corrigé (29/11/2026).** Une proposition fondée sur une inspection qui avait elle-même écrit la valeur officielle était acceptée et validable, mais masquée de la superposition et marquée `perimee` : la trace de cette inspection n'était écartée qu'à la proposition et à la validation. `officielHorsReleve` s'applique maintenant aussi dans `choisirConstatAffiche` et `estPerimee`. Une inspection plus récente, une mise à jour validée de même date ou une autre source gardent leur effet. Avant correction, le test unitaire ajouté et les vérifications P1, P7 et P8 du banc échouaient ; après : banc **198/198**. Mutation (`estPerimee` seul revenu à l'ancienne règle, restaurée) : détectée par P8 seul (hors V1 et V2, dus au volume réduit à 100). Suite backend : 308 fichiers, 6 521 tests passés ; `tsc --noEmit` propre.
