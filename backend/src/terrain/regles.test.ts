@@ -3,6 +3,7 @@ import {
   CHAMPS_PAR_CIBLE, VALEURS_PAR_CHAMP, champAutorise, choisirConstatAffiche, decoderCurseurDate, encoderCurseurDate, estDansLeFutur,
   rangDeClassement, lireDepuis, lireEmprise, plusRecent, releveAffichable, releveProposable, schemaProposition, validationDuReleve,
   valeurAutorisee, verdictDecision, verdictFraicheur, STATUT_HTTP, ErreurTerrain, diagnosticReleve, officielHorsReleve, texteLibre,
+  type ReleveEtat,
 } from "./regles";
 
 const D = (s: string) => new Date(s);
@@ -264,7 +265,7 @@ describe("curseurs, emprise, fenetre", () => {
 });
 
 describe("le releve d'origine est relu a la decision (revue F1, M1)", () => {
-  const ok = { type: "OBSERVATION" as const, statutBrut: "PROPOSEE", supprime: false, remplace: false, tronconId: "t-1", ouvrageId: null, chantierId: null, deTerrain: true };
+  const ok: ReleveEtat = { type: "OBSERVATION", statutBrut: "PROPOSEE", supprime: false, remplace: false, tronconId: "t-1", ouvrageId: null, chantierId: null, deTerrain: true };
 
   it("un releve intact et rattache fonde encore la mise a jour", () => {
     expect(diagnosticReleve(ok, "TRONCON", "t-1")).toEqual({ retenu: true });
@@ -272,7 +273,7 @@ describe("le releve d'origine est relu a la decision (revue F1, M1)", () => {
   });
 
   it("rejete, supprime, remplace, brouillon, a corriger, importe, rattache ailleurs : plus retenu, avec son motif et une explication", () => {
-    const cas: Array<[Partial<typeof ok>, string]> = [
+    const cas: Array<[Partial<ReleveEtat>, string]> = [
       [{ statutBrut: "REJETEE" }, "RELEVE_REJETE"],
       [{ supprime: true }, "RELEVE_SUPPRIME"],
       [{ type: "PORTION", statutBrut: "A_VALIDER", remplace: true }, "PORTION_REMPLACEE"],
