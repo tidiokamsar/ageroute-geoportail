@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { Camera, Loader2, WifiOff } from "lucide-react";
 import { Checkbox } from "../../components/ui/checkbox";
 import { cn } from "@/lib/utils";
@@ -5,7 +6,8 @@ import { PanneauRefusDroits } from "../../components/session/PanneauRefusDroits"
 import { PropositionsLocales } from "../../components/terrain/PropositionsLocales";
 import { useEnLigne } from "../../lib/terrainHooks";
 import {
-  FENETRES_JOURS, LIBELLE_NATURE, ZOOM_MINIMUM_RELEVES, jour, libelleEpingle, type Epingle, type FenetreJours,
+  FENETRES_JOURS, LIBELLE_NATURE, ZOOM_MINIMUM_RELEVES, jour, libelleEpingle, nomElement, phrasesSuperposition,
+  type ElementSuperposition, type Epingle, type FenetreJours,
 } from "../../lib/terrain";
 import type { EtatCoucheReleves } from "./ReleveTerrainLayer";
 import { COULEUR_NATURE, LETTRE_NATURE } from "./symbolesReleves";
@@ -14,8 +16,9 @@ import { COULEUR_NATURE, LETTRE_NATURE } from "./symbolesReleves";
  * Contenu de la rubrique « Relevés terrain » du panneau des couches.
  *
  * Tout ce que la couche ne peut pas dire sur la carte est dit ICI, en texte : zoom insuffisant, chargement, erreur (avec reprise),
- * vue trop chargée, hors ligne, vide. Et la liste des relevés de la vue est l'ÉQUIVALENT CLAVIER des épingles : chaque relevé est un
- * bouton, atteignable sans la souris, qui ouvre le même volet.
+ * vue trop chargée, hors ligne, vide. Et deux listes sont l'ÉQUIVALENT CLAVIER de ce que la carte dessine : les relevés de la vue
+ * (les épingles) et les constats non validés (la superposition). Chaque ligne est un bouton, atteignable sans la souris, qui ouvre le
+ * même volet ou la même fiche ; les listes se paginent, aucun élément chargé n'en est exclu.
  */
 
 export interface EtatSuperposition {
@@ -29,7 +32,51 @@ export interface EtatSuperposition {
   partiel: boolean;
 }
 
-const TAILLE_LISTE = 25;
+const TAILLE_PAGE = 25;
+
+const CLASSE_LIGNE = "flex w-full items-start gap-2 px-2 py-1.5 text-left text-[11px] hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-navy";
+
+/** Liste repliable, paginée sans limite : « Voir la suite » ajoute une page et porte le focus sur sa première ligne. */
+function ListePaginee<T>({ titre, nom, quoi, elements, cle, ligne }: {
+  titre: string;
+  nom: string;
+  /** « relevés », « constats » : nomme le bouton de la suite. */
+  quoi: string;
+  elements: T[];
+  cle: (e: T) => string;
+  ligne: (e: T) => React.ReactNode;
+}) {
+  const [nb, setNb] = useState(TAILLE_PAGE);
+  const liste = useRef<HTMLUListElement>(null);
+  const aFocaliser = useRef<number | null>(null);
+  useEffect(() => {
+    if (aFocaliser.current === null) return;
+    liste.current?.children[aFocaliser.current]?.querySelector("button")?.focus();
+    aFocaliser.current = null;
+  }, [nb]);
+
+  return (
+    <details className="rounded-md border border-gray-200">
+      <summary className="cursor-pointer px-2 py-1 text-[11px] font-semibold text-navy focus:outline-none focus-visible:ring-2 focus-visible:ring-navy">{titre} ({elements.length})</summary>
+      <ul ref={liste} aria-label={nom} className="max-h-56 divide-y divide-gray-100 overflow-y-auto">
+        {elements.slice(0, nb).map((e) => <li key={cle(e)}>{ligne(e)}</li>)}
+      </ul>
+      {elements.length > nb && (
+        <div className="flex flex-wrap items-center justify-between gap-1 border-t border-gray-100 px-2 py-1 text-[11px] text-gray-700">
+          <span>{nb} affichés sur {elements.length}</span>
+          <button
+            type="button"
+            aria-label={`Voir la suite des ${quoi}`}
+            onClick={() => { aFocaliser.current = nb; setNb(nb + TAILLE_PAGE); }}
+            className="font-semibold text-navy underline focus:outline-none focus-visible:ring-2 focus-visible:ring-navy"
+          >
+            Voir la suite
+          </button>
+        </div>
+      )}
+    </details>
+  );
+}
 
 function Case({ coche, onChange, children, aide }: { coche: boolean; onChange: (v: boolean) => void; children: React.ReactNode; aide?: string }) {
   return (
@@ -45,7 +92,13 @@ function Case({ coche, onChange, children, aide }: { coche: boolean; onChange: (
 
 export function PanneauReleves({
   compteId, curseurActif = false, peutVoirReleves, actif, onActif, fenetre, onFenetre, substituer, onSubstituer, etat, superposition, selectionId, onChoisirEpingle, onReessayer,
+  constats = [], onChoisirConstat, constatOuvrable,
 }: {
+  /** Éléments de la superposition, pour la liste (équivalent clavier des pastilles). */
+  constats?: ElementSuperposition[];
+  onChoisirConstat?: (e: ElementSuperposition) => void;
+  /** Faux si la carte chargée ne porte pas la cible et ne peut pas en ouvrir la fiche : la ligne est alors du texte. */
+  constatOuvrable?: (e: ElementSuperposition) => boolean;
   /** Compte courant : les propositions mises en quarantaine sur cet appareil (droits modifiés) ne sont montrées qu'à lui. */
   compteId?: string;
   /** Curseur temporel allumé : la superposition d'aujourd'hui n'est pas posée sur une date passée, et le panneau le dit. */
@@ -118,6 +171,26 @@ export function PanneauReleves({
             </p>
           )}
 
+          {!curseurActif && onChoisirConstat && constats.length > 0 && (
+            <ListePaginee
+              titre="Liste des constats non validés" nom="Constats non validés" quoi="constats"
+              elements={constats} cle={(e) => `${e.entite}-${e.id}`}
+              ligne={(e) => {
+                const contenu = (
+                  <span className="min-w-0">
+                    <span className="block font-semibold text-gray-900">{e.entite === "TRONCON" ? "Tronçon" : "Ouvrage"} · {nomElement(e)}</span>
+                    {phrasesSuperposition(e).map((p) => <span key={p} className="block text-gray-700">{p}</span>)}
+                  </span>
+                );
+                return constatOuvrable && !constatOuvrable(e) ? (
+                  <div className="px-2 py-1.5 text-[11px]">{contenu}<span className="block italic text-gray-700">Fiche indisponible : élément absent de la carte chargée.</span></div>
+                ) : (
+                  <button type="button" onClick={() => onChoisirConstat(e)} className={CLASSE_LIGNE}>{contenu}</button>
+                );
+              }}
+            />
+          )}
+
           {peutVoirReleves && etat && (
             <div className="space-y-1">
               {!etat.zoomSuffisant && (
@@ -143,27 +216,20 @@ export function PanneauReleves({
               )}
 
               {epingles.length > 0 && (
-                <details className="rounded-md border border-gray-200">
-                  <summary className="cursor-pointer px-2 py-1 text-[11px] font-semibold text-navy focus:outline-none focus-visible:ring-2 focus-visible:ring-navy">Liste des relevés de la vue ({epingles.length})</summary>
-                  <ul aria-label="Relevés de la vue" className="max-h-56 divide-y divide-gray-100 overflow-y-auto">
-                    {epingles.slice(0, TAILLE_LISTE).map((e) => (
-                      <li key={`${e.nature}-${e.id}`}>
-                        <button
-                          type="button" onClick={() => onChoisirEpingle(e)} aria-current={e.id === selectionId ? "true" : undefined}
-                          className="flex w-full items-start gap-2 px-2 py-1.5 text-left text-[11px] hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-navy"
-                        >
-                          <span aria-hidden="true" style={{ borderColor: COULEUR_NATURE[e.nature], color: COULEUR_NATURE[e.nature] }} className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border-2 text-[10px] font-bold">{LETTRE_NATURE[e.nature]}</span>
-                          <span className="min-w-0">
-                            <span className="block font-semibold text-gray-900">{LIBELLE_NATURE[e.nature]} · {jour(e.constateLe)}</span>
-                            <span className="block text-gray-700">{libelleEpingle(e)}</span>
-                          </span>
-                          {e.nbPhotos > 0 && <Camera className="ml-auto mt-0.5 h-3.5 w-3.5 shrink-0 text-gray-600" aria-hidden="true" />}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                  {epingles.length > TAILLE_LISTE && <p className="px-2 py-1 text-[11px] text-gray-700">{TAILLE_LISTE} premiers sur {epingles.length} : les autres sont sur la carte.</p>}
-                </details>
+                <ListePaginee
+                  titre="Liste des relevés de la vue" nom="Relevés de la vue" quoi="relevés"
+                  elements={epingles} cle={(e) => `${e.nature}-${e.id}`}
+                  ligne={(e) => (
+                    <button type="button" onClick={() => onChoisirEpingle(e)} aria-current={e.id === selectionId ? "true" : undefined} className={CLASSE_LIGNE}>
+                      <span aria-hidden="true" style={{ borderColor: COULEUR_NATURE[e.nature], color: COULEUR_NATURE[e.nature] }} className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border-2 text-[10px] font-bold">{LETTRE_NATURE[e.nature]}</span>
+                      <span className="min-w-0">
+                        <span className="block font-semibold text-gray-900">{LIBELLE_NATURE[e.nature]} · {jour(e.constateLe)}</span>
+                        <span className="block text-gray-700">{libelleEpingle(e)}</span>
+                      </span>
+                      {e.nbPhotos > 0 && <Camera className="ml-auto mt-0.5 h-3.5 w-3.5 shrink-0 text-gray-600" aria-hidden="true" />}
+                    </button>
+                  )}
+                />
               )}
             </div>
           )}

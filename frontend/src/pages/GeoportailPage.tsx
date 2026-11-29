@@ -1289,6 +1289,9 @@ export function GeoportailPage() {
                 curseurActif={curseur.actif}
                 selectionId={releveSelectionne?.id}
                 onChoisirEpingle={selectionnerReleve}
+                constats={superpositionActive ? elementsConstates : []}
+                onChoisirConstat={(e) => (e.entite === "TRONCON" ? voirTronconDuReleve(e.id) : voirOuvrageDuReleve(e.id))}
+                constatOuvrable={(e) => e.entite === "TRONCON" || ouvragesParId.has(e.id)}
                 onReessayer={() => setRelanceReleves((n) => n + 1)}
               />
             </PanelSection>

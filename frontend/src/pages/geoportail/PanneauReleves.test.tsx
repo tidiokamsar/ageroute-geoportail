@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { violationsAccessibilite } from "../../test/accessibilite";
-import { epingle } from "../../components/terrain/terrain.testutil";
+import { elementSuperposition, epingle } from "../../components/terrain/terrain.testutil";
 import { ETAT_INITIAL_RELEVES, type EtatCoucheReleves } from "./ReleveTerrainLayer";
 
 /**
@@ -137,9 +137,71 @@ describe("Liste des relevés : l'équivalent clavier des épingles", () => {
     await user.keyboard("{Enter}");
     expect(props.onChoisirEpingle).toHaveBeenCalledWith(expect.objectContaining({ id: "def-1" }));
   });
-  it("au-delà de 25 relevés, la liste dit combien sont sur la carte", () => {
-    monter({ etat: { ...ETAT, epingles: Array.from({ length: 30 }, (_, i) => epingle({ id: `o-${i}` })) } });
-    expect(screen.getByText("25 premiers sur 30 : les autres sont sur la carte.")).toBeInTheDocument();
+  it("au-delà de 25 relevés, « Voir la suite » les ajoute tous, page par page, et garde le focus sur le premier ajouté (revue M3)", async () => {
+    const user = userEvent.setup();
+    const { props } = monter({ etat: { ...ETAT, epingles: Array.from({ length: 60 }, (_, i) => epingle({ id: `o-${i}` })) } });
+    const liste = screen.getByRole("list", { name: "Relevés de la vue" });
+    const boutons = () => within(liste).getAllByRole("button");
+    expect(boutons()).toHaveLength(25);
+    expect(screen.getByText("25 affichés sur 60")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Voir la suite des relevés" }));
+    expect(boutons()).toHaveLength(50);
+    expect(boutons()[25]).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Voir la suite des relevés" }));
+    expect(boutons()).toHaveLength(60);
+    expect(screen.queryByRole("button", { name: "Voir la suite des relevés" })).toBeNull();
+    await user.click(boutons()[59]);
+    expect(props.onChoisirEpingle).toHaveBeenCalledWith(expect.objectContaining({ id: "o-59" }));
+  });
+});
+
+describe("Liste des constats : l'équivalent clavier de la superposition (revue M3)", () => {
+  const troncon = elementSuperposition();
+  const ouvrage = elementSuperposition({ entite: "OUVRAGE", id: "o-1", code: null, nom: "Pont exemple" });
+
+  it("chaque constat est un bouton qui nomme la cible et ce qui est constaté ; il ouvre la fiche", async () => {
+    const user = userEvent.setup();
+    const onChoisirConstat = vi.fn();
+    monter({ constats: [troncon, ouvrage], onChoisirConstat });
+    const liste = screen.getByRole("list", { name: "Constats non validés" });
+    const boutons = within(liste).getAllByRole("button");
+    expect(boutons).toHaveLength(2);
+    expect(boutons[0]).toHaveTextContent("Tronçon");
+    expect(boutons[0]).toHaveTextContent(/non validé/);
+    expect(boutons[1]).toHaveTextContent("Ouvrage");
+    expect(boutons[1]).toHaveTextContent("Pont exemple");
+    boutons[1].focus();
+    await user.keyboard("{Enter}");
+    expect(onChoisirConstat).toHaveBeenCalledWith(expect.objectContaining({ id: "o-1" }));
+    await user.click(boutons[0]);
+    expect(onChoisirConstat).toHaveBeenLastCalledWith(expect.objectContaining({ id: troncon.id }));
+  });
+  it("sans limite : au-delà de 25 constats, la suite s'affiche", async () => {
+    const user = userEvent.setup();
+    monter({ constats: Array.from({ length: 30 }, (_, i) => elementSuperposition({ id: `t-${i}` })), onChoisirConstat: vi.fn() });
+    const liste = screen.getByRole("list", { name: "Constats non validés" });
+    expect(within(liste).getAllByRole("button")).toHaveLength(25);
+    await user.click(screen.getByRole("button", { name: "Voir la suite des constats" }));
+    expect(within(liste).getAllByRole("button")).toHaveLength(30);
+  });
+  it("offerte aussi à un compte qui ne lit pas les relevés (superposition seule)", () => {
+    monter({ peutVoirReleves: false, etat: null, constats: [troncon], onChoisirConstat: vi.fn() });
+    expect(screen.getByRole("list", { name: "Constats non validés" })).toBeInTheDocument();
+  });
+  it("une cible que la carte ne peut pas ouvrir est dite, sans bouton muet", () => {
+    monter({ constats: [ouvrage], onChoisirConstat: vi.fn(), constatOuvrable: () => false });
+    const liste = screen.getByRole("list", { name: "Constats non validés" });
+    expect(within(liste).queryByRole("button")).toBeNull();
+    expect(liste).toHaveTextContent("Pont exemple");
+    expect(liste).toHaveTextContent("absent de la carte chargée");
+  });
+  it("curseur temporel : les constats d'aujourd'hui ne sont pas listés non plus", () => {
+    monter({ curseurActif: true, constats: [troncon], onChoisirConstat: vi.fn() });
+    expect(screen.queryByRole("list", { name: "Constats non validés" })).toBeNull();
+  });
+  it("aucune violation axe avec la liste des constats", async () => {
+    const { container } = monter({ constats: [troncon, ouvrage], onChoisirConstat: vi.fn() });
+    expect(await violationsAccessibilite(container)).toEqual([]);
   });
 });
 

@@ -4,6 +4,7 @@ import { SYMBOLES } from "../../features/geoportail/map/symbology";
 import { nomElement, phrasesSuperposition, type ElementSuperposition } from "../../lib/terrain";
 import { versLatLng } from "./PortionsDateLayer";
 import { COULEUR_CONSTATE, iconePastilleConstate } from "./symbolesReleves";
+import { activerAuClavier } from "./activationMarqueur";
 import type { OuvrageGeoPoint, TronconGeoFeature } from "./types";
 
 /**
@@ -126,7 +127,7 @@ export function SuperpositionConstateLayer({
           alt={`Constaté, non validé : ${nomElement(element)}`}
           keyboard
           zIndexOffset={500}
-          eventHandlers={{ click: () => onSelectTroncon(troncon) }}
+          eventHandlers={activerAuClavier(() => onSelectTroncon(troncon))}
         >
           <Tooltip><Phrases e={element} /></Tooltip>
         </Marker>
@@ -141,7 +142,7 @@ export function SuperpositionConstateLayer({
           alt={`Constaté, non validé : ${nomElement(element)}`}
           keyboard
           zIndexOffset={500}
-          eventHandlers={{ click: () => onSelectOuvrage(ouvrage) }}
+          eventHandlers={activerAuClavier(() => onSelectOuvrage(ouvrage))}
         >
           <Tooltip direction="bottom" offset={[0, 6]}><Phrases e={element} /></Tooltip>
         </Marker>

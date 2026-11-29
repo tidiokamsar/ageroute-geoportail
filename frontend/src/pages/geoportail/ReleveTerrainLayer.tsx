@@ -6,6 +6,7 @@ import {
 } from "../../lib/terrain";
 import { MiniaturePhoto } from "../../components/terrain/commun";
 import { COULEUR_TRACE, iconeEpingle, lignesDeTrace, titreEpingle } from "./symbolesReleves";
+import { activerAuClavier } from "./activationMarqueur";
 
 /**
  * Couche « Relevés terrain » de la carte principale : épingles (observations, défauts, inspections) et traces de roulage.
@@ -109,7 +110,7 @@ export function ReleveTerrainLayer({
           alt={titreEpingle(e)}
           keyboard
           zIndexOffset={e.id === selectionId ? 1000 : 0}
-          eventHandlers={{ click: () => onSelectionner(e) }}
+          eventHandlers={activerAuClavier(() => onSelectionner(e))}
         >
           <Tooltip>
             <div className="text-[11px]">
