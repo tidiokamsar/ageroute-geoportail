@@ -55,8 +55,9 @@ export function BadgeValidation({ validation }: { validation: ReleveResume["vali
 
 /**
  * Photo d'un relevé, lue par l'URL EXISTANTE des médias (`GET /api/photos/:fichier`, qui applique ses propres contrôles d'accès).
- * Le fichier est lu avec le jeton, affiché depuis une URL `blob:` en MÉMOIRE et libérée au démontage : rien n'est écrit dans le
- * stockage local de l'appareil (ni localStorage, ni IndexedDB, ni cache du service worker, qui ne retient jamais `/api/`).
+ * Le fichier est lu avec le jeton, affiché depuis une URL `blob:` en MÉMOIRE et libérée au démontage : ce code ne l'écrit ni en
+ * localStorage, ni en IndexedDB, ni dans le cache du service worker (qui ne retient jamais `/api/`). Le cache HTTP du navigateur, lui,
+ * dépend des en-têtes du serveur, que ce code ne maîtrise pas : la route des photos ne pose pas `Cache-Control: no-store`.
  */
 export function usePhotoBlob(fichier: string | null): { src: string | null; etat: "chargement" | "ok" | "erreur" } {
   const [etat, setEtat] = useState<{ fichier: string | null; src: string | null; erreur: boolean }>({ fichier, src: null, erreur: false });
