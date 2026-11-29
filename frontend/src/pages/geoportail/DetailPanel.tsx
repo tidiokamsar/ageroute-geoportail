@@ -1057,12 +1057,16 @@ export function DetailPanel({
       case "etat":
         return (
           <div>
-            <SectionTitle icon={<AlertTriangle className="h-3.5 w-3.5" />} title="État observé" />
+            <SectionTitle icon={<AlertTriangle className="h-3.5 w-3.5" />} title="État officiel" />
             <div className="flex items-center gap-3 p-3 rounded-lg mb-4" style={{ backgroundColor: `${ETAT_COLORS[d.etat]}15`, border: `1px solid ${ETAT_COLORS[d.etat]}30` }}>
               <span className="h-4 w-4 rounded-full shrink-0" style={{ backgroundColor: ETAT_COLORS[d.etat] }} />
               <div>
                 <p className="text-sm font-semibold text-navy">{ETAT_LABELS[d.etat]}</p>
                 {d.derniereInspectionDate && <p className="text-xs text-gray-500">Inspecté le {fmtDate(d.derniereInspectionDate)}</p>}
+                <ProvenanceEtat
+                  provenance={constatTerrain?.entite === "OUVRAGE" && constatTerrain.etatOfficiel === d.etat ? (constatTerrain.etatOfficielProvenance ?? null) : null}
+                  inspections={[]}
+                />
               </div>
             </div>
           </div>

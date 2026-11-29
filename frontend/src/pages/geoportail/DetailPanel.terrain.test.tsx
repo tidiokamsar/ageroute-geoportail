@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { constat, elementSuperposition, rendre } from "../../components/terrain/terrain.testutil";
 
 /** Fiche d'un ouvrage, lot F2 : le constat non validé est dit AVEC l'état officiel, jamais à sa place. */
@@ -24,5 +24,23 @@ describe("DetailPanel : ouvrage constaté", () => {
   it("sans constat : aucun bloc", () => {
     rendre(<DetailPanel feature={{ kind: "ouvrage", data: OUVRAGE }} onClose={() => {}} />);
     expect(screen.queryByRole("region", { name: "Constat non validé" })).toBeNull();
+  });
+});
+
+describe("DetailPanel : onglet État d'un ouvrage (revue M7)", () => {
+  const ouvrir = () => fireEvent.click(screen.getByRole("button", { name: /^État$/ }));
+  it("« État officiel » ; ni « observé » ni « constaté » sans provenance", () => {
+    rendre(<DetailPanel feature={{ kind: "ouvrage", data: OUVRAGE }} onClose={() => {}} />);
+    ouvrir();
+    expect(screen.getByText("État officiel")).toBeInTheDocument();
+    expect(screen.queryByText(/observé/i)).toBeNull();
+    expect(screen.queryByText(/constaté/i)).toBeNull();
+  });
+  it("avec une provenance d'inspection portant sur la valeur affichée : « constaté » et « non validé par un tiers »", () => {
+    const element = { ...CONSTAT, etatOfficielProvenance: { source: "INSPECTION_TERRAIN", observeLe: "2026-11-01T00:00:00.000Z", valideParUnTiers: false } };
+    rendre(<DetailPanel feature={{ kind: "ouvrage", data: OUVRAGE }} onClose={() => {}} constatTerrain={element} />);
+    ouvrir();
+    expect(screen.getByText("Constaté le 01/11/2026, auteur non communiqué.")).toBeInTheDocument();
+    expect(screen.getByText("Écrit directement par une inspection, non validé par un tiers")).toBeInTheDocument();
   });
 });
