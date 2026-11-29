@@ -22,8 +22,10 @@ import { MiniaturePhoto, PastilleConstate, PhotoModal, ValeurChamp } from "../co
  *     toujours un refus quand elle a changé (écart « expliqué » par une trace plus ancienne), et le responsable doit voir ce qu'il remplace.
  *   - Valider change la valeur OFFICIELLE (tronçon ou ouvrage), de façon définitive : une valeur validée ne revient jamais en arrière.
  *     Rejeter retire le constat de l'écran et rétablit l'affichage précédent ; rien n'est effacé, la proposition reste avec son motif.
- *   - Nul ne tranche ce qu'il a proposé. Pour l'auteur de la proposition le bouton n'est PAS proposé et l'explication est affichée ;
- *     le serveur reste la référence (il refuse aussi l'auteur du relevé d'origine, que l'écran ne connaît pas toujours : le refus est alors expliqué).
+ *   - Nul ne tranche ce qu'il a proposé, ni ce qu'il a relevé. Pour l'auteur de la proposition le bouton n'est PAS proposé et
+ *     l'explication est affichée. L'auteur du RELEVÉ d'origine est lu avec le relevé (à l'ouverture de la décision ou du relevé) :
+ *     tant qu'il n'est pas connu, ni « Valider » ni « Rejeter » ; si c'est l'utilisateur, ni l'un ni l'autre, avec l'explication. Quand il
+ *     ne peut pas être connu (portion de roulage, relevé illisible), le serveur reste la référence et son refus est expliqué.
  *   - Un motif est OBLIGATOIRE pour rejeter.
  *   - Une proposition PÉRIMÉE (valeur plus récente, ou relevé d'origine plus retenu) ne peut plus être validée : elle ne peut qu'être
  *     rejetée, et l'écran dit pourquoi.
@@ -42,15 +44,12 @@ const ONGLETS: { statut: StatutMiseAJour; libelle: string }[] = [
   { statut: "REJETE", libelle: "Rejetées" },
 ];
 
-function ReleveSourceVue({ m }: { m: MiseAJour }) {
-  const { user } = useAuth();
-  const [ouvert, setOuvert] = useState(false);
+function ReleveSourceVue({ m, q, ouvert, onBasculer }: { m: MiseAJour; q: ReturnType<typeof useReleveSource>; ouvert: boolean; onBasculer: () => void }) {
   const [photo, setPhoto] = useState<string | null>(null);
-  const q = useReleveSource(m.releve.type, m.releve.id, ouvert);
   return (
     <div className="mt-2">
       <button
-        type="button" aria-expanded={ouvert} onClick={() => setOuvert((o) => !o)}
+        type="button" aria-expanded={ouvert} onClick={onBasculer}
         className="text-xs font-semibold text-navy underline focus:outline-none focus-visible:ring-2 focus-visible:ring-navy"
       >
         {ouvert ? "Masquer le relevé d'origine" : "Voir le relevé d'origine et ses photos"}
@@ -65,9 +64,6 @@ function ReleveSourceVue({ m }: { m: MiseAJour }) {
               <p><strong>{LIBELLE_NATURE[q.data.nature]}</strong>{q.data.libelle ? ` : ${q.data.libelle}` : ""}{q.data.graviteTexte ? ` (${q.data.graviteTexte}, telle qu'écrite)` : ""}</p>
               <p>Constaté le {q.data.constateLe ? jour(q.data.constateLe) : jour(m.constateLe)}</p>
               {q.data.description && <p>{q.data.description}</p>}
-              {user && q.data.auteurId === user.id && (
-                <p role="note" className="rounded border border-amber-300 bg-amber-50 p-2 text-amber-900">Vous avez fait ce relevé : le serveur refusera votre décision. Un autre responsable doit trancher.</p>
-              )}
               {q.data.fichiers.length > 0 ? (
                 <ul aria-label="Photos du relevé d'origine" className="flex flex-wrap gap-2 pt-1">
                   {q.data.fichiers.map((f, i) => <li key={f}><MiniaturePhoto fichier={f} alt={`Photo ${i + 1} du relevé d'origine`} onOuvrir={setPhoto} /></li>)}
@@ -93,6 +89,11 @@ function Carte({ m, userId, peutTrancher, aLeModule }: { m: MiseAJour; userId: s
   const [ecart, setEcart] = useState<ErreurTerrain["ecart"] | null>(null);
   const [ecartConfirme, setEcartConfirme] = useState(false);
   const auteur = estAuteurDeLaProposition(m, userId);
+  // Le relevé d'origine n'est lu qu'à la demande : à l'ouverture de sa vue ou de la zone de décision.
+  const [releveOuvert, setReleveOuvert] = useState(false);
+  const releve = useReleveSource(m.releve.type, m.releve.id, releveOuvert || ouvert);
+  const auteurDuReleve = !!userId && releve.data?.auteurId === userId;
+  const verification = releve.isLoading;
   const occupe = valider.isPending || rejeter.isPending;
   const aTrancher = m.statut === "A_VALIDER";
   // Le relevé d'origine a pu être rejeté, supprimé ou rattaché ailleurs depuis la proposition.
@@ -180,7 +181,7 @@ function Carte({ m, userId, peutTrancher, aLeModule }: { m: MiseAJour; userId: s
         </p>
       )}
 
-      <ReleveSourceVue m={m} />
+      <ReleveSourceVue m={m} q={releve} ouvert={releveOuvert} onBasculer={() => setReleveOuvert((o) => !o)} />
 
       {aTrancher && ecarte && (
         <p role="note" className="mt-3 flex items-start gap-2 rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
@@ -202,11 +203,17 @@ function Carte({ m, userId, peutTrancher, aLeModule }: { m: MiseAJour; userId: s
         </p>
       )}
 
-      {aTrancher && peutTrancher && !auteur && !ouvert && (
+      {aTrancher && peutTrancher && !auteur && auteurDuReleve && (
+        <p role="note" className="mt-3 rounded border border-gray-300 bg-gray-50 p-2 text-sm text-gray-900">
+          Vous avez fait le relevé d'origine : vous ne pouvez pas trancher cette mise à jour. Un autre responsable doit la valider ou la rejeter.
+        </p>
+      )}
+
+      {aTrancher && peutTrancher && !auteur && !auteurDuReleve && !ouvert && (
         <Button variant="outline" className="mt-3" onClick={() => setOuvert(true)}>Trancher</Button>
       )}
 
-      {aTrancher && peutTrancher && !auteur && ouvert && (
+      {aTrancher && peutTrancher && !auteur && !auteurDuReleve && ouvert && (
         <div className="mt-3 space-y-3 border-t pt-3">
           <p className="rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">
             <strong>Valider change la valeur officielle</strong>, définitivement. <strong>Rejeter</strong> retire le constat de l'écran et rétablit l'affichage précédent, sans rien effacer.
@@ -247,11 +254,12 @@ function Carte({ m, userId, peutTrancher, aLeModule }: { m: MiseAJour; userId: s
               <Button onClick={() => void decider("VALIDE", true)} disabled={occupe || !ecartConfirme}>Valider en remplaçant la valeur courante</Button>
             </div>
           )}
+          {verification && <p role="status" className="flex items-center gap-1 text-sm text-gray-700"><Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />Vérification de l'auteur du relevé…</p>}
           <div className="flex flex-wrap gap-2">
-            {!nonValidable && aLeModule && !ecart && (
+            {!verification && !nonValidable && aLeModule && !ecart && (
               <Button onClick={() => void decider("VALIDE")} disabled={occupe}><CheckCircle2 className="mr-1 h-4 w-4" aria-hidden="true" />Valider</Button>
             )}
-            <Button variant="outline" onClick={() => void decider("REJETE")} disabled={occupe}><XCircle className="mr-1 h-4 w-4" aria-hidden="true" />Rejeter</Button>
+            {!verification && <Button variant="outline" onClick={() => void decider("REJETE")} disabled={occupe}><XCircle className="mr-1 h-4 w-4" aria-hidden="true" />Rejeter</Button>}
             <Button variant="outline" onClick={fermer}>Annuler</Button>
           </div>
         </div>

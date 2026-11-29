@@ -593,7 +593,7 @@ export function normaliserReleveSource(nature: NatureReleve, brut: Brut): Releve
       return {
         nature, libelle: texte(cat.libelle) ?? texte(cat.code), description: texte(brut.description),
         graviteTexte: brut.gravite != null ? `gravité ${brut.gravite} sur 5` : null,
-        constateLe: texte(brut.constateA), auteurId: null, fichiers: medias,
+        constateLe: texte(brut.constateA), auteurId: texte(brut.constateParId), fichiers: medias,
       };
     }
     case "INSPECTION":

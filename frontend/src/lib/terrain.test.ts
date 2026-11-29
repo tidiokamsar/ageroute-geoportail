@@ -161,6 +161,7 @@ describe("Relevé source (écran de validation)", () => {
   });
   it("un défaut : libellé du catalogue, gravité sur 5 ; une inspection : photos en liste de noms", () => {
     expect(normaliserReleveSource("DEFAUT", { catalogue: { libelle: "Nid de poule" }, gravite: 3, constateA: "2026-11-03", medias: [] })).toMatchObject({ libelle: "Nid de poule", graviteTexte: "gravité 3 sur 5" });
+    expect(normaliserReleveSource("DEFAUT", { constateParId: "u-releveur" }).auteurId).toBe("u-releveur");
     expect(normaliserReleveSource("INSPECTION", { etatObserve: "MAUVAIS", photos: ["p.jpg"], inspecteurId: "u1", dateInspection: "2026-11-03" })).toMatchObject({ fichiers: ["p.jpg"], auteurId: "u1" });
   });
   it("une portion n'a ni photo ni texte propres", () => {

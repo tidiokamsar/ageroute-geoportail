@@ -40,6 +40,12 @@ function monter() {
   return { spy, ...rendre(<MisesAJourTerrainPage />, client) };
 }
 const carte = () => screen.getByRole("listitem");
+const VERIFICATION = "Vérification de l'auteur du relevé…";
+/** Ouvre la zone de décision et attend que l'écran sache (ou ne puisse pas savoir) qui a fait le relevé d'origine. */
+async function trancher() {
+  fireEvent.click(await screen.findByRole("button", { name: "Trancher" }));
+  await waitFor(() => expect(screen.queryByText(VERIFICATION)).toBeNull());
+}
 
 beforeEach(() => {
   h.user = { id: "u-resp", role: "GESTIONNAIRE", modulesAutorises: ["inspections", "troncons"] };
@@ -145,11 +151,11 @@ describe("Qui peut trancher (contenu chargé avant de vérifier l'absence)", () 
 describe("Décider", () => {
   async function ouvrir() {
     monter();
-    fireEvent.click(await screen.findByRole("button", { name: "Trancher" }));
+    await trancher();
   }
   it("valider : POST /valider avec le commentaire facultatif ; l'état officiel se rafraîchit (invalidation des lectures officielles)", async () => {
     const { spy } = monter();
-    fireEvent.click(await screen.findByRole("button", { name: "Trancher" }));
+    await trancher();
     expect(screen.getByText(/Valider change la valeur officielle/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/Commentaire/), { target: { value: "Vu sur place" } });
     fireEvent.click(screen.getByRole("button", { name: "Valider" }));
@@ -235,7 +241,7 @@ describe("Le relevé d'origine, avant de trancher", () => {
     h.pages.A_VALIDER = page([miseAJour({ auteur: { id: "u-autre-agent", nom: "Autre Agent" } })]);
     monter();
     fireEvent.click(await screen.findByRole("button", { name: "Voir le relevé d'origine et ses photos" }));
-    expect(await screen.findByText(/Vous avez fait ce relevé : le serveur refusera votre décision/)).toBeInTheDocument();
+    expect(await screen.findByText(/Vous avez fait le relevé d'origine : vous ne pouvez pas trancher/)).toBeInTheDocument();
   });
   it("une erreur de lecture du relevé est dite", async () => {
     h.detail = undefined;
@@ -252,7 +258,7 @@ describe("Le relevé d'origine, avant de trancher", () => {
 describe("Accessibilité", () => {
   it("la liste chargée, zone de décision ouverte, n'a aucune violation axe", async () => {
     const { container } = monter();
-    fireEvent.click(await screen.findByRole("button", { name: "Trancher" }));
+    await trancher();
     expect(await violationsAccessibilite(container)).toEqual([]);
   });
 });
@@ -261,7 +267,7 @@ describe("Relevé d'origine écarté depuis la proposition (champ facultatif)", 
   it("le dit avec l'explication du serveur, sans « Valider » ni le message « valeur plus récente » ; « Rejeter » reste", async () => {
     h.pages.A_VALIDER = page([miseAJour({ perimee: true, releve: { type: "OBSERVATION", id: "obs-1", etat: { validation: "REJETE", retenu: false, motif: "RELEVE_REJETE", explication: "Le relevé d'origine a été rejeté par un responsable depuis la proposition." } } })]);
     monter();
-    fireEvent.click(await screen.findByRole("button", { name: "Trancher" }));
+    await trancher();
     expect(screen.getByText(/Le relevé d'origine a été rejeté par un responsable/)).toHaveTextContent("Elle ne peut plus être validée");
     expect(screen.queryByText(/Une valeur plus récente existe/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Valider" })).toBeNull();
@@ -270,13 +276,13 @@ describe("Relevé d'origine écarté depuis la proposition (champ facultatif)", 
   it("un relevé écarté retire « Valider » même si le serveur ne dit pas encore « périmée »", async () => {
     h.pages.A_VALIDER = page([miseAJour({ releve: { type: "OBSERVATION", id: "obs-1", etat: { retenu: false } } })]);
     monter();
-    fireEvent.click(await screen.findByRole("button", { name: "Trancher" }));
+    await trancher();
     expect(screen.queryByRole("button", { name: "Valider" })).toBeNull();
   });
   it("relevé toujours retenu : « Valider » est proposé, rien n'est signalé", async () => {
     h.pages.A_VALIDER = page([miseAJour({ releve: { type: "OBSERVATION", id: "obs-1", etat: { validation: "VALIDE", retenu: true, motif: null, explication: null } } })]);
     monter();
-    fireEvent.click(await screen.findByRole("button", { name: "Trancher" }));
+    await trancher();
     expect(screen.getByRole("button", { name: "Valider" })).toBeInTheDocument();
     expect(screen.queryByText(/ne peut plus être validée/)).toBeNull();
   });
@@ -285,7 +291,7 @@ describe("Relevé d'origine écarté depuis la proposition (champ facultatif)", 
 describe("Module de la cible (403 MODULE_NON_AUTORISE)", () => {
   async function ouvrir() {
     monter();
-    fireEvent.click(await screen.findByRole("button", { name: "Trancher" }));
+    await trancher();
   }
   it("sans le module « Tronçons routiers » : « Valider » n'est pas proposé, c'est dit, « Rejeter » reste", async () => {
     h.user = { id: "u-resp", role: "GESTIONNAIRE", modulesAutorises: ["inspections"] };
@@ -314,7 +320,7 @@ describe("Valeur officielle modifiée depuis la proposition (409) : confirmation
   async function jusquAuRefus() {
     h.post.mockRejectedValueOnce(refus());
     monter();
-    fireEvent.click(await screen.findByRole("button", { name: "Trancher" }));
+    await trancher();
     fireEvent.click(screen.getByRole("button", { name: "Valider" }));
     return screen.findByRole("alert");
   }
@@ -343,7 +349,7 @@ describe("Valeur officielle modifiée depuis la proposition (409) : confirmation
     await jusquAuRefus();
     fireEvent.click(screen.getByRole("checkbox", { name: /Je confirme remplacer/ }));
     fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
-    fireEvent.click(screen.getByRole("button", { name: "Trancher" }));
+    await trancher();
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(screen.getByRole("button", { name: "Valider" })).toBeInTheDocument();
     expect(h.post).toHaveBeenCalledTimes(1);
@@ -361,7 +367,7 @@ describe("Autres refus 409 de la revue, et pastille d'une proposition non affich
   ])("%s est expliqué ; la proposition peut encore être rejetée", async (code, motif) => {
     h.post.mockRejectedValueOnce(erreurHttp(409, { error: "x", code }));
     monter();
-    fireEvent.click(await screen.findByRole("button", { name: "Trancher" }));
+    await trancher();
     fireEvent.click(screen.getByRole("button", { name: "Valider" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(motif);
     expect(screen.getByRole("button", { name: "Rejeter" })).toBeInTheDocument();
@@ -396,7 +402,7 @@ describe("Revue M1 : la valeur officielle D'AUJOURD'HUI est montrée au validate
   it("la zone de décision nomme ce que « Valider » remplace : la valeur d'aujourd'hui", async () => {
     h.pages.A_VALIDER = page([modifiee()]);
     monter();
-    fireEvent.click(await screen.findByRole("button", { name: "Trancher" }));
+    await trancher();
     expect(screen.getByText(/Valider remplacera « Critique » par « Moyen »/)).toBeInTheDocument();
   });
   it("valeur inchangée : aucune alerte de changement ; champ absent : « non communiquée », rien d'inventé", async () => {
@@ -405,5 +411,67 @@ describe("Revue M1 : la valeur officielle D'AUJOURD'HUI est montrée au validate
     await screen.findAllByRole("listitem");
     expect(screen.queryByText(/a changé depuis la proposition/)).toBeNull();
     expect(within(screen.getAllByRole("listitem")[1]).getByText("Valeur officielle aujourd'hui").nextElementSibling).toHaveTextContent("non communiquée");
+  });
+});
+
+describe("L'auteur du relevé d'origine, quand l'interface le sait (revue M6)", () => {
+  const NOTE = /Vous avez fait le relevé d'origine : vous ne pouvez pas trancher/;
+  const sansDecision = () => {
+    expect(screen.queryByRole("button", { name: "Valider" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Rejeter" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Trancher" })).toBeNull();
+  };
+  const moi = () => { h.user = { id: "u-agent", role: "ADMIN", modulesAutorises: [] }; h.pages.A_VALIDER = page([miseAJour({ auteur: { id: "u-autre-agent", nom: "Autre Agent" } })]); };
+
+  it("observation : en ouvrant la décision, ni « Valider » ni « Rejeter », et c'est expliqué", async () => {
+    moi();
+    monter();
+    await trancher();
+    expect(await screen.findByText(NOTE)).toBeInTheDocument();
+    sansDecision();
+    expect(h.post).not.toHaveBeenCalled();
+  });
+  it("défaut : l'auteur est lu dans constateParId", async () => {
+    moi();
+    h.pages.A_VALIDER = page([miseAJour({ auteur: { id: "u-autre-agent", nom: "Autre Agent" }, releve: { type: "DEFAUT", id: "def-1" } })]);
+    h.detail = { constateParId: "u-agent", description: "Nid de poule", constateA: "2026-11-03T08:12:00Z", medias: [] };
+    monter();
+    await trancher();
+    expect(await screen.findByText(NOTE)).toBeInTheDocument();
+    sansDecision();
+    expect(h.get.mock.calls.map((c) => c[0])).toContain("/v2/defauts/def-1");
+  });
+  it("relevé déjà consulté : « Trancher » n'est plus proposé du tout", async () => {
+    moi();
+    monter();
+    fireEvent.click(await screen.findByRole("button", { name: "Voir le relevé d'origine et ses photos" }));
+    expect(await screen.findByText(NOTE)).toBeInTheDocument();
+    sansDecision();
+  });
+  it("tant que l'auteur n'est pas connu, « Valider » et « Rejeter » ne sont pas proposés ; contre-épreuve : ils le sont ensuite", async () => {
+    let livrer: (v: unknown) => void = () => undefined;
+    h.get.mockImplementation(async (url: string) => {
+      if (url === "/v2/terrain/mises-a-jour") return { data: page([miseAJour()]) };
+      return new Promise((r) => { livrer = r; });
+    });
+    monter();
+    fireEvent.click(await screen.findByRole("button", { name: "Trancher" }));
+    expect(screen.getByText(VERIFICATION)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Valider" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Rejeter" })).toBeNull();
+    livrer({ data: h.detail });
+    expect(await screen.findByRole("button", { name: "Valider" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Rejeter" })).toBeInTheDocument();
+    expect(screen.queryByText(NOTE)).toBeNull();
+  });
+  it("relevé illisible : la décision reste proposée, le serveur reste la référence", async () => {
+    h.get.mockImplementation(async (url: string) => {
+      if (url === "/v2/terrain/mises-a-jour") return { data: page([miseAJour()]) };
+      throw erreurHttp(404, { error: "x", code: "INTROUVABLE" });
+    });
+    monter();
+    await trancher();
+    expect(screen.getByRole("button", { name: "Valider" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Rejeter" })).toBeInTheDocument();
   });
 });
