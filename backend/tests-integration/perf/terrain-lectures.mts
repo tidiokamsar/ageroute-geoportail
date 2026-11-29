@@ -1,6 +1,6 @@
 // Mesure des quatre lectures du dernier releve de terrain (lot F1), en A/B ENTRELACE sur la meme base, la meme machine et le meme instant.
 //
-// Prealable : une base `essai_mises_a_jour_terrain` conservee par le banc
+// Prealable : la base d'essai (nom `essai_*`) du banc du lot, conservee par
 //   TERRAIN_GARDER=1 npx tsx tests-integration/mises-a-jour-terrain.integration.mts
 // puis, DATABASE_URL pointant DESSUS (garde : locale, nom essai_*) :
 //   npx tsx tests-integration/perf/terrain-lectures.mts [repetitions] [NOM=chemin/vers/src ...]
