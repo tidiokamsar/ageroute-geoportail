@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ETATS_PROPOSABLES, FENETRES_JOURS, ZOOM_MINIMUM_RELEVES, depuisIso, erreurTerrain, estAuteurDeLaProposition, estDejaProposee, etendueAcceptable,
-  formaterBbox, jour, jourMois, libelleEpingle, libelleGravite, libelleMotifAbsence, messageRefusSynchro, nomElement, normaliserReleveSource,
+  ciblesProposables, formaterBbox, jour, jourMois, libelleEpingle, libelleGravite, libelleMotifAbsence, messageRefusSynchro, nomElement, normaliserReleveSource,
   peutProposerMiseAJour, peutValiderMiseAJour, peutVoirReleves, peutVoirSuperposition, phraseConstate, phrasesSuperposition,
 } from "./terrain";
 import { constat, elementSuperposition, epingle, erreurHttp, miseAJour } from "../components/terrain/terrain.testutil";
@@ -187,5 +187,24 @@ describe("Champs facultatifs de la revue du backend (lus s'ils arrivent, sans ef
   it("un 404 qui désigne le relevé le dit ; sans ce champ, la phrase habituelle", () => {
     expect(erreurTerrain(erreurHttp(404, { error: "x", code: "INTROUVABLE", reference: "releve" })).message).toContain("Ce relevé n'existe plus");
     expect(erreurTerrain(erreurHttp(404, { error: "x", code: "INTROUVABLE" })).message).toContain("Cet élément n'existe plus");
+  });
+});
+
+describe("Cible d'une proposition faite depuis une épingle (le serveur refuse le tronçon pour un relevé d'ouvrage)", () => {
+  const troncon = { libelle: "GN N0001", etat: "BON" as const, revetement: "BITUME" };
+  const ouvrage = { libelle: "Pont exemple", etat: "MOYEN" as const };
+  it("relevé de tronçon : le tronçon, avec sa valeur officielle", () => {
+    expect(ciblesProposables(epingle(), troncon, undefined)).toEqual([{ type: "TRONCON", id: "t-1", libelle: "GN N0001", etatOfficiel: "BON", revetementOfficiel: "BITUME" }]);
+  });
+  it("relevé d'ouvrage, même rattaché aussi à un tronçon : l'ouvrage SEUL", () => {
+    expect(ciblesProposables(epingle({ ouvrageId: "o-1" }), troncon, ouvrage)).toEqual([{ type: "OUVRAGE", id: "o-1", libelle: "Pont exemple", etatOfficiel: "MOYEN" }]);
+  });
+  it("relevé à confirmer ou sans rattachement : aucune cible ; élément absent de la carte : libellé générique", () => {
+    expect(ciblesProposables(epingle({ rattachement: "A_CONFIRMER" }), troncon, undefined)).toEqual([]);
+    expect(ciblesProposables(epingle({ tronconId: null }), undefined, undefined)).toEqual([]);
+    expect(ciblesProposables(epingle(), undefined, undefined)[0]).toMatchObject({ libelle: "ce tronçon", etatOfficiel: null });
+  });
+  it("le refus de synchronisation DEJA_EXISTANTE est dit en français", () => {
+    expect(messageRefusSynchro("MISE_A_JOUR_REFUSEE:DEJA_EXISTANTE")).toContain("existe déjà sur le serveur");
   });
 });

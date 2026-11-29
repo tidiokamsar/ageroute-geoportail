@@ -121,7 +121,7 @@ describe("5. Aucune donnée de terrain en stockage local ni dans l'adresse", () 
     "lib/terrain.ts", "lib/terrainApi.ts", "lib/terrainHooks.ts", "components/terrain/commun.tsx", "components/terrain/BlocDernierReleve.tsx",
     "components/terrain/ProposerMiseAJourDialog.tsx", "components/terrain/MisesAJourListe.tsx", "pages/geoportail/ReleveTerrainLayer.tsx",
     "pages/geoportail/SuperpositionConstateLayer.tsx", "pages/geoportail/PanneauReleves.tsx", "pages/geoportail/VoletReleveTerrain.tsx",
-    "pages/geoportail/symbolesReleves.ts", "pages/MisesAJourTerrainPage.tsx",
+    "pages/geoportail/symbolesReleves.ts", "pages/MisesAJourTerrainPage.tsx", "components/terrain/PropositionsLocales.tsx",
   ];
   it.each(fichiers)("%s : ni localStorage, ni sessionStorage, ni IndexedDB, ni paramètre d'adresse", (f) => {
     expect(sansCommentaires(lire(f))).not.toMatch(/localStorage|sessionStorage|indexedDB|URLSearchParams|setSearchParams|useSearchParams|history\.(push|replace)State|location\.(hash|search)\s*=/);

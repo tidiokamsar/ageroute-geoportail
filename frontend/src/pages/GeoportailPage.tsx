@@ -60,10 +60,10 @@ import { TronconPicker } from "../components/TronconPicker";
 import { ReleveTerrainLayer, ETAT_INITIAL_RELEVES, type EtatCoucheReleves } from "./geoportail/ReleveTerrainLayer";
 import { SuperpositionConstateLayer, elementsAffichables } from "./geoportail/SuperpositionConstateLayer";
 import { PanneauReleves, type EtatSuperposition } from "./geoportail/PanneauReleves";
-import { VoletReleveTerrain, type CibleDuReleve } from "./geoportail/VoletReleveTerrain";
+import { VoletReleveTerrain } from "./geoportail/VoletReleveTerrain";
 import { useSuperposition } from "../lib/terrainHooks";
 import {
-  FENETRE_PAR_DEFAUT, erreurTerrain, peutVoirReleves, peutVoirSuperposition, type ElementSuperposition, type Epingle, type FenetreJours,
+  FENETRE_PAR_DEFAUT, ciblesProposables, erreurTerrain, peutVoirReleves, peutVoirSuperposition, type ElementSuperposition, type Epingle, type FenetreJours,
 } from "../lib/terrain";
 import {
   ETAT_COLORS,
@@ -840,17 +840,15 @@ export function GeoportailPage() {
   // Un seul volet a la fois : choisir un releve ferme la fiche d'un element, et inversement.
   const selectionnerReleve = useCallback((e: Epingle) => { setSelectedFeature(null); setReleveSelectionne(e); setFlyTarget([e.lat, e.lon]); }, []);
   useEffect(() => { if (selectedFeature) setReleveSelectionne(null); }, [selectedFeature]);
-  const cibleTronconPourVolet = (id: string): CibleDuReleve => {
-    const t = tronconsParId.get(id);
-    return { type: "TRONCON", id, libelle: t ? libelleTroncon(t.code, t.nom) : "ce tronçon", etatOfficiel: t?.etat ?? null, revetementOfficiel: t?.revetement ?? null };
-  };
-  const ciblesDuReleve: CibleDuReleve[] = releveSelectionne
-    ? [
-        ...(releveSelectionne.tronconId ? [cibleTronconPourVolet(releveSelectionne.tronconId)] : []),
-        ...(releveSelectionne.ouvrageId
-          ? [{ type: "OUVRAGE" as const, id: releveSelectionne.ouvrageId, libelle: ouvragesParId.get(releveSelectionne.ouvrageId)?.nom ?? "cet ouvrage", etatOfficiel: ouvragesParId.get(releveSelectionne.ouvrageId)?.etat ?? null }]
-          : []),
-      ]
+  // Une seule cible : celle que le serveur accepte (un releve d'ouvrage met a jour l'ouvrage, jamais le troncon).
+  const tronconDuReleve = releveSelectionne?.tronconId ? tronconsParId.get(releveSelectionne.tronconId) : undefined;
+  const ouvrageDuReleve = releveSelectionne?.ouvrageId ? ouvragesParId.get(releveSelectionne.ouvrageId) : undefined;
+  const ciblesDuReleve = releveSelectionne
+    ? ciblesProposables(
+        releveSelectionne,
+        tronconDuReleve ? { libelle: libelleTroncon(tronconDuReleve.code, tronconDuReleve.nom), etat: tronconDuReleve.etat, revetement: tronconDuReleve.revetement } : undefined,
+        ouvrageDuReleve ? { libelle: ouvrageDuReleve.nom, etat: ouvrageDuReleve.etat } : undefined,
+      )
     : [];
   function voirTronconDuReleve(id: string) {
     setReleveSelectionne(null);

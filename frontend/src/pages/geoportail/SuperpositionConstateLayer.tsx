@@ -79,7 +79,7 @@ export function SuperpositionConstateLayer({
             key={`liserei-${element.id}`}
             positions={positions}
             interactive={false}
-            pathOptions={{ color: COULEUR_CONSTATE, weight: 12, opacity: 0.55, lineCap: "butt" }}
+            pathOptions={{ color: COULEUR_CONSTATE, weight: 12, opacity: 0.7, lineCap: "butt" }}
           />
         ))}
       </Pane>

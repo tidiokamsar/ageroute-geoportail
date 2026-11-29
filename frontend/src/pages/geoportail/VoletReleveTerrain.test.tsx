@@ -160,7 +160,7 @@ describe("Droits : « Proposer une mise à jour » (contenu chargé avant de vé
     h.user = { id: "u-x", role, modulesAutorises: ["inspections"] };
     monter();
     await screen.findByRole("img", { name: /Photo du relevé/ }); // le contenu est chargé
-    fireEvent.click(screen.getByRole("button", { name: "Proposer une mise à jour du tronçon / de l'ouvrage" }));
+    fireEvent.click(screen.getByRole("button", { name: "Proposer une mise à jour du tronçon" }));
     expect(screen.getByRole("dialog", { name: "Proposition simulée" })).toHaveTextContent("obs-1 : GN N0001 RN1");
   });
   it("un LECTEUR voit le relevé mais n'a AUCUN bouton de mise à jour", async () => {
@@ -217,5 +217,16 @@ describe("Clavier et accessibilité", () => {
     expect(classes).toContain("max-h-[65vh]");
     expect(classes).toContain("md:right-0");
     expect(classes).toContain("md:w-[400px]");
+  });
+});
+
+describe("Relevé portant un ouvrage ET un tronçon", () => {
+  it("la mise à jour proposée vise l'ouvrage seul ; « Voir le tronçon » et « Voir l'ouvrage » restent", () => {
+    monter({ releve: epingle({ tronconId: "t-1", ouvrageId: "o-1" }), cibles: [{ type: "OUVRAGE", id: "o-1", libelle: "Pont exemple" }] });
+    expect(screen.getByRole("button", { name: "Proposer une mise à jour de l'ouvrage" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Proposer une mise à jour du tronçon" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Voir le tronçon" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Voir l'ouvrage" })).toBeInTheDocument();
+    expect(demandes("/v2/terrain/mises-a-jour")[0]?.params ?? { cibleType: "OUVRAGE", cibleId: "o-1" }).toMatchObject({ cibleType: "OUVRAGE", cibleId: "o-1" });
   });
 });

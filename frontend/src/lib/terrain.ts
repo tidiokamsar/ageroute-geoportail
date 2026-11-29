@@ -457,6 +457,7 @@ const MESSAGES_CODE: Record<string, string> = {
   MISE_A_JOUR_PLUS_RECENTE_VALIDEE: "Une mise à jour plus récente a déjà été validée pour ce champ : celle-ci ne peut plus l'être. Vous pouvez la rejeter avec un motif.",
   DECISION_CONCURRENTE: "Un autre responsable vient de trancher cette mise à jour. Rechargez la liste.",
   COMMENTAIRE_REQUIS: "Le motif est obligatoire pour rejeter.",
+  DEJA_EXISTANTE: "Une proposition existe déjà sur le serveur sous cet identifiant : cette saisie n'a pas été envoyée.",
   // Codes ajoutés par la revue du backend F1 (lus s'ils arrivent).
   RELEVE_PLUS_RETENU: "Le relevé d'origine ne fonde plus cette mise à jour : elle ne peut plus être validée. Vous pouvez la rejeter avec un motif.",
   CIBLE_SUPPRIMEE: "La cible a été supprimée depuis la proposition : elle ne peut plus être validée. Vous pouvez la rejeter avec un motif.",
@@ -552,4 +553,34 @@ export function normaliserReleveSource(nature: NatureReleve, brut: Brut): Releve
     default:
       return { nature, libelle: null, description: null, graviteTexte: null, constateLe: null, auteurId: null, fichiers: [] };
   }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Cible d'une proposition faite depuis une épingle
+// ---------------------------------------------------------------------------------------------------------
+
+export interface CibleDeReleve {
+  type: CibleType;
+  id: string;
+  libelle: string;
+  etatOfficiel?: EtatPatrimoine | null;
+  revetementOfficiel?: string | null;
+}
+
+/**
+ * La cible qu'un relevé de la carte peut mettre à jour. UNE SEULE : le serveur refuse (422 `RELEVE_NON_RATTACHE`) une mise à jour de
+ * tronçon tirée d'un relevé qui porte un ouvrage — un relevé d'ouvrage appartient à l'ouvrage (contrat, sections 4.1 et 5.1). Un relevé
+ * non rattaché n'a aucune cible. Limite : l'épingle ne dit pas si le relevé porte un CHANTIER ; le serveur le refuse alors, et le dit.
+ */
+export function ciblesProposables(
+  e: Pick<Epingle, "tronconId" | "ouvrageId" | "rattachement">,
+  troncon: { libelle: string; etat?: EtatPatrimoine | null; revetement?: string | null } | undefined,
+  ouvrage: { libelle: string; etat?: EtatPatrimoine | null } | undefined,
+): CibleDeReleve[] {
+  if (e.rattachement !== "CONFIRME") return [];
+  if (e.ouvrageId) return [{ type: "OUVRAGE", id: e.ouvrageId, libelle: ouvrage?.libelle ?? "cet ouvrage", etatOfficiel: ouvrage?.etat ?? null }];
+  if (e.tronconId) {
+    return [{ type: "TRONCON", id: e.tronconId, libelle: troncon?.libelle ?? "ce tronçon", etatOfficiel: troncon?.etat ?? null, revetementOfficiel: troncon?.revetement ?? null }];
+  }
+  return [];
 }

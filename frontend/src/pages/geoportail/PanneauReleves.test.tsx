@@ -13,6 +13,7 @@ import { ETAT_INITIAL_RELEVES, type EtatCoucheReleves } from "./ReleveTerrainLay
  *   - la liste des relevés de la vue est l'équivalent CLAVIER des épingles.
  */
 
+vi.mock("../../components/terrain/PropositionsLocales", () => ({ PropositionsLocales: ({ compteId }: { compteId?: string }) => <div data-testid="locales" data-compte={compteId} /> }));
 vi.mock("../../components/session/PanneauRefusDroits", () => ({
   PanneauRefusDroits: ({ files, compteId }: { files: string[]; compteId?: string }) => <div data-testid="refus" data-files={files.join(",")} data-compte={compteId} />,
 }));
@@ -59,11 +60,13 @@ describe("Commandes", () => {
     expect(screen.getByRole("checkbox", { name: /Constaté, non validé/ })).toBeInTheDocument();
     expect(screen.queryByRole("radiogroup")).toBeNull();
     expect(screen.queryByTestId("refus")).toBeNull();
+    expect(screen.queryByTestId("locales")).toBeNull();
   });
   it("les propositions en quarantaine de l'appareil sont montrées au compte courant seulement, pour la file des mises à jour", () => {
     monter();
     expect(screen.getByTestId("refus")).toHaveAttribute("data-files", "misesAJour");
     expect(screen.getByTestId("refus")).toHaveAttribute("data-compte", "u-1");
+    expect(screen.getByTestId("locales")).toHaveAttribute("data-compte", "u-1");
   });
 });
 

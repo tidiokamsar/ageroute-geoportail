@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { AlertTriangle, CheckCircle2, Loader2, WifiOff, XCircle } from "lucide-react";
 import { Button } from "../components/ui/Button";
+import { cn } from "@/lib/utils";
 import { useAuth } from "../lib/auth";
 import { toast } from "../lib/toast";
 import { useMisesAJour, useReleveSource, useRejeterMiseAJour, useValiderMiseAJour, useEnLigne } from "../lib/terrainHooks";
@@ -217,7 +218,7 @@ export function MisesAJourTerrainPage() {
         {ONGLETS.map((o) => (
           <button
             key={o.statut} type="button" aria-pressed={statut === o.statut} onClick={() => setStatut(o.statut)}
-            className={`rounded-md border px-3 py-1.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-navy ${statut === o.statut ? "border-navy bg-navy text-white" : "border-gray-300 text-gray-900 hover:bg-gray-50"}`}
+            className={cn("rounded-md border px-3 py-1.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-navy", statut === o.statut ? "border-navy bg-navy text-white" : "border-gray-300 text-gray-900 hover:bg-gray-50")}
           >
             {o.libelle}
           </button>

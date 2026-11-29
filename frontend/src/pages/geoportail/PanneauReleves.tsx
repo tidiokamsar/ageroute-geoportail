@@ -2,6 +2,7 @@ import { Camera, Loader2, WifiOff } from "lucide-react";
 import { Checkbox } from "../../components/ui/checkbox";
 import { cn } from "@/lib/utils";
 import { PanneauRefusDroits } from "../../components/session/PanneauRefusDroits";
+import { PropositionsLocales } from "../../components/terrain/PropositionsLocales";
 import { useEnLigne } from "../../lib/terrainHooks";
 import {
   FENETRES_JOURS, LIBELLE_NATURE, ZOOM_MINIMUM_RELEVES, jour, libelleEpingle, type Epingle, type FenetreJours,
@@ -76,6 +77,7 @@ export function PanneauReleves({
         </p>
       )}
 
+      {peutVoirReleves && <PropositionsLocales compteId={compteId} />}
       {peutVoirReleves && <PanneauRefusDroits compteId={compteId} files={["misesAJour"]} />}
 
       {actif && (

@@ -23,8 +23,6 @@ import { sourceDeNature } from "./symbolesReleves";
  * un compte qui a le droit d'écrire ET pour un relevé rattaché.
  */
 
-export interface CibleDuReleve extends CibleProposable { regionLibelle?: string }
-
 function enResume(e: Epingle): ReleveResume {
   const futur = new Date(e.constateLe).getTime() > Date.now() + 86_400_000;
   return {
@@ -38,7 +36,7 @@ export function VoletReleveTerrain({
 }: {
   releve: Epingle;
   /** Ce que le relevé peut mettre à jour : son tronçon et/ou son ouvrage, avec libellé et valeur officielle. Vide si non rattaché. */
-  cibles: CibleDuReleve[];
+  cibles: CibleProposable[];
   onClose: () => void;
   onVoirTroncon: (tronconId: string) => void;
   onVoirOuvrage?: (ouvrageId: string) => void;
@@ -54,7 +52,7 @@ export function VoletReleveTerrain({
 
   const fichiers = useFichiersPhotos(releve.nature, releve.id, toutesLesPhotos);
   // Ce que ce relevé a déjà proposé : on le dit avant que la personne ne retente (le serveur refuserait un doublon).
-  const cibleListe = releve.tronconId ? { cibleType: "TRONCON" as const, cibleId: releve.tronconId } : releve.ouvrageId ? { cibleType: "OUVRAGE" as const, cibleId: releve.ouvrageId } : null;
+  const cibleListe = releve.ouvrageId ? { cibleType: "OUVRAGE" as const, cibleId: releve.ouvrageId } : releve.tronconId ? { cibleType: "TRONCON" as const, cibleId: releve.tronconId } : null;
   const dejaProposees = useMisesAJour({ ...(cibleListe ?? {}), actif: rattache && !!cibleListe });
   const miennes = (dejaProposees.data?.pages.flatMap((p) => p.items) ?? []).filter((m) => m.releve.id === releve.id && m.statut !== "REJETE");
 
@@ -142,7 +140,7 @@ export function VoletReleveTerrain({
         {peutProposer && (
           <div>
             <Button onClick={() => setProposition(true)}>
-              {releve.ouvrageId && !releve.tronconId ? "Proposer une mise à jour de l'ouvrage" : "Proposer une mise à jour du tronçon / de l'ouvrage"}
+              {releve.ouvrageId ? "Proposer une mise à jour de l'ouvrage" : "Proposer une mise à jour du tronçon"}
             </Button>
             <p className="mt-1 text-[11px] text-gray-600">Vous choisissez la valeur ; la valeur officielle ne change qu'après validation par un autre responsable.</p>
           </div>

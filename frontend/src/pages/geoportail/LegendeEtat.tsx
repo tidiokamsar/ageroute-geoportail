@@ -45,7 +45,7 @@ function LegendeReleves() {
       <h4 className="text-[11px] font-semibold uppercase tracking-wide text-gray-600">Relevés de terrain</h4>
       <div className="flex items-start gap-2">
         <svg width="22" height="12" viewBox="0 0 22 12" aria-hidden="true" className="mt-0.5 shrink-0">
-          <line x1="0" y1="6" x2="22" y2="6" stroke={COULEUR_CONSTATE} strokeOpacity="0.55" strokeWidth="11" />
+          <line x1="0" y1="6" x2="22" y2="6" stroke={COULEUR_CONSTATE} strokeOpacity="0.7" strokeWidth="11" />
           <line x1="0" y1="6" x2="22" y2="6" stroke="#6b7280" strokeWidth="3" />
         </svg>
         <span className="text-gray-700 leading-snug">Liseré violet et pastille « Constaté, non validé » : un relevé propose une autre valeur, pas encore validée par un autre responsable. Différent du pointillé gris (état déclaré).</span>
