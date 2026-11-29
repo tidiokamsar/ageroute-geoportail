@@ -14,7 +14,7 @@ import { actifsDuTroncon, dernierReleveDuTroncon, TYPES_ACTIF } from "../terrain
 import { superposition, decoderCurseurCible } from "../terrain/superposition.service";
 import { detail, lister, proposerEnTransaction, trancher } from "../terrain/mises-a-jour.service";
 import {
-  ErreurTerrain, TYPES_CIBLE, corpsErreur, decoderCurseurDate, lireDepuis, lireEmprise, schemaProposition,
+  ErreurTerrain, TYPES_CIBLE, corpsErreur, decoderCurseurDate, lireDepuis, lireEmprise, schemaProposition, texteLibre,
 } from "../terrain/regles";
 
 /**
@@ -176,7 +176,8 @@ terrainV2Router.get("/superposition", requireAuth, requireModuleAccess("inspecti
       res.status(403).json({ error: "Cette région est hors de votre périmètre.", code: "HORS_PERIMETRE" });
       return;
     }
-    res.json(await superposition({ regions, regionId: p.data.regionId, emprise, limite: p.data.limite, apres }));
+    const user = req.user!;
+    res.json(await superposition({ regions, regionId: p.data.regionId, emprise, limite: p.data.limite, apres, voir: { gestion: user.role === "ADMIN" || user.role === "GESTIONNAIRE", userId: user.id } }));
   } catch (err) { next(err); }
 });
 
@@ -234,7 +235,7 @@ terrainV2Router.get("/mises-a-jour", requireAuth, requireModuleAccess("inspectio
       return;
     }
     res.json(await lister({ ...p.data }, user, regions));
-  } catch (err) { next(err); }
+  } catch (err) { repondreErreur(err, res, next); }
 });
 
 /**
@@ -255,8 +256,8 @@ terrainV2Router.get("/mises-a-jour/:id", requireAuth, requireModuleAccess("inspe
   } catch (err) { next(err); }
 });
 
-const corpsValider = z.object({ commentaire: z.string().max(2000).optional() }).strict();
-const corpsRejeter = z.object({ motif: z.string().max(2000).optional() }).strict();
+const corpsValider = z.object({ commentaire: texteLibre(2000).optional(), confirmerEcart: z.boolean().optional() }).strict();
+const corpsRejeter = z.object({ motif: texteLibre(2000).optional() }).strict();
 
 /**
  * @openapi
@@ -272,7 +273,7 @@ terrainV2Router.post("/mises-a-jour/:id/valider", requireAuth, requireModuleAcce
   try {
     const c = corpsValider.safeParse(req.body ?? {});
     if (!c.success) { refuserParametres(res, c.error.flatten().fieldErrors); return; }
-    const r = await trancher({ id: req.params.id, decision: "VALIDE", commentaire: c.data.commentaire }, req.user!, { ip: req.ip });
+    const r = await trancher({ id: req.params.id, decision: "VALIDE", commentaire: c.data.commentaire, confirmerEcart: c.data.confirmerEcart }, req.user!, { ip: req.ip });
     res.json({ ...r.miseAJour, officiel: r.officiel });
   } catch (err) { repondreErreur(err, res, next); }
 });

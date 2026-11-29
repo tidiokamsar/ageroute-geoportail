@@ -137,7 +137,7 @@ interface Medias { n: number; mediaId: string | null; fichier: string | null }
  * Photos et propositions de mise a jour d'un lot de releves, en TROIS requetes au plus quel que soit le nombre de releves
  * (observations, defauts, propositions). Les inspections portent leurs photos dans la ligne.
  */
-export async function enrichir(lignes: readonly LigneReleve[], options: { rattachement: "CONFIRME" | "A_CONFIRMER"; maintenant: Date }): Promise<ReleveResume[]> {
+export async function enrichir(lignes: readonly LigneReleve[], options: { rattachement: "CONFIRME" | "A_CONFIRMER"; maintenant: Date; portee: Pick<Portee, "gestion" | "userId"> }): Promise<ReleveResume[]> {
   const idsObservations = [...new Set(lignes.flatMap((l) => (l.nature === "OBSERVATION" ? [l.id] : l.nature === "PORTION" && l.observationPhotosId ? [l.observationPhotosId] : [])))];
   const idsDefauts = [...new Set(lignes.filter((l) => l.nature === "DEFAUT").map((l) => l.id))];
 
@@ -185,7 +185,10 @@ export async function enrichir(lignes: readonly LigneReleve[], options: { rattac
       gravite: l.gravite === null ? null : l.nature === "DEFAUT" ? { echelle: "UN_A_CINQ", valeur: Number(l.gravite) } : { echelle: "FAIBLE_MOYENNE_FORTE", valeur: l.gravite },
       validation: validationDuReleve(l.nature, l.statutBrut),
       nbPhotos: medias.n,
-      vignette: medias.mediaId && medias.fichier ? { mediaId: medias.mediaId, fichier: medias.fichier } : null,
+      // Une vignette que `GET /api/photos/:fichier` refuserait n'est pas rendue (revue F1, m11) : la photo d'une inspection est servie a son
+      // auteur et aux responsables ; celle d'une portion vient d'une observation dont la portee n'est pas connue ici.
+      vignette: medias.mediaId && medias.fichier && (options.portee.gestion || (l.nature !== "PORTION" && (l.nature !== "INSPECTION" || l.auteurId === options.portee.userId)))
+        ? { mediaId: medias.mediaId, fichier: medias.fichier } : null,
       rattachement: options.rattachement,
       dateFuture: estDansLeFutur(l.constateLe, options.maintenant),
       misesAJour: propositions
@@ -196,6 +199,3 @@ export async function enrichir(lignes: readonly LigneReleve[], options: { rattac
     };
   });
 }
-
-/** Ordre de classement SQL, identique a `regles.instantDeClassement` : une date future compte comme maintenant. */
-export const CLASSEMENT_SQL = (maintenantIso: string) => Prisma.sql`LEAST(c."constateLe", ${maintenantIso}::timestamp) DESC, c."id" DESC`;

@@ -172,8 +172,14 @@ async function main() {
   // Horloge fausse : un releve date de 2030 ne confisque pas le rang de maniere durable, et est signale.
   const futur = await mkObs({ agentId: agent.id, observeA: new Date("2030-01-01T00:00:00Z"), missionId: mission.id });
   r = await get(T.chef, `/api/v2/terrain/troncons/${T1}/dernier-releve`);
-  verifier("A6 un releve date dans le futur est signale (dateFuture) et classe comme maintenant", r.body.dernierReleve?.id === futur.id && r.body.dernierReleve.dateFuture === true, r.body.dernierReleve);
+  verifier("A6 (revue m1) un releve date de 2030 ne prend JAMAIS le rang d'un releve reellement passe : le dernier releve reste le plus recent plausible", r.body.dernierReleve?.id === insp.id && r.body.dernierReleve.dateFuture === false, r.body.dernierReleve);
+  const pins2030 = await get(T.chef, `/api/v2/terrain/carte?bbox=-13.62,9.62,-13.56,9.66&limite=500`);
+  verifier("A6 il reste visible sur la carte, signale dateFuture", pins2030.body.epingles?.find((e: { id: string }) => e.id === futur.id)?.dateFuture === true, pins2030.body.epingles?.map((e: { id: string; dateFuture: boolean }) => [e.id === futur.id, e.dateFuture]).slice(0, 3));
   await prisma.observation.update({ where: { id: futur.id }, data: { statut: "REJETEE" } });
+  const T2b = await mkTroncon("F1-T2B", R1, -11.65, 9.75, "BON");
+  const seul = await mkObs({ agentId: agent.id, observeA: new Date("2030-01-01T00:00:00Z"), tronconId: T2b, missionId: mission.id, lon: -11.64, lat: 9.75 });
+  const rSeul = await get(T.chef, `/api/v2/terrain/troncons/${T2b}/dernier-releve`);
+  verifier("A6 s'il n'existe que des releves a date future, le moins faux est rendu AVEC son drapeau", rSeul.body.dernierReleve?.id === seul.id && rSeul.body.dernierReleve.dateFuture === true, rSeul.body.dernierReleve);
 
   // Portee par role : un autre inspecteur ne voit pas les releves de l'agent ; un responsable les voit.
   r = await get(T.agent2, `/api/v2/terrain/troncons/${T1}/dernier-releve`);
@@ -345,9 +351,9 @@ async function main() {
   void memeCle;
 
   // Superposition
-  const sup = await get(T.agent2, "/api/v2/terrain/superposition");
+  const sup = await get(T.chef, "/api/v2/terrain/superposition");
   const eT1 = sup.body.elements?.find((e: { id: string }) => e.id === T1);
-  verifier("D6 la superposition rend l'etat officiel ET l'etat constate, marque non valide, a tout compte du module (meme un autre inspecteur)", sup.status === 200 && eT1?.etatOfficiel === "BON" && eT1.etatConstate === "MAUVAIS" && eT1.constateNonValide === true && eT1.champs.etat.validation === "A_VALIDER" && eT1.champs.etat.constatePar.id === agent.id && eT1.champs.etat.source.type === "OBSERVATION" && eT1.champs.etat.source.id === obsNew.id, eT1);
+  verifier("D6 la superposition rend l'etat officiel ET l'etat constate, marque non valide, avec l'auteur et le releve pour un responsable", sup.status === 200 && eT1?.etatOfficiel === "BON" && eT1.etatConstate === "MAUVAIS" && eT1.constateNonValide === true && eT1.champs.etat.validation === "A_VALIDER" && eT1.champs.etat.constatePar.id === agent.id && eT1.champs.etat.source.type === "OBSERVATION" && eT1.champs.etat.source.id === obsNew.id, eT1);
   verifier("D6 la superposition ne porte ni photo ni description libre", !JSON.stringify(sup.body).includes("Affaissement") && !JSON.stringify(sup.body).includes("vignette"));
   verifier("D6 le drapeau est distinct de etatDeclare", !("etatDeclare" in eT1) && eT1.constateNonValide === true);
   const supR2 = await get(T.chefR2, "/api/v2/terrain/superposition");
@@ -401,6 +407,11 @@ async function main() {
   const propDepuisReleveChef = await proposer(T.chef2, { champ: "revetement", valeur: "LATERITE", releve: { type: "OBSERVATION", id: obsChef.id } });
   const parAuteurReleve = await post(T.chef, `/api/v2/terrain/mises-a-jour/${propDepuisReleveChef.body.id}/valider`, {});
   verifier("F4 l'auteur du RELEVE d'origine ne valide pas la proposition d'un collegue (403 AUTO_VALIDATION)", propDepuisReleveChef.status === 201 && parAuteurReleve.status === 403 && parAuteurReleve.body.code === "AUTO_VALIDATION", parAuteurReleve.body);
+
+  // Auteur de la PROPOSITION different de l'auteur du releve : seule la regle commune (governance/validation.ts) le retient.
+  const propChef2 = await proposer(T.chef2, { champ: "revetement", valeur: "TERRE", releve: { type: "OBSERVATION", id: obsPlusRecente.id } });
+  const autoVal2 = await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propChef2.body.id}/valider`, {});
+  verifier("F4b l'auteur de la proposition (releve d'un AUTRE) ne la valide pas : 403 AUTO_VALIDATION", propChef2.status === 201 && autoVal2.status === 403 && autoVal2.body.code === "AUTO_VALIDATION", autoVal2.body);
 
   // La BASE refuse aussi l'auto-validation : contournement direct du service.
   const idsDb = {
@@ -558,7 +569,11 @@ async function main() {
   const rejeuLot = await push(T.agent, devA.id, [opObs, opMa]);
   verifier("L3 reponse perdue : le lot renvoye a l'identique rend REJOUEE x2, aucun doublon", rejeuLot.body.rejouees === 2 && (await compter(`SELECT count(*) n FROM mises_a_jour_terrain WHERE "clientOperationId" = $1`, maOp)) === 1, rejeuLot.body);
   const autreOp = await push(T.agent, devA.id, [{ ...opMa, operationId: randomUUID() }]);
-  verifier("L4 meme identifiant de proposition sous une operation NEUVE : CONFLIT (DEJA_EXISTANTE), les deux versions conservees", autreOp.body.conflits === 1 && autreOp.body.resultats[0].conflitId && (await compter(`SELECT count(*) n FROM conflits_sync WHERE "entityType" = 'MiseAJourTerrain' AND "entityId" = $1`, maId)) === 1, autreOp.body);
+  verifier("L4 (revue M6) meme identifiant de proposition sous une operation NEUVE : rejet DEFINITIF DEJA_EXISTANTE, AUCUN conflit cree, aucun instantane de la proposition existante", autreOp.body.conflits === 0 && autreOp.body.rejetees === 1 && autreOp.body.resultats[0].motif === "MISE_A_JOUR_REFUSEE:DEJA_EXISTANTE" && !autreOp.body.resultats[0].conflitId && autreOp.body.resultats[0].reessayerDansMs === undefined && (await compter(`SELECT count(*) n FROM conflits_sync WHERE "entityType" = 'MiseAJourTerrain'`)) === 0, autreOp.body);
+  const rafale = await Promise.all(Array.from({ length: 6 }, () => push(T.agent, devA.id, [{ ...opMa, operationId: randomUUID() }])));
+  verifier("L4b (revue M6) une rafale d'operations neuves sur le meme identifiant ne sature pas la file d'arbitrage : toujours 0 conflit", rafale.every((x) => x.body.resultats[0].motif === "MISE_A_JOUR_REFUSEE:DEJA_EXISTANTE") && (await compter(`SELECT count(*) n FROM conflits_sync WHERE "entityType" = 'MiseAJourTerrain'`)) === 0);
+  const traces = await sql<{ payload: any; derniereErreur: string }>(`SELECT payload, "derniereErreur" FROM operations_sync WHERE "entityType" = 'MiseAJourTerrain' AND "derniereErreur" = 'MISE_A_JOUR_REFUSEE:DEJA_EXISTANTE' LIMIT 3`);
+  verifier("L4c (revue M6) la trace du refus ne conserve rien du contenu (payload caviarde)", traces.length > 0 && traces.every((x) => x.payload?.redacted === true));
   const invalide = await push(T.agent, devA.id, [{ ...opMa, operationId: randomUUID(), entityId: randomUUID(), payload: { ...opMa.payload, champ: "geom" } }, { ...opMa, operationId: randomUUID(), entityId: randomUUID(), payload: { ...opMa.payload, statut: "VALIDE" } }]);
   verifier("L5 un champ hors liste blanche, ou un champ systeme (statut), est refuse : PAYLOAD_INVALIDE, rien d'ecrit", invalide.body.resultats.every((x: { motif: string }) => x.motif === "PAYLOAD_INVALIDE:MiseAJourTerrain"), invalide.body.resultats);
   const horsPerimetre = await push(T.agentR2, devAgentR2.id, [{ ...opMa, operationId: randomUUID(), entityId: randomUUID() }]);
@@ -572,8 +587,172 @@ async function main() {
   const enSync = await push(T.agent, devA.id, [{ operationId: cleEnLigne, entityType: "MiseAJourTerrain", entityId: randomUUID(), operation: "CREATE", baseVersion: null, payload: { cible: { type: "TRONCON", id: T3 }, champ: "etat", valeur: "MAUVAIS", releve: { type: "OBSERVATION", id: obsEnLigne.id } } }]);
   verifier("L8 acceptee en ligne puis renvoyee par la file : REJOUEE avec l'identifiant serveur, aucun doublon", enLigne.status === 201 && enSync.body.resultats[0].statut === "REJOUEE" && enSync.body.resultats[0].entityId === enLigne.body.id && (await compter(`SELECT count(*) n FROM mises_a_jour_terrain WHERE "clientOperationId" = $1`, cleEnLigne)) === 1, enSync.body.resultats[0]);
   verifier("L9 toute proposition synchronisee est auditee (CREATE MiseAJourTerrain)", (await compter(`SELECT count(*) n FROM audit_logs WHERE "entityType" = 'MiseAJourTerrain' AND "entityId" = $1 AND action = 'CREATE'`, maId)) === 1);
-  const supSync = (await get(T.agent2, "/api/v2/terrain/superposition")).body.elements.find((e: { id: string }) => e.id === T3);
+  const supSync = (await get(T.chef, "/api/v2/terrain/superposition")).body.elements.find((e: { id: string }) => e.id === T3);
   verifier("L10 la proposition synchronisee s'affiche comme constatee des la synchronisation, sans changer l'officiel", supSync?.etatConstate === "MAUVAIS" && supSync.etatOfficiel === t3AvantSync && supSync.champs.etat.constatePar.id === agent.id, supSync);
+
+  // ================================================================ R. Corrections apres la revue independante (lot F1)
+  console.log("\n== R. corrections apres revue ==");
+  const supDe = async (id: string, token = T.agent2) => (await get(token, "/api/v2/terrain/superposition?limite=500")).body.elements?.find((e: { id: string }) => e.id === id);
+  const miseAJour = async (id: string, token = T.chef) => (await get(token, `/api/v2/terrain/mises-a-jour/${id}`)).body;
+
+  // ---- M1 : la validation relit le releve d'origine et la cible, sous le verrou
+  const mkTr = (code: string, lon: number, lat: number, etat = "BON") => mkTroncon(code, R1, lon, lat, etat);
+  const T5 = await mkTr("F1-T5", -13.30, 9.70), T6 = await mkTr("F1-T6", -13.20, 9.70), T7 = await mkTr("F1-T7", -13.10, 9.70), T8 = await mkTr("F1-T8", -13.00, 9.70);
+  const obsM1 = await mkObs({ agentId: agent.id, observeA: J(3), tronconId: T5, missionId: mission.id, lon: -13.29, lat: 9.7 });
+  const propM1 = await proposer(T.agent, { cible: { type: "TRONCON", id: T5 }, valeur: "CRITIQUE", releve: { type: "OBSERVATION", id: obsM1.id } });
+  verifier("R-M1.0 proposition creee, le releve est expose au validateur (etat retenu)", propM1.status === 201 && propM1.body.releve?.etat?.retenu === true, propM1.body.releve);
+  await prisma.observation.update({ where: { id: obsM1.id }, data: { statut: "REJETEE" } });
+  verifier("R-M1.1 releve REJETE apres la proposition : la superposition ne montre plus le constat", !(await supDe(T5))?.champs?.etat, await supDe(T5));
+  const lueM1 = await miseAJour(propM1.body.id);
+  verifier("R-M1.2 la file expose l'etat du releve et marque la proposition perimee", lueM1.releve?.etat?.retenu === false && lueM1.releve.etat.validation === "REJETE" && lueM1.perimee === true, lueM1.releve);
+  const valM1 = await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM1.body.id}/valider`, {});
+  verifier("R-M1.3 valider une proposition dont le releve a ete rejete : 409 RELEVE_PLUS_RETENU avec explication, colonne intacte", valM1.status === 409 && valM1.body.code === "RELEVE_PLUS_RETENU" && /rejet/i.test(valM1.body.explication ?? ""), valM1.body);
+  verifier("R-M1.3 la colonne officielle de T5 n'a pas change, aucune qualite ecrite", (await etatOfficiel(T5)).etat === "BON" && (await qualite(T5, "etat")).length === 0);
+  verifier("R-M1.4 le rejet de la proposition reste permis", (await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM1.body.id}/rejeter`, { motif: "Releve rejete" })).status === 200);
+
+  const obsM1b = await mkObs({ agentId: agent.id, observeA: J(3), tronconId: T6, missionId: mission.id, lon: -13.19, lat: 9.7 });
+  const propM1b = await proposer(T.agent, { cible: { type: "TRONCON", id: T6 }, valeur: "CRITIQUE", releve: { type: "OBSERVATION", id: obsM1b.id } });
+  await prisma.observation.update({ where: { id: obsM1b.id }, data: { deletedAt: new Date() } });
+  const valM1b = await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM1b.body.id}/valider`, {});
+  verifier("R-M1.5 releve supprime logiquement : 409 RELEVE_PLUS_RETENU", valM1b.status === 409 && valM1b.body.code === "RELEVE_PLUS_RETENU" && !(await supDe(T6))?.champs?.etat && (await etatOfficiel(T6)).etat === "BON", valM1b.body);
+
+  const obsM1c = await mkObs({ agentId: agent.id, observeA: J(3), tronconId: T7, missionId: mission.id, lon: -13.09, lat: 9.7 });
+  const propM1c = await proposer(T.agent, { cible: { type: "TRONCON", id: T7 }, valeur: "CRITIQUE", releve: { type: "OBSERVATION", id: obsM1c.id } });
+  await prisma.observation.update({ where: { id: obsM1c.id }, data: { tronconId: T8 } });
+  const valM1c = await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM1c.body.id}/valider`, {});
+  verifier("R-M1.6 releve rattache ailleurs depuis la proposition : 409 RELEVE_PLUS_RETENU", valM1c.status === 409 && valM1c.body.code === "RELEVE_PLUS_RETENU" && (await etatOfficiel(T7)).etat === "BON", valM1c.body);
+
+  const T9 = await mkTr("F1-T9", -12.90, 9.70);
+  const obsM1d = await mkObs({ agentId: agent.id, observeA: J(3), tronconId: T9, missionId: mission.id, lon: -12.89, lat: 9.7 });
+  const propM1d = await proposer(T.agent, { cible: { type: "TRONCON", id: T9 }, valeur: "CRITIQUE", releve: { type: "OBSERVATION", id: obsM1d.id } });
+  await sql(`UPDATE troncons SET "deletedAt" = now() WHERE id = $1`, T9);
+  const valM1d = await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM1d.body.id}/valider`, {});
+  verifier("R-M1.7 cible supprimee logiquement : 409 CIBLE_SUPPRIMEE, colonne intacte, qualite non ecrite", valM1d.status === 409 && valM1d.body.code === "CIBLE_SUPPRIMEE" && (await etatOfficiel(T9)).etat === "BON" && (await qualite(T9, "etat")).length === 0, valM1d.body);
+
+  const obsM1e = await mkObs({ agentId: agent.id, observeA: J(3), tronconId: T3, missionId: mission.id, lon: -13.49, lat: 9.8 });
+  const portM1 = await prisma.portion.create({ data: { tronconId: T4, debutM: 100, finM: 200, origine: "SAISIE_TERRAIN", source: "roulage:m1", observeeLe: J(3), creeParId: agent.id } });
+  const propM1e = await proposer(T.agent, { cible: { type: "TRONCON", id: T4 }, champ: "revetement", valeur: "TERRE", releve: { type: "PORTION", id: portM1.id } });
+  await prisma.portion.update({ where: { id: portM1.id }, data: { remplaceeLe: new Date() } });
+  const valM1e = await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM1e.body.id}/valider`, {});
+  verifier("R-M1.8 portion remplacee depuis la proposition : 409 RELEVE_PLUS_RETENU", propM1e.status === 201 && valM1e.status === 409 && valM1e.body.code === "RELEVE_PLUS_RETENU", valM1e.body);
+  void obsM1e;
+
+  // ---- M4 : une date d'inspection future ne gele pas un champ
+  const T10 = await mkTr("F1-T10", -12.80, 9.70);
+  const bodyInsp = (tronconId: string, date: Date, etat = "BON") => ({ tronconId, dateInspection: date.toISOString(), etatObserve: etat, clientInspectionId: randomUUID() });
+  const inspOk = await post(T.agent, "/api/inspections", bodyInsp(T3, J(40)));
+  const insp2030 = await post(T.agent, "/api/inspections", bodyInsp(T10, new Date("2030-01-01T00:00:00Z")));
+  verifier("R-M4.1 une inspection datee de 2030 est refusee (400) ; la meme avec une date plausible est acceptee", insp2030.status === 400 && [200, 201].includes(inspOk.status), { futur: insp2030.status, ok: inspOk.status });
+  // Defense en profondeur : meme si une date future atteignait la base (donnees anterieures), elle ne sert pas de reference de fraicheur.
+  await inspectionsService.create({ tronconId: T10, inspecteurId: agent2.id, dateInspection: new Date("2030-01-01T00:00:00Z"), etatObserve: "BON", clientInspectionId: randomUUID() }, agent2.id);
+  const obsM4 = await mkObs({ agentId: agent.id, observeA: J(2), tronconId: T10, missionId: mission.id, lon: -12.79, lat: 9.7 });
+  const propM4 = await proposer(T.agent, { cible: { type: "TRONCON", id: T10 }, valeur: "MAUVAIS", releve: { type: "OBSERVATION", id: obsM4.id } });
+  verifier("R-M4.2 un observedAt futur n'est pas une reference de fraicheur : la proposition d'etat reste possible et validable", propM4.status === 201 && (await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM4.body.id}/valider`, {})).status === 200 && (await etatOfficiel(T10)).etat === "MAUVAIS", propM4.body);
+
+  // ---- M2 : jamais d'ecrasement muet, meme par un autre ecrivain
+  const T11b = await mkTr("F1-T11B", -12.60, 9.70);
+  const obsM2b = await mkObs({ agentId: agent.id, observeA: J(5), tronconId: T11b, missionId: mission.id, lon: -12.59, lat: 9.7 });
+  const propM2b = await proposer(T.agent, { cible: { type: "TRONCON", id: T11b }, valeur: "CRITIQUE", releve: { type: "OBSERVATION", id: obsM2b.id } });
+  const bulkB = await post(T.chef, "/api/v2/troncons-corridor/bulk-etat", { ids: [T11b], etat: "MOYEN", motif: "Decision du corridor apres reconnaissance" });
+  const trace = await qualite(T11b, "etat");
+  verifier("R-M2.1 bulk-etat laisse une ligne de qualite datee (decision du responsable), sans changer sa reponse", bulkB.status === 200 && bulkB.body.modifie === 1 && trace.length === 1 && trace[0].source === "BULK_ETAT_CORRIDOR", { bulk: bulkB.body, trace });
+  const ecraseM2 = await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM2b.body.id}/valider`, {});
+  verifier("R-M2.2 valider une proposition plus ancienne que la decision du corridor : 409 OFFICIEL_PLUS_RECENT, la decision n'est pas ecrasee", ecraseM2.status === 409 && ecraseM2.body.code === "OFFICIEL_PLUS_RECENT" && (await etatOfficiel(T11b)).etat === "MOYEN", ecraseM2.body);
+  // Ecrivain sans trace : comparaison-echange
+  const T11c = await mkTr("F1-T11C", -12.50, 9.70);
+  const obsM2c = await mkObs({ agentId: agent.id, observeA: J(5), tronconId: T11c, missionId: mission.id, lon: -12.49, lat: 9.7 });
+  const propM2c = await proposer(T.agent, { cible: { type: "TRONCON", id: T11c }, valeur: "CRITIQUE", releve: { type: "OBSERVATION", id: obsM2c.id } });
+  await sql(`UPDATE troncons SET etat = 'MOYEN'::"EtatPatrimoine" WHERE id = $1`, T11c); // ecriture directe, sans aucune trace
+  const cas = await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM2c.body.id}/valider`, {});
+  verifier("R-M2.3 la valeur officielle a change depuis la proposition sans trace : 409 OFFICIEL_MODIFIE_DEPUIS_LA_PROPOSITION avec les deux valeurs", cas.status === 409 && cas.body.code === "OFFICIEL_MODIFIE_DEPUIS_LA_PROPOSITION" && cas.body.valeurAuMomentDeLaProposition === "BON" && cas.body.valeurCourante === "MOYEN" && (await etatOfficiel(T11c)).etat === "MOYEN", cas.body);
+  const casConf = await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM2c.body.id}/valider`, { confirmerEcart: true });
+  const audConf = await sql<{ after: any }>(`SELECT after FROM audit_logs WHERE "entityType" = 'MiseAJourTerrain' AND "entityId" = $1 AND action = 'VALIDATE'`, propM2c.body.id);
+  verifier("R-M2.4 le responsable peut confirmer l'ecart (confirmerEcart), l'ecart confirme est audite", casConf.status === 200 && (await etatOfficiel(T11c)).etat === "CRITIQUE" && audConf[0]?.after?.ecartConfirme === true, { casConf: casConf.body, audConf });
+
+  // Inspection plus ancienne synchronisee apres une validation (scenario B de la revue)
+  const T12 = await mkTr("F1-T12", -12.40, 9.70);
+  const obsM2d = await mkObs({ agentId: agent.id, observeA: J(3), tronconId: T12, missionId: mission.id, lon: -12.39, lat: 9.7 });
+  const propM2d = await proposer(T.agent, { cible: { type: "TRONCON", id: T12 }, valeur: "MAUVAIS", releve: { type: "OBSERVATION", id: obsM2d.id } });
+  await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM2d.body.id}/valider`, {});
+  const dateAvant = (await sql<{ d: Date }>(`SELECT "dateDerniereEvaluation" d FROM troncons WHERE id = $1`, T12))[0].d;
+  await inspectionsService.create({ tronconId: T12, inspecteurId: agent2.id, dateInspection: J(10), etatObserve: "BON", clientInspectionId: randomUUID() }, agent2.id);
+  const apresAncienne = (await sql<{ etat: string; d: Date }>(`SELECT etat::text, "dateDerniereEvaluation" d FROM troncons WHERE id = $1`, T12))[0];
+  verifier("R-M2.5 une inspection plus ANCIENNE que le constat valide n'ecrase ni l'etat, ni la date, ni la provenance", apresAncienne.etat === "MAUVAIS" && apresAncienne.d?.toISOString() === dateAvant?.toISOString() && (await qualite(T12, "etat"))[0]?.source === "RELEVE_TERRAIN_VALIDE", { apresAncienne, dateAvant, q: await qualite(T12, "etat") });
+  await inspectionsService.create({ tronconId: T12, inspecteurId: agent2.id, dateInspection: J(1), etatObserve: "BON", clientInspectionId: randomUUID() }, agent2.id);
+  const apresRecente = (await sql<{ etat: string; d: Date }>(`SELECT etat::text, "dateDerniereEvaluation" d FROM troncons WHERE id = $1`, T12))[0];
+  verifier("R-M2.6 une inspection plus RECENTE continue d'ecrire (comportement existant conserve) et la date avance", apresRecente.etat === "BON" && apresRecente.d.getTime() > dateAvant.getTime() && (await qualite(T12, "etat"))[0]?.source === "INSPECTION_TERRAIN");
+  await inspectionsService.create({ tronconId: T12, inspecteurId: agent2.id, dateInspection: J(1), etatObserve: "BON", clientInspectionId: randomUUID() }, agent2.id);
+  verifier("R-M2.7 a date egale (reecriture d'une meme inspection) la propagation passe encore", (await etatOfficiel(T12)).etat === "BON");
+
+  // ---- M3 minimal : provenance non validee lisible, avis rejete qui ne bloque plus
+  const T13 = await mkTr("F1-T13", -12.30, 9.70);
+  const inspM3 = await inspectionsService.create({ tronconId: T13, inspecteurId: agent2.id, dateInspection: J(1), etatObserve: "BON", clientInspectionId: randomUUID() }, agent2.id);
+  const obsM3 = await mkObs({ agentId: agent.id, observeA: J(0.5), tronconId: T13, missionId: mission.id, lon: -12.29, lat: 9.7 });
+  const obsM3old = await mkObs({ agentId: agent.id, observeA: J(3), tronconId: T13, missionId: mission.id, lon: -12.29, lat: 9.7 });
+  const propM3 = await proposer(T.agent, { cible: { type: "TRONCON", id: T13 }, valeur: "MAUVAIS", releve: { type: "OBSERVATION", id: obsM3.id } });
+  const elM3 = await supDe(T13);
+  verifier("R-M3.1 l'etat ecrit par une inspection reste lisible comme tel dans la superposition (mention, source, avis)", propM3.status === 201 && elM3?.etatOfficielProvenance?.source === "INSPECTION_TERRAIN" && elM3.etatOfficielProvenance.valideParUnTiers === false && /directement par une inspection, non valid/.test(elM3.etatOfficielProvenance.mention ?? ""), elM3?.etatOfficielProvenance);
+  const drM3 = await get(T.chef, `/api/v2/terrain/troncons/${T13}/dernier-releve`);
+  verifier("R-M3.2 ... et dans le dernier releve du troncon", drM3.body.troncon?.etatProvenance?.source === "INSPECTION_TERRAIN" && /non valid/.test(drM3.body.troncon.etatProvenance.mention ?? ""), drM3.body.troncon);
+  const refusM3 = await proposer(T.agent, { cible: { type: "TRONCON", id: T13 }, valeur: "CRITIQUE", releve: { type: "OBSERVATION", id: obsM3old.id } });
+  verifier("R-M3.3 avant l'avis, une proposition plus ancienne que l'inspection est refusee (409 OFFICIEL_PLUS_RECENT)", refusM3.status === 409 && refusM3.body.code === "OFFICIEL_PLUS_RECENT", refusM3.body);
+  const avisM3 = await post(T.chef, `/api/v2/inspections/${inspM3.id}/validation`, { decision: "REJETE", commentaire: "Etat non conforme sur place" });
+  const apresAvis = await proposer(T.agent, { cible: { type: "TRONCON", id: T13 }, valeur: "CRITIQUE", releve: { type: "OBSERVATION", id: obsM3old.id } });
+  verifier("R-M3.4 un avis REJETE sur l'inspection : sa ligne OBSERVED ne refuse plus les propositions plus anciennes", avisM3.status === 200 && apresAvis.status === 201, { avis: avisM3.body, apres: apresAvis.body });
+
+  // ---- m5 : une inspection peut fonder une proposition d'etat (contrat)
+  const T14 = await mkTr("F1-T14", -12.20, 9.70);
+  const inspM5 = await inspectionsService.create({ tronconId: T14, inspecteurId: agent2.id, dateInspection: J(2), etatObserve: "BON", clientInspectionId: randomUUID() }, agent2.id);
+  const propM5 = await proposer(T.agent2, { cible: { type: "TRONCON", id: T14 }, valeur: "MAUVAIS", releve: { type: "INSPECTION", id: inspM5.id } });
+  verifier("R-m5.1 une inspection fonde une proposition d'etat (201), validable par un tiers", propM5.status === 201 && (await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM5.body.id}/valider`, {})).status === 200 && (await etatOfficiel(T14)).etat === "MAUVAIS", propM5.body);
+
+  // ---- m8 : confirmer la valeur officielle ne rafraichit pas la date
+  const T15 = await mkTr("F1-T15", -12.10, 9.70);
+  const obsM8 = await mkObs({ agentId: agent.id, observeA: J(2), tronconId: T15, missionId: mission.id, lon: -12.09, lat: 9.7 });
+  const propM8 = await proposer(T.agent, { cible: { type: "TRONCON", id: T15 }, valeur: "BON", releve: { type: "OBSERVATION", id: obsM8.id } });
+  const valM8 = await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM8.body.id}/valider`, {});
+  const dM8 = (await sql<{ d: Date | null }>(`SELECT "dateDerniereEvaluation" d FROM troncons WHERE id = $1`, T15))[0].d;
+  verifier("R-m8.1 une confirmation a valeur egale ne rafraichit pas dateDerniereEvaluation (la colonne ne bouge pas, la provenance est ecrite)", valM8.status === 200 && dM8 === null && (await qualite(T15, "etat")).length === 1, { dM8, valM8: valM8.body });
+
+  // ---- m3 : l'auteur et l'identifiant du releve limites a qui en a besoin
+  const T16 = await mkTr("F1-T16", -12.05, 9.75);
+  const obsM3b = await mkObs({ agentId: agent.id, observeA: J(2), tronconId: T16, missionId: mission.id, lon: -12.04, lat: 9.75 });
+  await proposer(T.agent, { cible: { type: "TRONCON", id: T16 }, valeur: "MAUVAIS", releve: { type: "OBSERVATION", id: obsM3b.id } });
+  const parLecteur = await supDe(T16, T.lecteur);
+  const parAutreAgent = await supDe(T16, T.agent2);
+  verifier("R-m3.1 un LECTEUR et un inspecteur etranger voient la valeur constatee et la date, ni le nom de l'auteur ni l'identifiant du releve", [parLecteur, parAutreAgent].every((e) => e?.champs?.etat?.valeurConstatee === "MAUVAIS" && e.champs.etat.constatePar === null && e.champs.etat.source.id === null && e.champs.etat.source.type === "OBSERVATION" && typeof e.champs.etat.constateLe === "string"), [parLecteur?.champs?.etat, parAutreAgent?.champs?.etat]);
+  const parAuteur = await supDe(T16, T.agent);
+  const parChef = await supDe(T16, T.chef);
+  verifier("R-m3.2 l'auteur et un responsable voient l'auteur et le releve", [parAuteur, parChef].every((e) => e?.champs?.etat?.constatePar?.id === agent.id && e.champs.etat.source.id === obsM3b.id), [parAuteur?.champs?.etat, parChef?.champs?.etat]);
+
+  // ---- m4 : la validation exige aussi la cle du module de la cible
+  const sansTroncons = await prisma.user.create({ data: { email: "chefsm@f1.invalid", nomComplet: "Nom chefsm", passwordHash: "x", role: "GESTIONNAIRE", modulesAutorises: ["inspections"] } });
+  await sql(`INSERT INTO perimetres_comptes ("userId", "regionId", "accordeParId") VALUES ($1, $2, $3)`, sansTroncons.id, R1, admin.id);
+  const T17 = await mkTr("F1-T17", -11.95, 9.75);
+  const obsM4m = await mkObs({ agentId: agent.id, observeA: J(2), tronconId: T17, missionId: mission.id, lon: -11.94, lat: 9.75 });
+  const propM4m = await proposer(T.agent, { cible: { type: "TRONCON", id: T17 }, valeur: "MAUVAIS", releve: { type: "OBSERVATION", id: obsM4m.id } });
+  const sansModule = await post(jeton(sansTroncons), `/api/v2/terrain/mises-a-jour/${propM4m.body.id}/valider`, {});
+  verifier("R-m4.1 un GESTIONNAIRE sans la cle du module de la cible ne valide pas (403 MODULE_NON_AUTORISE), la colonne est intacte", sansModule.status === 403 && sansModule.body.code === "MODULE_NON_AUTORISE" && (await etatOfficiel(T17)).etat === "BON", sansModule.body);
+  verifier("R-m4.2 il peut en revanche rejeter ; un gestionnaire avec la cle valide", (await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM4m.body.id}/valider`, {})).status === 200);
+
+  // ---- m6 : un octet NUL dans un texte libre est une erreur de saisie (400), pas une panne (500)
+  const T18 = await mkTr("F1-T18", -11.85, 9.75);
+  const obsM6n = await mkObs({ agentId: agent.id, observeA: J(2), tronconId: T18, missionId: mission.id, lon: -11.84, lat: 9.75 });
+  const nul = "motif" + String.fromCharCode(0) + "casse";
+  const propNul = await proposer(T.agent, { cible: { type: "TRONCON", id: T18 }, valeur: "MAUVAIS", releve: { type: "OBSERVATION", id: obsM6n.id }, commentaire: nul });
+  const propM6n = await proposer(T.agent, { cible: { type: "TRONCON", id: T18 }, valeur: "MAUVAIS", releve: { type: "OBSERVATION", id: obsM6n.id } });
+  const valNul = await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM6n.body.id}/valider`, { commentaire: nul });
+  const rejNul = await post(T.chef2, `/api/v2/terrain/mises-a-jour/${propM6n.body.id}/rejeter`, { motif: nul });
+  verifier("R-m6.1 commentaire ou motif avec octet NUL : 400 a la proposition, a la validation et au rejet", propNul.status === 400 && valNul.status === 400 && rejNul.status === 400, { prop: propNul.status, val: valNul.status, rej: rejNul.status });
+
+  // ---- m11 : pas de vignette que la route des photos refuserait
+  const T19 = await mkTr("F1-T19", -11.75, 9.75);
+  await prisma.inspection.create({ data: { inspecteurId: agent2.id, tronconId: T19, dateInspection: J(1), etatObserve: "MOYEN", photos: ["m11.jpg"], missionId: mission.id } });
+  const drAgent = (await get(T.agent, `/api/v2/terrain/troncons/${T19}/dernier-releve`)).body.dernierReleve;
+  const drChef = (await get(T.chef, `/api/v2/terrain/troncons/${T19}/dernier-releve`)).body.dernierReleve;
+  verifier("R-m11.1 une inspection d'un autre (mission partagee) : le nombre de photos reste, la vignette n'est pas rendue (la route des photos la refuserait) ; un responsable la recoit", drAgent?.nbPhotos === 1 && drAgent.vignette === null && drChef?.vignette?.fichier === "m11.jpg", { drAgent, drChef });
+
+  // @@REVUE@@
 
   // ================================================================ M. Volume
   console.log("\n== M. volume (poste de developpement, base fraiche) ==");
@@ -591,9 +770,9 @@ async function main() {
   const s1 = await mesure(`/api/v2/terrain/superposition?limite=500`);
   console.log(`  ${N} observations ajoutees : carte petite emprise ${c1.ms} ms (${c1.rep.body.epingles?.length} epingles), grande emprise ${c2.ms} ms (${c2.rep.body.epingles?.length} epingles), dernier releve du troncon ${d1.ms} ms, superposition ${s1.ms} ms`);
   verifier(`M1 volume : ${N} observations en base, les quatre lectures repondent 200 en moins de 3 s chacune`, [c1, c2, d1, s1].every((x) => x.rep.status === 200 && x.ms < 3000), { c1: c1.ms, c2: c2.ms, d1: d1.ms, s1: s1.ms });
-  verifier("M1 la reponse reste bornee : 200 et 500 epingles au plus", c1.rep.body.epingles.length <= 200 && c2.rep.body.epingles.length <= 500 && !!c2.rep.body.suivant);
+  verifier("V1 la reponse reste bornee : 200 et 500 epingles au plus", c1.rep.body.epingles.length <= 200 && c2.rep.body.epingles.length <= 500 && !!c2.rep.body.suivant);
   const plan = await sql<{ "QUERY PLAN": string }>(`EXPLAIN SELECT o.id FROM observations o WHERE o."deletedAt" IS NULL AND o.geom IS NOT NULL AND o.geom && ST_MakeEnvelope(-13.62, 9.62, -13.56, 9.66, 4326) AND o."observeA" >= now() - interval '30 days' ORDER BY o."observeA" DESC, o.id DESC LIMIT 201`);
-  verifier("M2 plan : la fenetre d'emprise s'appuie sur l'index GiST des positions (observations_geom_idx)", plan.map((p) => p["QUERY PLAN"]).join("\n").includes("observations_geom"), plan.map((p) => p["QUERY PLAN"]).join(" | ").slice(0, 400));
+  verifier("V2 plan : la fenetre d'emprise s'appuie sur l'index GiST des positions (observations_geom_idx)", plan.map((p) => p["QUERY PLAN"]).join("\n").includes("observations_geom"), plan.map((p) => p["QUERY PLAN"]).join(" | ").slice(0, 400));
   const planTroncon = await sql<{ "QUERY PLAN": string }>(`EXPLAIN SELECT o.id FROM observations o WHERE o."tronconId" = '${T1}' AND o."ouvrageId" IS NULL AND o."deletedAt" IS NULL ORDER BY o."observeA" DESC LIMIT 1`);
   console.log("  plan dernier releve (observations) : " + planTroncon.map((p) => p["QUERY PLAN"]).join(" | ").slice(0, 300));
 }

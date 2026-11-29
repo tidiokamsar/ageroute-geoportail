@@ -100,7 +100,7 @@ export async function carte(opts: OptionsCarte): Promise<ReponseCarte> {
     porteeDuCompte(opts.compte),
   ]);
   const page = lignes.slice(0, opts.limite);
-  const resumes = await enrichir(page, { rattachement: "CONFIRME", maintenant });
+  const resumes = await enrichir(page, { rattachement: "CONFIRME", maintenant, portee });
   const epingles: Epingle[] = resumes.map((r, i) => {
     const l = page[i];
     const rattache = l.tronconId !== null || l.ouvrageId !== null || l.chantierId !== null;

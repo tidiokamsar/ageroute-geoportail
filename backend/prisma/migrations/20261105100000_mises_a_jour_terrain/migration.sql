@@ -30,6 +30,9 @@
 --   - toute suppression et TRUNCATE sur les deux tables (suppression logique seule : AGENTS.md regle 2) ;
 --   - toute modification ou suppression de l'historique (declencheur d'ajout seul).
 --
+-- CLES ETRANGERES EN RESTRICT, MISE A JOUR COMPRISE (revue F1, m10) : le declencheur d'identite interdit de changer tronconId, ouvrageId, auteurId...
+-- Un ON UPDATE CASCADE aurait promis un changement d'identifiant que le declencheur refuse ensuite : autant que la base le dise d'emblee.
+--
 -- NATURE : additive. Deux tables, des index, des declencheurs. Aucune table existante n'est modifiee, aucune ligne n'est inseree.
 -- Idempotente (IF NOT EXISTS).
 
@@ -39,19 +42,19 @@ CREATE TABLE IF NOT EXISTS "mises_a_jour_terrain" (
   "id"                          TEXT PRIMARY KEY,
   "clientOperationId"           TEXT NOT NULL,
   "entityType"                  TEXT NOT NULL,
-  "tronconId"                   TEXT REFERENCES "troncons"("id") ON UPDATE CASCADE ON DELETE RESTRICT,
-  "ouvrageId"                   TEXT REFERENCES "ouvrages"("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  "tronconId"                   TEXT REFERENCES "troncons"("id") ON UPDATE RESTRICT ON DELETE RESTRICT,
+  "ouvrageId"                   TEXT REFERENCES "ouvrages"("id") ON UPDATE RESTRICT ON DELETE RESTRICT,
   "champ"                       TEXT NOT NULL,
   "valeurProposee"              TEXT NOT NULL,
   "valeurOfficielleAvant"       TEXT,
   "releveType"                  TEXT NOT NULL,
   "releveId"                    TEXT NOT NULL,
-  "releveAuteurId"              TEXT NOT NULL REFERENCES "users"("id") ON UPDATE CASCADE ON DELETE RESTRICT,
-  "auteurId"                    TEXT NOT NULL REFERENCES "users"("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  "releveAuteurId"              TEXT NOT NULL REFERENCES "users"("id") ON UPDATE RESTRICT ON DELETE RESTRICT,
+  "auteurId"                    TEXT NOT NULL REFERENCES "users"("id") ON UPDATE RESTRICT ON DELETE RESTRICT,
   "constateLe"                  TIMESTAMP(3) NOT NULL,
   "commentaire"                 TEXT,
   "statut"                      "StatutValidation" NOT NULL DEFAULT 'A_VALIDER',
-  "decideParId"                 TEXT REFERENCES "users"("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  "decideParId"                 TEXT REFERENCES "users"("id") ON UPDATE RESTRICT ON DELETE RESTRICT,
   "decideLe"                    TIMESTAMP(3),
   "motifDecision"               TEXT,
   "valeurOfficielleALaDecision" TEXT,
@@ -105,7 +108,7 @@ CREATE TABLE IF NOT EXISTS "mises_a_jour_terrain_historique" (
   "evenement"             TEXT NOT NULL,
   "statutAvant"           "StatutValidation",
   "statutApres"           "StatutValidation" NOT NULL,
-  "acteurId"              TEXT NOT NULL REFERENCES "users"("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  "acteurId"              TEXT NOT NULL REFERENCES "users"("id") ON UPDATE RESTRICT ON DELETE RESTRICT,
   "valeurProposee"        TEXT NOT NULL,
   "valeurOfficielle"      TEXT,
   "valeurOfficielleApres" TEXT,

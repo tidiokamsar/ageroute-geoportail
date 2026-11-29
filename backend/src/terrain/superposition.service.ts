@@ -13,7 +13,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { choisirConstatAffiche, type Champ, type Emprise } from "./regles";
-import { cleCible, fraicheurPour } from "./mises-a-jour.service";
+import { cleCible, cleReleve, etatDuReleve, fraicheurPour, lireReleves, provenancesOfficielles, type ProvenanceOfficielle } from "./mises-a-jour.service";
 
 export interface ConstatAffiche {
   miseAJourId: string;
@@ -21,8 +21,9 @@ export interface ConstatAffiche {
   valeurOfficielle: string | null;
   valeurConstatee: string;
   constateLe: string;
-  constatePar: { id: string; nom: string };
-  source: { type: string; id: string };
+  /** `null` pour un compte qui n'a ni la gestion ni la paternite du releve (revue F1, m3) : la valeur et la date restent visibles. */
+  constatePar: { id: string; nom: string } | null;
+  source: { type: string; id: string | null };
   validation: "A_VALIDER";
   autresPropositions: number;
 }
@@ -35,12 +36,13 @@ export interface CibleLue {
 }
 
 const TYPE_DE_RELEVE_EN_MAJUSCULES = (t: string) => t.toUpperCase();
+const TYPES_PAR_NOM: Record<string, "OBSERVATION" | "DEFAUT" | "INSPECTION" | "PORTION"> = { Observation: "OBSERVATION", Defaut: "DEFAUT", Inspection: "INSPECTION", Portion: "PORTION" };
 
 /**
  * Le constat affiche de chaque champ de chaque cible : les propositions A_VALIDER non perimees, la plus recente par date de constat
  * (regle `choisirConstatAffiche`). Trois requetes quel que soit le nombre de cibles.
  */
-export async function constatsAffiches(cibles: readonly CibleLue[]): Promise<Map<string, Partial<Record<Champ, ConstatAffiche>>>> {
+export async function constatsAffiches(cibles: readonly CibleLue[], voir: { gestion: boolean; userId: string }): Promise<Map<string, Partial<Record<Champ, ConstatAffiche>>>> {
   const sortie = new Map<string, Partial<Record<Champ, ConstatAffiche>>>();
   if (cibles.length === 0) return sortie;
   const troncons = cibles.filter((c) => c.entityType === "Troncon").map((c) => c.id);
@@ -58,8 +60,17 @@ export async function constatsAffiches(cibles: readonly CibleLue[]): Promise<Map
   });
   if (propositions.length === 0) return sortie;
 
+  // Un constat dont le releve a ete rejete, supprime ou rattache ailleurs ne s'affiche plus : meme regle que la validation (409).
+  const releves = await lireReleves(prisma, propositions.map((p) => ({ type: TYPES_PAR_NOM[p.releveType] ?? "OBSERVATION", id: p.releveId })));
+  const retenues = propositions.filter((p) => etatDuReleve(
+    releves.get(cleReleve(TYPES_PAR_NOM[p.releveType] ?? "OBSERVATION", p.releveId)) ?? null,
+    p.entityType === "Ouvrage" ? "OUVRAGE" : "TRONCON",
+    (p.tronconId ?? p.ouvrageId) as string,
+  ).retenu);
+  if (retenues.length === 0) return sortie;
+
   const parCle = new Map<string, { entityType: string; id: string; champ: string; liste: typeof propositions }>();
-  for (const p of propositions) {
+  for (const p of retenues) {
     const id = (p.tronconId ?? p.ouvrageId) as string;
     const cle = cleCible(p.entityType, id, p.champ);
     (parCle.get(cle) ?? parCle.set(cle, { entityType: p.entityType, id, champ: p.champ, liste: [] }).get(cle)!).liste.push(p);
@@ -81,8 +92,8 @@ export async function constatsAffiches(cibles: readonly CibleLue[]): Promise<Map
       valeurOfficielle: officiels.get(`${entityType}:${id}`)?.[champ as Champ] ?? null,
       valeurConstatee: p.valeurProposee,
       constateLe: p.constateLe.toISOString(),
-      constatePar: { id: p.auteur.id, nom: p.auteur.nomComplet },
-      source: { type: TYPE_DE_RELEVE_EN_MAJUSCULES(p.releveType), id: p.releveId },
+      constatePar: voir.gestion || p.auteur.id === voir.userId ? { id: p.auteur.id, nom: p.auteur.nomComplet } : null,
+      source: { type: TYPE_DE_RELEVE_EN_MAJUSCULES(p.releveType), id: voir.gestion || p.auteur.id === voir.userId ? p.releveId : null },
       validation: "A_VALIDER",
       autresPropositions: choix.autres,
     };
@@ -102,6 +113,8 @@ export interface ElementSuperpose {
   etatOfficiel: string;
   etatConstate: string | null;
   constateNonValide: true;
+  /** D'ou vient la valeur officielle de l'etat (inspection non validee, mise a jour validee, decision de corridor...). */
+  etatOfficielProvenance: ProvenanceOfficielle | null;
   champs: { etat: ConstatAffiche | null; revetement: ConstatAffiche | null };
 }
 
@@ -113,6 +126,8 @@ export interface OptionsSuperposition {
   limite: number;
   /** Curseur : derniere cle (`entityType`, `id`) rendue. */
   apres?: { entityType: string; id: string };
+  /** Compte qui lit : ce qui identifie l'auteur d'un constat lui est reserve, ou aux responsables. */
+  voir: { gestion: boolean; userId: string };
 }
 
 const regionsSql = (regions: readonly number[]) => Prisma.sql`ANY(${regions.map(String)}::text[]::int[])`;
@@ -157,7 +172,10 @@ export async function superposition(options: OptionsSuperposition): Promise<{ el
     ...troncons.map((t): CibleLue => ({ entityType: "Troncon", id: t.id, officiel: { etat: t.etat, revetement: t.revetement } })),
     ...ouvrages.map((o): CibleLue => ({ entityType: "Ouvrage", id: o.id, officiel: { etat: o.etat } })),
   ];
-  const constats = await constatsAffiches(lues);
+  const [constats, provenances] = await Promise.all([
+    constatsAffiches(lues, options.voir),
+    provenancesOfficielles(prisma, lues.map((c) => ({ entityType: c.entityType, id: c.id }))),
+  ]);
 
   const elements: ElementSuperpose[] = [];
   for (const c of page) {
@@ -166,11 +184,11 @@ export async function superposition(options: OptionsSuperposition): Promise<{ el
     if (c.entityType === "Troncon") {
       const t = troncons.find((x) => x.id === c.cibleId);
       if (!t) continue;
-      elements.push({ entite: "TRONCON", id: t.id, code: t.code, nom: t.nom, regionId: t.regionId, etatOfficiel: t.etat, etatConstate: entree.etat?.valeurConstatee ?? null, constateNonValide: true, champs: { etat: entree.etat ?? null, revetement: entree.revetement ?? null } });
+      elements.push({ entite: "TRONCON", id: t.id, code: t.code, nom: t.nom, regionId: t.regionId, etatOfficiel: t.etat, etatConstate: entree.etat?.valeurConstatee ?? null, constateNonValide: true, etatOfficielProvenance: provenances.get(`Troncon:${t.id}`) ?? null, champs: { etat: entree.etat ?? null, revetement: entree.revetement ?? null } });
     } else {
       const o = ouvrages.find((x) => x.id === c.cibleId);
       if (!o) continue;
-      elements.push({ entite: "OUVRAGE", id: o.id, code: o.code, nom: o.nom, regionId: o.regionId, etatOfficiel: o.etat, etatConstate: entree.etat?.valeurConstatee ?? null, constateNonValide: true, champs: { etat: entree.etat ?? null, revetement: null } });
+      elements.push({ entite: "OUVRAGE", id: o.id, code: o.code, nom: o.nom, regionId: o.regionId, etatOfficiel: o.etat, etatConstate: entree.etat?.valeurConstatee ?? null, constateNonValide: true, etatOfficielProvenance: provenances.get(`Ouvrage:${o.id}`) ?? null, champs: { etat: entree.etat ?? null, revetement: null } });
     }
   }
   return { elements, suivant: suivant ? Buffer.from(suivant, "utf8").toString("base64url") : null };

@@ -3,6 +3,8 @@
 Lot F1 (backend). Contrat commité AVANT le code : le lot d'interface (carte, fiche tronçon, file de validation) en dépend.
 Si le code diverge de ce document, c'est le code qui est faux, sauf mention contraire dans `docs/reports/LOT-F1-RAPPORT.md`.
 
+**Révision du 29/11/2026 (revue indépendante, avant tout code d'interface) : la section 10 liste tout ce qui change pour l'interface.**
+
 ## 1. Ce que ce lot fait, en une page
 
 Un relevé de terrain (inspection, observation rapide, défaut, portion issue du roulage) doit se voir tout de suite sur la
@@ -23,26 +25,37 @@ officiel. Un rejet le retire et rétablit l'état précédent. Rien n'est jamais
 ### 1.2 Décision de l'architecte (respectée, à lire avant d'écrire une ligne d'interface)
 
 **L'application immédiate est une SUPERPOSITION D'AFFICHAGE, pas une écriture de la colonne officielle.**
-`Troncon.etat`, `Troncon.revetement` et `Ouvrage.etat` ne changent QU'À LA VALIDATION.
+`Troncon.etat`, `Troncon.revetement` et `Ouvrage.etat` ne changent QU'À LA VALIDATION (par le chemin de ce lot ; voir 1.2 bis).
 
 Raison : l'API publique (`/api/public/carte/geo`, carte.ageroute.gov.gn/carte), le RCI, le moteur de programmation, les KPI,
 les exports et les rapports bailleur lisent les colonnes officielles. Y écrire un constat non validé les contaminerait.
 Conséquences :
 
 - le « constaté » est visible immédiatement pour les comptes internes autorisés (module `inspections`, périmètre régional) ;
-- il n'est JAMAIS dans l'API publique, ni dans un calcul (RCI, programmation, KPI, export, rapport bailleur) ;
+- une PROPOSITION de ce lot n'est JAMAIS dans l'API publique, ni dans un calcul (RCI, programmation, KPI, export, rapport bailleur). Ce n'est pas vrai des INSPECTIONS, qui écrivent l'état officiel immédiatement (1.2 bis) : ne pas écrire dans l'interface « le public ne voit jamais un constat non validé » ;
 - une valeur n'est JAMAIS déduite : aucune gravité d'observation n'est convertie en état de patrimoine. L'état proposé est
   CHOISI par la personne qui relève, parmi l'énumération existante (`BON`, `MOYEN`, `MAUVAIS`, `CRITIQUE` ; `NON_EVALUE` n'est
   pas une valeur de constat et est refusé) ;
 - l'écran carte principal NE DOIT PAS lire `listGeo` (`GET /api/troncons/geo`) pour afficher le constaté : ce contrat reste
   celui de l'API publique et ne change pas. La superposition vient de la route `GET /api/v2/terrain/superposition`.
 
-### 1.2 bis Ce que ce lot NE change PAS
+### 1.2 bis Les inspections : ce qui ne change pas, et ce qui est borné
 
-Les inspections (`POST /api/inspections`) gardent leur comportement existant : elles écrivent immédiatement l'état du tronçon ou
-de l'ouvrage, avec une provenance `OBSERVED` (`source INSPECTION_TERRAIN`). Ce lot ne le modifie pas. C'est une incohérence
-assumée avec la règle ci-dessus, à trancher par la DSI (voir le rapport, section « Décisions pour le DSI »). Une inspection peut
-être l'ORIGINE d'une proposition (type de relevé `INSPECTION`).
+Les inspections (`POST /api/inspections`) gardent leur comportement : elles écrivent immédiatement l'état du tronçon ou de l'ouvrage
+(`valeurs_qualite` `OBSERVED`, source `INSPECTION_TERRAIN`), sans validation par un tiers. La décision de les faire passer par la
+superposition n'est pas prise (voir le rapport). Option minimale appliquée :
+
+- une inspection plus ANCIENNE que le constat déjà officiel n'écrit plus rien (ni état, ni date, ni provenance) et la date de dernière
+  évaluation ne recule jamais ;
+- `dateInspection` postérieure à maintenant + 1 jour : 400 ;
+- la provenance de l'état officiel est rendue (`etatProvenance`, `etatOfficielProvenance`, 3.4) avec la mention « Écrit directement
+  par une inspection, non validé par un tiers » ;
+- si TOUS les avis d'une inspection sont `REJETE`, sa date ne refuse plus les propositions plus anciennes (la valeur écrite reste) ;
+- une inspection peut fonder une proposition (relevé `INSPECTION`), état compris.
+
+`POST /api/v2/troncons-corridor/bulk-etat` écrit désormais une ligne `valeurs_qualite` datée (source `BULK_ETAT_CORRIDOR`) ; sa
+réponse ne change pas. Effet visible à connaître : les lectures qui comptent la provenance de l'état (KPI du réseau, moteur de
+programmation) voient désormais une décision de corridor comme une valeur observée et datée, comme une saisie dans la fiche.
 
 ## 2. Accès
 
@@ -65,8 +78,10 @@ Toutes les routes : jeton valide ET clé de module `inspections` (la même que l
 - ADMIN et GESTIONNAIRE voient tous les relevés de leur périmètre régional. Un ADMIN est national.
 - INSPECTEUR voit les relevés qu'il a produits et ceux des missions dont il est assigné ou créateur (même règle que
   `/api/v2/observations` et `/api/v2/defauts`), dans son périmètre régional. Ses propositions de mise à jour : les siennes.
-- La superposition ne porte ni photo, ni description libre, ni identifiant de mission : seulement la valeur constatée, sa date,
-  le nom de l'auteur et la nature du relevé. Elle est donc ouverte à tout compte ayant le module.
+- La superposition ne porte ni photo, ni description libre, ni identifiant de mission : la valeur constatée, sa date et la nature du
+  relevé sont ouvertes à tout compte ayant le module. Le NOM de l'auteur (`constatePar`) et l'IDENTIFIANT du relevé (`source.id`)
+  ne sont rendus qu'à l'auteur de la proposition et aux ADMIN et GESTIONNAIRE ; sinon `null`.
+- VALIDER exige en plus la clé de module de la cible (`troncons` ou `ouvrages`) : 403 `MODULE_NON_AUTORISE`.
 - La région d'un relevé est celle de son premier lien renseigné (tronçon, ouvrage, chantier, mission), comme pour les écritures.
   Une région inconnue est invisible d'un compte régional.
 - Un 404 est rendu, identique, pour « n'existe pas », « hors périmètre » et « n'est pas à vous » : on ne révèle pas l'existence.
@@ -103,9 +118,9 @@ est consultée. La base refuse aussi l'auto-validation (contrainte CHECK).
 
 - `nature` : `INSPECTION`, `OBSERVATION`, `DEFAUT`, `PORTION`.
 - `constateLe` : date du CONSTAT (`observeA`, `constateA`, `dateInspection`, `observeeLe`), jamais la date d'écriture
-  (`ecritLe`). Le « dernier » relevé est le plus récent par `constateLe`. Une date postérieure à maintenant + 1 jour est
-  signalée (`dateFuture: true`) et classée comme « maintenant » : un téléphone dont l'horloge est fausse ne devient pas
-  éternellement le dernier relevé.
+  (`ecritLe`). Le « dernier » relevé est le plus récent par `constateLe` PARMI les dates plausibles. Une date postérieure à
+  maintenant + 1 jour est signalée (`dateFuture: true`) et passe APRÈS tous les relevés plausibles : elle n'est le dernier relevé
+  que s'il n'y a rien d'autre.
 - `source` : `INSPECTION`, `OBSERVATION_TERRAIN`, `DEFAUT_TERRAIN`, `ROULAGE` (portion dont la source est `roulage:<session>`),
   `SAISIE_PORTION` (autre portion de terrain).
 - `gravite` : rendue TELLE QU'ÉCRITE, avec son échelle (`FAIBLE_MOYENNE_FORTE` pour une observation, `UN_A_CINQ` pour un défaut).
@@ -116,7 +131,9 @@ est consultée. La base refuse aussi l'auto-validation (contrainte CHECK).
 - `nbPhotos` : photos de l'observation (`MediaObservation`), du défaut (`MediaDefaut`) ou de l'inspection (`photos`). Une
   portion compte celles de l'observation dont elle est issue.
 - `vignette` : la première photo, par IDENTIFIANT uniquement. Aucun binaire n'est rendu ; le fichier se lit par
-  `GET /api/photos/:fichier`, qui applique ses propres contrôles d'accès. `null` s'il n'y en a pas.
+  `GET /api/photos/:fichier`, qui applique ses propres contrôles d'accès. `null` s'il n'y en a pas, et `null` aussi (avec
+  `nbPhotos` > 0) quand la route des photos la refuserait : inspection d'un autre pour un non-responsable, portion pour un
+  non-responsable.
 - `rattachement` : `CONFIRME` quand le relevé porte lui-même le lien au tronçon ou à l'actif ; `A_CONFIRMER` quand il n'est
   qu'à proximité (voir `aConfirmer`) ou, sur la carte, quand il n'est rattaché à aucun tronçon ni ouvrage. Le modèle ne
   distingue pas un lien posé par l'agent d'un lien confirmé par un responsable (`/v2/observations/:id/appariement/confirmation`) :
@@ -144,6 +161,9 @@ s'affiche (égalité : la plus récemment créée) ; les autres restent listées
 propositions). Une proposition devenue **périmée** (une valeur validée ou une valeur officielle constatée à la même date ou
 plus tard existe pour ce champ) ne s'affiche jamais comme constat : elle ne peut plus être validée (409), seulement rejetée.
 `valeurOfficielle` est la valeur officielle COURANTE (celle des colonnes), pas celle du moment de la proposition.
+`constatePar` vaut `null` et `source.id` vaut `null` pour un compte qui n'est ni l'auteur ni un responsable (2.1).
+Une proposition dont le relevé n'est plus retenu (rejeté, brouillon, à corriger, supprimé, remplacé, rattaché ailleurs) ne
+s'affiche plus.
 
 ### 3.3 `MiseAJour`
 
@@ -155,7 +175,7 @@ plus tard existe pour ce champ) ne s'affiche jamais comme constat : elle ne peut
   "champ": "etat",
   "valeurProposee": "MAUVAIS",
   "valeurOfficielleAvant": "BON",
-  "releve": { "type": "OBSERVATION", "id": "uuid" },
+  "releve": { "type": "OBSERVATION", "id": "uuid", "etat": { "validation": "A_VALIDER", "retenu": true, "motif": null, "explication": null } },
   "auteur": { "id": "uuid", "nom": "Agent Exemple" },
   "constateLe": "2026-11-03T08:12:00.000Z",
   "commentaire": "Affaissement sur 40 m",
@@ -166,12 +186,33 @@ plus tard existe pour ce champ) ne s'affiche jamais comme constat : elle ne peut
 }
 ```
 
+`releve.etat` est relu à chaque lecture : `retenu: false` avec un `motif` (`RELEVE_REJETE`, `RELEVE_SUPPRIME`,
+`PORTION_REMPLACEE`, `RELEVE_BROUILLON`, `RELEVE_A_CORRIGER`, `RELEVE_RATTACHE_AILLEURS`, `NON_ISSU_DU_TERRAIN`,
+`RELEVE_INTROUVABLE`) et une `explication` à montrer au validateur ; il ne peut alors que rejeter. `perimee` vaut `true` quand la
+proposition n'est plus validable (valeur officielle plus récente OU relevé plus retenu).
+
 `decision` vaut `null` tant que la proposition est `A_VALIDER`, puis :
 `{ "par": { "id", "nom" }, "le": "...", "motif": "...", "valeurOfficielleALaDecision": "BON" }`.
 `valeurOfficielleAvant` est la valeur officielle au moment de la PROPOSITION (pour mémoire) ;
 `valeurOfficielleALaDecision` est celle que la validation a remplacée.
 Le détail (`GET /mises-a-jour/:id`) ajoute `historique` : les événements en ajout seul
 (`PROPOSEE`, `VALIDEE`, `REJETEE`) avec acteur, date, statuts avant et après, valeurs, motif.
+
+### 3.4 `ProvenanceOfficielle` (d'où vient l'état officiel)
+
+```json
+{
+  "source": "INSPECTION_TERRAIN", "methode": "RELEVE_TERRAIN", "observeLe": "2026-11-03T00:00:00.000Z", "observePar": "uuid",
+  "inspectionId": "uuid", "validationInspection": null, "valideParUnTiers": false,
+  "mention": "Écrit directement par une inspection, non validé par un tiers"
+}
+```
+
+`source` : `INSPECTION_TERRAIN`, `RELEVE_TERRAIN_VALIDE`, `BULK_ETAT_CORRIDOR`, `SAISIE_APPLICATIVE`... ;
+`valideParUnTiers` : `true`, `false`, ou `null` quand rien ne permet de le dire ; `mention` non nulle seulement pour une
+inspection non validée. L'objet entier vaut `null` quand l'état n'a aucune provenance datée. Il apparaît dans
+`dernier-releve.troncon.etatProvenance`, dans les items `OUVRAGE` (`etatProvenance`) et dans la superposition
+(`etatOfficielProvenance`). Il ne couvre que les cibles qui portent déjà un constat pour la superposition.
 
 ## 4. Lectures
 
@@ -182,7 +223,7 @@ Réponse 200 :
 ```json
 {
   "genereLe": "2026-11-05T09:00:00.000Z",
-  "troncon": { "id": "uuid", "code": "GN N0001", "nom": "RN1", "regionId": 3, "etatOfficiel": "BON", "revetementOfficiel": "BITUME", "dateDerniereEvaluation": null },
+  "troncon": { "id": "uuid", "code": "GN N0001", "nom": "RN1", "regionId": 3, "etatOfficiel": "BON", "revetementOfficiel": "BITUME", "dateDerniereEvaluation": null, "etatProvenance": null },
   "dernierReleve": { "...": "ReleveResume ou null" },
   "constats": { "etat": { "...": "ConstatAffiche ou null" }, "revetement": null },
   "propositionsEnAttente": 2,
@@ -214,6 +255,7 @@ Paramètres : `type` (obligatoire : `OUVRAGE`, `POINT_NOIR`, `POSTE`, `CHANTIER`
       "dernierReleve": { "...": "ReleveResume ou null" },
       "motifAbsence": null,
       "constat": { "...": "ConstatAffiche (état, ouvrage seulement) ou null" },
+      "etatProvenance": { "...": "ProvenanceOfficielle ou null (OUVRAGE seulement)" },
       "aConfirmer": []
     }
   ],
@@ -225,7 +267,7 @@ Paramètres : `type` (obligatoire : `OUVRAGE`, `POINT_NOIR`, `POSTE`, `CHANTIER`
 - `POINT_NOIR` et `POSTE` : le modèle n'a AUCUN lien de relevé vers ces actifs. `dernierReleve` est `null` avec
   `motifAbsence: "AUCUN_LIEN_DE_RELEVE_DANS_LE_MODELE"` ; les observations et défauts du même tronçon à moins de 50 m de
   l'actif sont proposés dans `aConfirmer` (3 au plus), jamais comptés comme dernier relevé.
-- `PORTION` : portions COURANTES du tronçon (non remplacées, non supprimées). Une portion de terrain est son propre relevé
+- `PORTION` : portions COURANTES du tronçon (non remplacées, non supprimées, non rejetées ; l'item porte aussi `portion` : abscisses, état, revêtement, praticabilité, origine). Une portion de terrain est son propre relevé
   (`dernierReleve` la décrit) ; une portion d'une autre origine rend `dernierReleve: null` et
   `motifAbsence: "PORTION_NON_ISSUE_DU_TERRAIN"`.
 - `motifAbsence` vaut `AUCUN_RELEVE` quand l'actif est lié mais qu'aucun relevé n'existe.
@@ -275,6 +317,7 @@ Paramètres : `bbox` (facultatif, même forme), `regionId` (facultatif, dans le 
     {
       "entite": "TRONCON", "id": "uuid", "code": "GN N0001", "nom": "RN1", "regionId": 3,
       "etatOfficiel": "BON", "etatConstate": "MAUVAIS", "constateNonValide": true,
+      "etatOfficielProvenance": { "...": "ProvenanceOfficielle ou null" },
       "champs": { "etat": { "...": "ConstatAffiche" }, "revetement": null }
     }
   ],
@@ -316,13 +359,14 @@ Liste blanche des champs (le schéma refuse tout autre : pas de géométrie, pas
 Règles, dans cet ordre :
 
 1. corps invalide : 400 `PARAMETRES_INVALIDES` (champ hors liste blanche compris) ;
-2. cible inconnue, supprimée, hors périmètre : 404 `INTROUVABLE` ;
-3. relevé inconnu, ou invisible du compte (INSPECTEUR : ni le sien ni celui d'une de ses missions) : 404 `INTROUVABLE` ;
+2. cible inconnue, supprimée, hors périmètre : 404 `INTROUVABLE` (corps avec `reference: "cible"` quand c'est le service qui répond ; le masque territorial répond sans `reference`) ;
+3. relevé inconnu, ou invisible du compte (INSPECTEUR : ni le sien ni celui d'une de ses missions) : 404 `INTROUVABLE` avec `reference: "releve"` ;
 4. relevé rattaché à une autre cible (ou à aucune) : 422 `RELEVE_NON_RATTACHE` (un responsable doit d'abord confirmer le
    rattachement, `/v2/observations/:id/appariement/confirmation`). Un relevé de portion ne vise qu'un tronçon ;
 5. relevé rejeté, brouillon, remplacé : 422 `RELEVE_NON_RETENU` ;
 6. date de constat dans le futur (plus d'un jour) : 422 `DATE_DE_CONSTAT_FUTURE` ;
-7. une valeur officielle constatée à la même date ou plus tard existe : 409 `OFFICIEL_PLUS_RECENT` ;
+7. une valeur officielle constatée à la même date ou plus tard existe : 409 `OFFICIEL_PLUS_RECENT` (la trace laissée par
+   l'inspection d'origine elle-même ne compte pas ; une date officielle postérieure à demain non plus) ;
 8. ce relevé a déjà une proposition non rejetée sur ce champ : 409 `DEJA_PROPOSEE` (avec `miseAJourId`).
 
 **Idempotence.** `clientOperationId` est unique. Le renvoi (réponse perdue en zone blanche) rend la proposition déjà créée,
@@ -334,7 +378,8 @@ Effets : une ligne `mises_a_jour_terrain` (`A_VALIDER`), une ligne d'historique 
 
 ### 5.2 `POST /api/v2/terrain/mises-a-jour/:id/valider`
 
-Corps : `{ "commentaire": "facultatif" }`. Réservé ADMIN et GESTIONNAIRE du périmètre.
+Corps : `{ "commentaire": "facultatif", "confirmerEcart": false }`. Réservé ADMIN et GESTIONNAIRE du périmètre, avec la clé de
+module de la cible.
 
 Refus (`code` et `motif` identiques à ceux de `/v2/observations/:id/validate`) :
 
@@ -343,19 +388,24 @@ Refus (`code` et `motif` identiques à ceux de `/v2/observations/:id/validate`) 
 | 403 | `ROLE_INSUFFISANT` | ni ADMIN ni GESTIONNAIRE (garde de route) |
 | 403 | `AUTO_VALIDATION` | le compte est l'auteur de la proposition OU l'auteur du relevé d'origine |
 | 403 | `HORS_DELEGATION` | un validateur est désigné pour ce domaine et ce n'est pas le compte |
+| 403 | `MODULE_NON_AUTORISE` | le compte n'a pas la clé de module `troncons` ou `ouvrages` de la cible |
 | 404 | `INTROUVABLE` | inconnue ou hors périmètre |
 | 409 | `TRANSITION_INTERDITE` | la proposition n'est plus `A_VALIDER` |
 | 409 | `MISE_A_JOUR_PLUS_RECENTE_VALIDEE` | une mise à jour validée du même champ a un constat de même date ou plus récent |
 | 409 | `OFFICIEL_PLUS_RECENT` | la valeur officielle porte un constat de même date ou plus récent (une inspection par exemple) |
 | 409 | `DECISION_CONCURRENTE` | un autre responsable a tranché pendant la décision |
+| 409 | `RELEVE_PLUS_RETENU` | relu sous verrou : le relevé a été rejeté, supprimé, remplacé ou rattaché ailleurs (`motif`, `explication`, `releve`) |
+| 409 | `CIBLE_SUPPRIMEE` | le tronçon ou l'ouvrage a été supprimé depuis la proposition |
+| 409 | `OFFICIEL_MODIFIE_DEPUIS_LA_PROPOSITION` | la valeur officielle a changé sans trace datée qui l'explique (`valeurAuMomentDeLaProposition`, `valeurCourante`) ; renvoyer avec `confirmerEcart: true` pour écraser en connaissance de cause (audité) |
 
-Les deux 409 « plus récent » portent une explication (`explication`) et la mise à jour ou la date en cause : la plus ancienne
+Le rejet reste permis dans les cas `RELEVE_PLUS_RETENU` et `CIBLE_SUPPRIMEE`. Les deux 409 « plus récent » portent une explication (`explication`) et la mise à jour ou la date en cause : la plus ancienne
 ne se valide JAMAIS silencieusement, et elle n'écrase jamais une valeur plus récente. Elle peut être rejetée avec un motif.
 
 **À la validation SEULEMENT**, dans la MÊME transaction que le changement de statut :
 
 1. écriture de la colonne officielle (`troncons.etat`, `troncons.revetement` ou `ouvrages.etat`) ; pour l'état d'un tronçon,
-   `dateDerniereEvaluation` prend le maximum entre sa valeur et la date du constat (comme une inspection) ;
+   `dateDerniereEvaluation` prend le maximum entre sa valeur et la date du constat (comme une inspection), SAUF si la valeur
+   validée est égale à la valeur officielle (une confirmation ne la rafraîchit pas ; la ligne de qualité est tout de même écrite) ;
 2. une ligne `valeurs_qualite` `OBSERVED` : source `RELEVE_TERRAIN_VALIDE`, méthode `RELEVE_TERRAIN`, `observedAt` = date du
    constat, `observedById` = auteur du relevé, confiance `HIGH`, note citant le relevé d'origine et l'identifiant du validateur ;
 3. le statut `VALIDE`, la décision (qui, quand, motif) et la valeur officielle remplacée ;
@@ -367,7 +417,8 @@ Réponse 200 : la `MiseAJour` avec `officiel: { "champ", "avant", "apres" }`.
 ### 5.3 `POST /api/v2/terrain/mises-a-jour/:id/rejeter`
 
 Corps : `{ "motif": "obligatoire" }`. Mêmes refus que la validation (sans les deux 409 « plus récent »), plus 422
-`COMMENTAIRE_REQUIS` si le motif est vide. Effets : statut `REJETE`, décision, historique `REJETEE`, audit `REJECT`.
+`COMMENTAIRE_REQUIS` si le motif est vide (400 `PARAMETRES_INVALIDES` si le texte contient un caractère nul, comme à la
+proposition et à la validation). Effets : statut `REJETE`, décision, historique `REJETEE`, audit `REJECT`.
 **Aucune colonne officielle n'est touchée ni rétablie : elle n'avait pas changé.** L'affichage retombe sur la proposition
 suivante (si elle existe) ou sur la valeur officielle. Rien n'est effacé : la ligne reste, avec son motif.
 
@@ -375,7 +426,7 @@ suivante (si elle existe) ou sur la valeur officielle. Rien n'est effacé : la l
 
 Paramètres : `statut` (`A_VALIDER`, `VALIDE`, `REJETE`), `cibleType`, `cibleId` (avec `cibleType`), `regionId`, `limite`
 (1 à 100, défaut 25), `curseur`. Ordre : plus récente d'abord. Réponse : `{ "items": [MiseAJour], "suivant": "..." | null }`.
-`perimee` est calculé à la lecture.
+`perimee` et `releve.etat` sont calculés à la lecture. Un curseur inconnu (ou hors du filtre du compte) : 400.
 
 ### 5.5 `GET /api/v2/terrain/mises-a-jour/:id`
 
@@ -396,8 +447,9 @@ devient `clientOperationId`.
 ```
 
 - le contrôle territorial du lot s'applique (région de la cible) : `DROITS_MODIFIES:HORS_PERIMETRE` comme pour les autres types ;
-- rejeu de la même opération : `REJOUEE`, aucun doublon ; même `entityId` sous une opération neuve : `CONFLIT`
-  (`DEJA_EXISTANTE`), les deux versions conservées comme pour les observations ;
+- rejeu de la même opération : `REJOUEE`, aucun doublon ; même `entityId` sous une opération neuve : `REJETE`, motif
+  `MISE_A_JOUR_REFUSEE:DEJA_EXISTANTE`, DÉFINITIF (pas de `reessayerDansMs`), AUCUN conflit créé (rien à arbitrer, rien
+  conservé de l'autre proposition) ;
 - l'ordre du lot est respecté : un relevé créé plus haut dans le même lot est visible de la proposition qui le suit ;
 - refus rendus avec `motif` : `PAYLOAD_INVALIDE:MiseAJourTerrain`, `REFERENCE_INCONNUE:<champ>` (retentable : le relevé peut
   arriver plus tard) et `MISE_A_JOUR_REFUSEE:<code>` avec le code de la section 5.1. Sont retentables (`reessayerDansMs`) :
@@ -426,3 +478,20 @@ lit une table entière.
 - pas de retrait d'une proposition par son auteur (un responsable la rejette avec un motif) ;
 - pas de validation hors ligne ;
 - aucun changement de `GET /api/troncons/geo`, de `/api/public/*`, du RCI, de la programmation, des KPI, des exports.
+
+## 10. Révision après la revue indépendante : ce qui change pour l'interface
+
+| Où | Changement |
+|---|---|
+| `MiseAJour.releve` | nouveau `etat: { validation, retenu, motif, explication }` |
+| `MiseAJour.perimee` | vrai aussi quand le relevé n'est plus retenu |
+| `ConstatAffiche.constatePar` et `.source.id` | peuvent être `null` (compte ni auteur ni responsable) |
+| superposition, `elements[].etatOfficielProvenance` | nouveau (`ProvenanceOfficielle` ou `null`) |
+| dernier-releve `troncon.etatProvenance`, actifs `OUVRAGE` `etatProvenance` | nouveaux |
+| `valider`, corps | nouveau `confirmerEcart?: boolean` |
+| `valider`, refus | nouveaux 409 `RELEVE_PLUS_RETENU`, `CIBLE_SUPPRIMEE`, `OFFICIEL_MODIFIE_DEPUIS_LA_PROPOSITION` ; 403 `MODULE_NON_AUTORISE` |
+| `vignette` | `null` quand la route des photos la refuserait |
+| ordre du dernier relevé | une date future passe après les dates plausibles |
+| sync `MiseAJourTerrain` | plus de `CONFLIT` : `REJETE` `MISE_A_JOUR_REFUSEE:DEJA_EXISTANTE` |
+| liste | curseur invalide : 400 |
+| `POST /api/inspections` | `dateInspection` au-delà de demain : 400 |

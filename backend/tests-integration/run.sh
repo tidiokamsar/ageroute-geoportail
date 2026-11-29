@@ -67,6 +67,8 @@ lancer "workflow-roles.integration.mts"
 lancer "reseau-physique-logique.integration.mts"
 # Volume des reseaux (lot B1) : clone `essai_reseau_volume`, 3 000 circuits et 3 000 gaines par defaut (RESEAUX_VOLUME pour changer).
 lancer "reseau-physique-logique-volume.integration.mts"
+# Dernier releve de terrain et mises a jour depuis un releve (lot F1) : clone `essai_mises_a_jour_terrain` ; applique lui-meme la migration 20261105100000 au clone si `replay` ne la porte pas.
+lancer "mises-a-jour-terrain.integration.mts"
 
 printf '\n%s\n' "Resultat des bancs d'integration"
 printf '%s\n' "${lignes[@]}"

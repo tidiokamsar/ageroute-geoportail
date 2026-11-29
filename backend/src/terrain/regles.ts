@@ -66,6 +66,12 @@ export const releveCompatible = (cible: TypeCible, releve: TypeReleve): boolean 
 
 const identifiant = z.string().min(1).max(128);
 
+const sansNul = (s: string) => !s.includes(String.fromCharCode(0));
+const MESSAGE_NUL = { message: "Caractère nul interdit dans un texte." };
+
+/** Texte libre borne. L'octet NUL est refuse (400) : PostgreSQL ne le stocke pas dans un `text` (revue F1, m6, 500 auparavant). */
+export const texteLibre = (max: number) => z.string().max(max).refine(sansNul, MESSAGE_NUL);
+
 /**
  * Corps d'une proposition, SANS la cle d'idempotence (que la route lit dans le corps et que la synchronisation lit dans
  * `operationId`). `.strict()` partout : un champ inconnu est refuse, jamais ignore (un telephone ne glisse pas `statut` ou `auteurId`).
@@ -75,7 +81,7 @@ export const schemaProposition = z.object({
   champ: z.enum(CHAMPS),
   valeur: z.string().min(1).max(32),
   releve: z.object({ type: z.enum(TYPES_RELEVE), id: identifiant }).strict(),
-  commentaire: z.string().trim().max(1000).optional(),
+  commentaire: z.string().trim().max(1000).refine(sansNul, MESSAGE_NUL).optional(),
 }).strict().superRefine((p, ctx) => {
   if (!champAutorise(p.cible.type, p.champ)) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["champ"], message: `Le champ « ${p.champ} » n'est pas modifiable sur un ${p.cible.type === "TRONCON" ? "tronçon" : "ouvrage"}.` });
@@ -95,6 +101,10 @@ export type CodeErreurTerrain =
   | "INTROUVABLE"
   | "RELEVE_NON_RATTACHE"
   | "RELEVE_NON_RETENU"
+  | "RELEVE_PLUS_RETENU"
+  | "CIBLE_SUPPRIMEE"
+  | "OFFICIEL_MODIFIE_DEPUIS_LA_PROPOSITION"
+  | "MODULE_NON_AUTORISE"
   | "VALEUR_NON_AUTORISEE"
   | "DATE_DE_CONSTAT_FUTURE"
   | "OFFICIEL_PLUS_RECENT"
@@ -111,6 +121,11 @@ export const STATUT_HTTP: Record<CodeErreurTerrain, number> = {
   INTROUVABLE: 404,
   RELEVE_NON_RATTACHE: 422,
   RELEVE_NON_RETENU: 422,
+  // A la VALIDATION : le releve ou la cible ont change depuis la proposition (409 : un etat, pas un contenu).
+  RELEVE_PLUS_RETENU: 409,
+  CIBLE_SUPPRIMEE: 409,
+  OFFICIEL_MODIFIE_DEPUIS_LA_PROPOSITION: 409,
+  MODULE_NON_AUTORISE: 403,
   VALEUR_NON_AUTORISEE: 422,
   DATE_DE_CONSTAT_FUTURE: 422,
   OFFICIEL_PLUS_RECENT: 409,
@@ -188,6 +203,53 @@ export function releveProposable(r: EtatReleve): boolean {
   return releveAffichable(r) && validationDuReleve(r.type, r.statutBrut) !== "A_CORRIGER";
 }
 
+// ------------------------------------------------------------------ le releve d'origine, relu a la decision
+
+/** Ce que l'on sait d'un releve au moment de decider : de quoi dire s'il fonde encore une mise a jour. */
+export interface ReleveEtat {
+  type: TypeReleve;
+  statutBrut: string | null;
+  supprime: boolean;
+  remplace: boolean;
+  tronconId: string | null;
+  ouvrageId: string | null;
+  chantierId: string | null;
+  /** Portion : une portion importee ou decoupee n'est pas un releve de terrain. */
+  deTerrain: boolean;
+}
+
+export type MotifReleve =
+  | "RELEVE_INTROUVABLE" | "RELEVE_SUPPRIME" | "PORTION_REMPLACEE" | "RELEVE_REJETE" | "RELEVE_BROUILLON"
+  | "RELEVE_A_CORRIGER" | "RELEVE_RATTACHE_AILLEURS" | "NON_ISSU_DU_TERRAIN";
+
+export type DiagnosticReleve = { retenu: true } | { retenu: false; motif: MotifReleve; explication: string };
+
+/** Un releve d'actif (ouvrage, chantier) ne decrit pas le troncon lui-meme. */
+export function releveRattacheA(r: Pick<ReleveEtat, "tronconId" | "ouvrageId" | "chantierId">, cible: TypeCible, id: string): boolean {
+  return cible === "TRONCON" ? r.tronconId === id && r.ouvrageId === null && r.chantierId === null : r.ouvrageId === id;
+}
+
+/**
+ * LE RELEVE FONDE-T-IL ENCORE LA MISE A JOUR ?
+ *
+ * Le releve est controle a la PROPOSITION, mais il peut changer ensuite : rejete par un responsable, supprime, remplace, rattache a un
+ * autre troncon. Sans cette relecture, une valeur officielle serait ecrite sur la foi d'un releve qu'un responsable a ecarte. La meme
+ * regle gouverne la validation (409), la superposition (le constat ne s'affiche plus) et `perimee`.
+ */
+export function diagnosticReleve(r: ReleveEtat | null, cible: TypeCible, cibleId: string): DiagnosticReleve {
+  const non = (motif: MotifReleve, explication: string): DiagnosticReleve => ({ retenu: false, motif, explication });
+  if (r === null) return non("RELEVE_INTROUVABLE", "Le relevé d'origine n'existe plus.");
+  if (r.supprime) return non("RELEVE_SUPPRIME", "Le relevé d'origine a été supprimé depuis la proposition.");
+  if (r.remplace) return non("PORTION_REMPLACEE", "La portion d'origine a été remplacée par une version plus récente.");
+  if (!r.deTerrain) return non("NON_ISSU_DU_TERRAIN", "La portion d'origine n'est pas un relevé de terrain.");
+  const v = validationDuReleve(r.type, r.statutBrut);
+  if (v === "REJETE") return non("RELEVE_REJETE", "Le relevé d'origine a été rejeté par un responsable depuis la proposition.");
+  if (r.type === "OBSERVATION" && (r.statutBrut === "BROUILLON" || r.statutBrut === null)) return non("RELEVE_BROUILLON", "Le relevé d'origine est redevenu un brouillon.");
+  if (v === "A_CORRIGER") return non("RELEVE_A_CORRIGER", "Le relevé d'origine a été renvoyé en correction.");
+  if (!releveRattacheA(r, cible, cibleId)) return non("RELEVE_RATTACHE_AILLEURS", "Le relevé d'origine n'est plus rattaché à cette cible.");
+  return { retenu: true };
+}
+
 // ------------------------------------------------------------------ dates
 
 /** Au-dela, une date de constat est consideree comme dans le futur : l'horloge de l'appareil est fausse. */
@@ -197,19 +259,24 @@ export const estDansLeFutur = (constateLe: Date, maintenant: Date): boolean =>
   constateLe.getTime() > maintenant.getTime() + TOLERANCE_FUTUR_MS;
 
 /**
- * Instant qui sert a CLASSER un releve. Une date posterieure a maintenant est ramenee a maintenant : un telephone dont l'horloge est
- * en 2030 ne devient pas, pour toujours, le dernier releve de tous les troncons qu'il a touches.
+ * Rang d'un releve (revue F1, m1) : les dates PLAUSIBLES d'abord (les plus recentes en tete), puis celles qui depassent maintenant de plus
+ * d'un jour. Un telephone dont l'horloge est en 2030 ne prend JAMAIS le rang d'un releve reellement passe (l'ancienne regle le classait
+ * « comme maintenant », donc devant tous les autres). Il reste rendu, avec `dateFuture`, quand il n'y a rien d'autre. Meme ordre que le
+ * SQL (`ordreDeClassement`).
  */
-export const instantDeClassement = (constateLe: Date, maintenant: Date): number => Math.min(constateLe.getTime(), maintenant.getTime());
+export const rangDeClassement = (constateLe: Date, maintenant: Date): { futur: boolean; t: number } => ({
+  futur: estDansLeFutur(constateLe, maintenant), t: constateLe.getTime(),
+});
 
-/** Du plus recent au plus ancien par instant de classement, puis par identifiant (ordre total, donc stable). */
+/** Le premier par rang de classement, puis par identifiant (ordre total, donc stable). */
 export function plusRecent<T extends { constateLe: Date; id: string }>(liste: readonly T[], maintenant: Date): T | null {
   let meilleur: T | null = null;
   for (const x of liste) {
     if (meilleur === null) { meilleur = x; continue; }
-    const a = instantDeClassement(x.constateLe, maintenant);
-    const b = instantDeClassement(meilleur.constateLe, maintenant);
-    if (a > b || (a === b && x.id > meilleur.id)) meilleur = x;
+    const a = rangDeClassement(x.constateLe, maintenant);
+    const b = rangDeClassement(meilleur.constateLe, maintenant);
+    const devant = a.futur !== b.futur ? !a.futur : a.t > b.t || (a.t === b.t && x.id > meilleur.id);
+    if (devant) meilleur = x;
   }
   return meilleur;
 }
@@ -260,6 +327,16 @@ export function verdictFraicheur(
     };
   }
   return { ok: true };
+}
+
+/**
+ * Une inspection ECRIT l'etat avec `observedAt = dateInspection`. La proposition issue de CETTE meme inspection a la meme date de constat :
+ * l'egalite la refusait (revue F1, m5), alors que le contrat dit qu'une inspection peut fonder une proposition. La trace laissee par
+ * l'inspection elle-meme n'est donc pas une valeur plus recente que sa propre proposition.
+ */
+export function officielHorsReleve(officiel: OfficielObserve | null, releve: TypeReleve, constateLe: Date): OfficielObserve | null {
+  if (officiel && releve === "INSPECTION" && officiel.source === "INSPECTION_TERRAIN" && officiel.observedAt.getTime() === constateLe.getTime()) return null;
+  return officiel;
 }
 
 // ------------------------------------------------------------------ superposition : quel constat s'affiche

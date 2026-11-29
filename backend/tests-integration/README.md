@@ -55,6 +55,10 @@ contrainte deja presente) sans que le code soit en cause. Sur la branche `integr
 reconstruite avec les 93 migrations, puis ramenee en arriere par les descentes de ces deux migrations avant de lancer ces deux bancs :
 12/12 et 9/9. Le banc `territoire` suit, depuis la meme date, le masquage 404 de la fiche 360 hors perimetre (Aide a la decision, A10).
 
+## Banc du dernier releve et des mises a jour depuis un releve (lot F1)
+
+`mises-a-jour-terrain.integration.mts` cree le clone `essai_mises_a_jour_terrain` et y applique la migration `20261105100000_mises_a_jour_terrain` si `replay` ne la porte pas. Il fait passer l'application entiere (`createApp()`) par ses routes reelles et prouve : le dernier releve par date de constat, la superposition, la separation des taches en service ET en base, le rejet qui retablit l'affichage sans rien effacer, le perimetre masque, l'idempotence, la synchronisation hors ligne, et la NON-CONTAMINATION (API publique, `listGeo`, KPI, programmation, exports et rapport par region rendent la meme reponse avant et pendant les propositions en attente, et une reponse differente apres la validation). Variable `TERRAIN_VOLUME` (defaut 30 000) : nombre d'observations ajoutees pour la section volume.
+
 ## La garde
 
 `lib/garde.ts` est importé par chaque banc et **termine le processus (code 3)** si la cible n'est pas

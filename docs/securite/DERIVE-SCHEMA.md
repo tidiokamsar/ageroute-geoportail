@@ -254,6 +254,20 @@ sur chaque `@@index`/`@@unique` concerne. L'outil imprime les 20 paires (tables 
   meme code que `--reconstruire` (rejouer la chaine et le pont), ce qui solde la decision D-10 sur le plan outillage
   sans trancher la reparation de l'historique.
 
+### 5.9 Migration `20261105100000_mises_a_jour_terrain` (lot F1, 22/11/2026)
+
+Deux tables ajoutees (`mises_a_jour_terrain`, `mises_a_jour_terrain_historique`) et leurs modeles Prisma. L'outil, lance sur la chaine
+complete (`--reconstruire`, 100 migrations), ne releve **aucun ecart** sur ces deux tables : les quatre cles etrangeres que le premier
+essai signalait (`ON DELETE SET NULL` par defaut de Prisma contre `RESTRICT` de la migration) ont ete alignees dans le schema
+(`onDelete: Restrict`), car aucune suppression physique n'est permise. Après la revue du lot (m10), les sept clés étrangères sont `ON UPDATE RESTRICT` aussi
+(déclencheur d'identité incompatible avec une cascade) ; la migration n'étant déployée nulle part, elle a été modifiée sur place et
+l'outil relancé : toujours aucun écart sur les deux tables. Ce que Prisma ne sait pas decrire est dans la migration seule,
+et donc invisible de l'outil : les contraintes CHECK (liste blanche des champs, valeurs, separation des taches, coherence de la
+decision), l'index unique partiel `mises_a_jour_terrain_un_releve_un_champ` (expression `COALESCE`) et les declencheurs
+`mises_a_jour_terrain_garde`, `mises_a_jour_terrain_historique_ajout_seul` et les deux de troncature. Un `prisma db push` sur une base
+qui les porte les SUPPRIMERAIT : la regle 4 d'`AGENTS.md` l'interdit. Le total d'ecarts de la chaine (137 au 22/11/2026) n'est pas le
+chiffre de la section 1 (87, du 26/10/2026) : il a grandi avec les lots suivants, sans lien avec celui-ci.
+
 ## 6. Brancher en CI
 
 ### 6.1 Etat de la CI

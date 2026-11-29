@@ -17,8 +17,9 @@ import { prisma } from "../lib/prisma";
 import {
   enrichir, filtreRegionDefautSql, filtreRegionObservationSql, visibiliteReleve, type LigneReleve, type Portee, type ReleveResume,
 } from "./lecture";
-import { brancheDefaut, brancheInspection, brancheObservation, branchePortion } from "./releves.sql";
+import { brancheDefaut, brancheInspection, brancheObservation, branchePortion, ordreDeClassement } from "./releves.sql";
 import { constatsAffiches, type ConstatAffiche } from "./superposition.service";
+import { provenancesOfficielles, type ProvenanceOfficielle } from "./mises-a-jour.service";
 
 export const RAYON_A_CONFIRMER_TRONCON_M = 60;
 export const RAYON_A_CONFIRMER_ACTIF_M = 50;
@@ -40,7 +41,7 @@ function visibilites(portee: Portee) {
 
 export interface DernierReleveTroncon {
   genereLe: string;
-  troncon: { id: string; code: string; nom: string; regionId: number; etatOfficiel: string; revetementOfficiel: string; dateDerniereEvaluation: string | null };
+  troncon: { id: string; code: string; nom: string; regionId: number; etatOfficiel: string; revetementOfficiel: string; dateDerniereEvaluation: string | null; etatProvenance: ProvenanceOfficielle | null };
   dernierReleve: ReleveResume | null;
   constats: { etat: ConstatAffiche | null; revetement: ConstatAffiche | null };
   propositionsEnAttente: number;
@@ -85,14 +86,15 @@ export async function dernierReleveDuTroncon(tronconId: string, portee: Portee, 
   ], " UNION ALL ");
 
   const [dernieres, candidats, nbEnAttente] = await Promise.all([
-    prisma.$queryRaw<LigneReleve[]>`SELECT * FROM (${propres}) c ORDER BY LEAST(c."constateLe", ${m}::timestamp) DESC, c."id" DESC LIMIT 1`,
+    prisma.$queryRaw<LigneReleve[]>`SELECT * FROM (${propres}) c ORDER BY ${ordreDeClassement(Prisma.sql`c."constateLe"`, Prisma.sql`c."id"`, m)} LIMIT 1`,
     prisma.$queryRaw<LigneReleve[]>`SELECT * FROM (${aConfirmer}) c ORDER BY c."distanceM" ASC, c."id" LIMIT ${lus}`,
     prisma.miseAJourTerrain.count({ where: { tronconId, statut: "A_VALIDER" } }),
   ]);
-  const [resumes, resumesAConfirmer, constats] = await Promise.all([
-    enrichir(dernieres, { rattachement: "CONFIRME", maintenant }),
-    enrichir(candidats.slice(0, A_CONFIRMER_MAX_TRONCON), { rattachement: "A_CONFIRMER", maintenant }),
-    constatsAffiches([{ entityType: "Troncon", id: troncon.id, officiel: { etat: troncon.etat, revetement: troncon.revetement } }]),
+  const [resumes, resumesAConfirmer, constats, provenances] = await Promise.all([
+    enrichir(dernieres, { rattachement: "CONFIRME", maintenant, portee }),
+    enrichir(candidats.slice(0, A_CONFIRMER_MAX_TRONCON), { rattachement: "A_CONFIRMER", maintenant, portee }),
+    constatsAffiches([{ entityType: "Troncon", id: troncon.id, officiel: { etat: troncon.etat, revetement: troncon.revetement } }], portee),
+    provenancesOfficielles(prisma, [{ entityType: "Troncon", id: troncon.id }]),
   ]);
   const c = constats.get(`Troncon:${troncon.id}`) ?? {};
   return {
@@ -100,6 +102,7 @@ export async function dernierReleveDuTroncon(tronconId: string, portee: Portee, 
     troncon: {
       id: troncon.id, code: troncon.code, nom: troncon.nom, regionId: troncon.regionId, etatOfficiel: troncon.etat, revetementOfficiel: troncon.revetement,
       dateDerniereEvaluation: troncon.dateDerniereEvaluation ? iso(troncon.dateDerniereEvaluation) : null,
+      etatProvenance: provenances.get(`Troncon:${troncon.id}`) ?? null,
     },
     dernierReleve: resumes[0] ?? null,
     constats: { etat: c.etat ?? null, revetement: c.revetement ?? null },
@@ -127,6 +130,8 @@ export interface ItemActif {
   dernierReleve: ReleveResume | null;
   motifAbsence: MotifAbsence | null;
   constat: ConstatAffiche | null;
+  /** Ouvrage : d'ou vient son etat officiel (inspection non validee, mise a jour validee...). */
+  etatProvenance?: ProvenanceOfficielle | null;
   aConfirmer: ReleveResume[];
   portion?: { debutM: number; finM: number; etat: string | null; revetement: string | null; praticabilite: string | null; origine: string };
 }
@@ -198,18 +203,18 @@ export async function actifsDuTroncon(
           brancheDefaut({ maintenant: m, ou: Prisma.sql`d."ouvrageId" = ANY(${ids}::text[]) AND ${vis.d}` }),
           brancheInspection({ maintenant: m, ou: Prisma.sql`i."ouvrageId" = ANY(${ids}::text[]) AND ${vis.i}` }),
         ], " UNION ALL ")}) c
-        ORDER BY c."ouvrageId", LEAST(c."constateLe", ${m}::timestamp) DESC, c."id" DESC`;
-      for (const [i, r] of (await enrichir(lignes, { rattachement: "CONFIRME", maintenant })).entries()) parActif.set(lignes[i].ouvrageId as string, r);
+        ORDER BY c."ouvrageId", ${ordreDeClassement(Prisma.sql`c."constateLe"`, Prisma.sql`c."id"`, m)}`;
+      for (const [i, r] of (await enrichir(lignes, { rattachement: "CONFIRME", maintenant, portee: opts.portee })).entries()) parActif.set(lignes[i].ouvrageId as string, r);
     } else if (opts.type === "CHANTIER") {
       // Seule l'observation porte un lien de chantier (ni defaut ni inspection).
       const lignes = await prisma.$queryRaw<LigneReleve[]>`
         SELECT DISTINCT ON (c."chantierId") c.* FROM (${brancheObservation({ maintenant: m, ou: Prisma.sql`o."chantierId" = ANY(${ids}::text[]) AND ${vis.o}` })}) c
-        ORDER BY c."chantierId", LEAST(c."constateLe", ${m}::timestamp) DESC, c."id" DESC`;
-      for (const [i, r] of (await enrichir(lignes, { rattachement: "CONFIRME", maintenant })).entries()) parActif.set(lignes[i].chantierId as string, r);
+        ORDER BY c."chantierId", ${ordreDeClassement(Prisma.sql`c."constateLe"`, Prisma.sql`c."id"`, m)}`;
+      for (const [i, r] of (await enrichir(lignes, { rattachement: "CONFIRME", maintenant, portee: opts.portee })).entries()) parActif.set(lignes[i].chantierId as string, r);
     } else if (opts.type === "PORTION") {
       const lignes = await prisma.$queryRaw<LigneReleve[]>`
         SELECT c.* FROM (${branchePortion({ maintenant: m, ou: Prisma.sql`p."id" = ANY(${ids}::text[]) AND ${vis.p}` })}) c`;
-      for (const [i, r] of (await enrichir(lignes, { rattachement: "CONFIRME", maintenant })).entries()) parActif.set(lignes[i].id, r);
+      for (const [i, r] of (await enrichir(lignes, { rattachement: "CONFIRME", maintenant, portee: opts.portee })).entries()) parActif.set(lignes[i].id, r);
     } else {
       // POINT_NOIR et POSTE : AUCUN lien de releve dans le modele. Les observations et defauts du meme troncon a moins de 50 m sont
       // des CANDIDATS, jamais comptes comme dernier releve. La table de l'actif est choisie ici, jamais depuis la requete.
@@ -230,7 +235,7 @@ export async function actifsDuTroncon(
             }),
           ], " UNION ALL ")}) u ORDER BY u."distanceM" ASC, u."id" LIMIT ${A_CONFIRMER_MAX_ACTIF}
         ) c`;
-      const resumes = await enrichir(lignes, { rattachement: "A_CONFIRMER", maintenant });
+      const resumes = await enrichir(lignes, { rattachement: "A_CONFIRMER", maintenant, portee: opts.portee });
       for (const [i, r] of resumes.entries()) {
         const id = lignes[i].actifId;
         (candidatsParActif.get(id) ?? candidatsParActif.set(id, []).get(id)!).push(r);
@@ -239,8 +244,9 @@ export async function actifsDuTroncon(
   }
 
   const constats = opts.type === "OUVRAGE"
-    ? await constatsAffiches((await prisma.ouvrage.findMany({ where: { id: { in: ids } }, select: { id: true, etat: true } })).map((o) => ({ entityType: "Ouvrage" as const, id: o.id, officiel: { etat: o.etat } })))
+    ? await constatsAffiches((await prisma.ouvrage.findMany({ where: { id: { in: ids } }, select: { id: true, etat: true } })).map((o) => ({ entityType: "Ouvrage" as const, id: o.id, officiel: { etat: o.etat } })), opts.portee)
     : new Map<string, Partial<Record<"etat" | "revetement", ConstatAffiche>>>();
+  const provenances = opts.type === "OUVRAGE" ? await provenancesOfficielles(prisma, ids.map((id) => ({ entityType: "Ouvrage", id }))) : new Map<string, ProvenanceOfficielle>();
 
   const items: ItemActif[] = base.map((b) => {
     const releve = parActif.get(b.id) ?? null;
@@ -254,6 +260,7 @@ export async function actifsDuTroncon(
     return {
       id: b.id, code: b.code, libelle: b.libelle, etatOfficiel: b.etatOfficiel, dernierReleve: releve, motifAbsence: motif,
       constat: constats.get(`Ouvrage:${b.id}`)?.etat ?? null,
+      ...(opts.type === "OUVRAGE" ? { etatProvenance: provenances.get(`Ouvrage:${b.id}`) ?? null } : {}),
       aConfirmer: candidatsParActif.get(b.id) ?? [],
       ...(b.portion ? { portion: portion as NonNullable<ItemActif["portion"]> } : {}),
     };
