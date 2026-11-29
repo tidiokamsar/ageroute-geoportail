@@ -3,7 +3,7 @@ import "fake-indexeddb/auto";
 import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { creerCoffre, stockageEnMemoire, sha256WebCrypto, type CoffreSession } from "../session/coffreSession";
-import { empreinteCompte, nomBaseOffline } from "../session/compteLocal";
+import { empreinteCompte, nomBaseMisesAJour, nomBaseOffline } from "../session/compteLocal";
 import { fermerCompte, lireCompteurs, ouvrirCompte } from "./compteCourant";
 import {
   addPendingDefaut, addPendingInspection, addPendingObservation, addPendingPortion, compterFile, countPending, DB_VERSION,
@@ -345,7 +345,7 @@ describe("compte absent ou coffre verrouille : erreur typee, jamais d'ecriture e
 
     const brut = await lireBrut(nomBaseOffline(await empreinteCompte("agent-A", sha256WebCrypto)));
     // Le statut est une valeur de champ : meme version de schema, meme format, rien d'autre ne change.
-    expect(DB_VERSION).toBe(6);
+    expect(DB_VERSION).toBe(5);
     expect((brut.pending_observations[0] as { status: string; fmt: number }).status).toBe("refus_droits");
     expect((brut.pending_observations[0] as { fmt: number }).fmt).toBe(1);
 
@@ -394,8 +394,9 @@ describe("deux comptes sur le meme IndexedDB : A n'atteint jamais B", () => {
     await removePendingInspection("A-insp"); // meme identifiant que celui de A : ne touche rien chez A
     expect((await getAllPending()).map((i) => i.localId)).toEqual(["B-insp"]);
 
+    // Le comptage ouvre aussi la base SEPAREE des propositions de mise a jour (lot F2) du compte compte : elle porte son empreinte, comme les autres.
     const noms = (await indexedDB.databases()).map((d) => d.name).sort();
-    expect(noms).toEqual([nomBaseOffline(a.empreinte), nomBaseOffline(b.empreinte)].sort());
+    expect(noms).toEqual([nomBaseMisesAJour(b.empreinte), nomBaseOffline(a.empreinte), nomBaseOffline(b.empreinte)].sort());
 
     fermerCompte();
     ouvrirCompte({ compteId: "agent-A", empreinte: a.empreinte, chiffreur: a.coffre });
@@ -604,15 +605,15 @@ describe("un enregistrement altere est une erreur typee, pas un plantage de la f
 });
 
 describe("schema", () => {
-  it("version 6 : cinq files avec index compteId, magasin des photos, aucun magasin supprime", async () => {
+  it("version 5 : quatre files avec index compteId, magasin des photos, aucun magasin supprime", async () => {
     const { empreinte } = await ouvrir("agent-A");
     await getAllPending();
     const db = await new Promise<IDBDatabase>((resolve) => { const r = indexedDB.open(nomBaseOffline(empreinte)); r.onsuccess = () => resolve(r.result); });
     expect(db.version).toBe(DB_VERSION);
-    expect(DB_VERSION).toBe(6);
-    expect(Array.from(db.objectStoreNames).sort()).toEqual(["pending_defauts", "pending_inspections", "pending_mises_a_jour", "pending_observations", "pending_photos", "pending_portions"]);
+    expect(DB_VERSION).toBe(5);
+    expect(Array.from(db.objectStoreNames).sort()).toEqual(["pending_defauts", "pending_inspections", "pending_observations", "pending_photos", "pending_portions"]);
     const tx = db.transaction(Array.from(db.objectStoreNames), "readonly");
-    for (const nom of ["pending_defauts", "pending_inspections", "pending_mises_a_jour", "pending_observations", "pending_portions"]) {
+    for (const nom of ["pending_defauts", "pending_inspections", "pending_observations", "pending_portions"]) {
       expect(Array.from(tx.objectStore(nom).indexNames)).toContain("compteId");
     }
     expect(Array.from(tx.objectStore("pending_photos").indexNames)).toContain("parSaisie");

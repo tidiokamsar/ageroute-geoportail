@@ -39,9 +39,14 @@
 // Un agent peut avoir des observations non synchronisees sur son telephone au moment ou l'application se met a
 // jour. Recreer la base effacerait sa collecte, et une saisie de terrain perdue ne se refait pas.
 // `onupgradeneeded` ne cree donc que les magasins et index absents, a partir de n'importe quelle version
-// anterieure (1 a 5), et ne supprime jamais un magasin. Version 5 : index `compteId` sur chaque file et magasin
-// des photos. Version 6 : magasin des propositions de mise a jour depuis un releve (lot F2, `pending_mises_a_jour`).
-import { BASE_OFFLINE_HISTORIQUE, nomBaseOffline } from "../session/compteLocal";
+// anterieure (1 a 4), et ne supprime jamais un magasin. Version 5 : index `compteId` sur chaque file et magasin
+// des photos.
+//
+// LA FILE DES PROPOSITIONS DE MISE A JOUR (lot F2) VIT DANS UNE BASE SEPAREE (`bdri-maj-<empreinte>`). La version de la base de
+// saisie N'EST PAS MONTEE : IndexedDB refuse d'ouvrir une base avec une version inferieure a la sienne, et un retour arriere du
+// frontend aurait alors bloque TOUTE saisie de terrain sur les telephones deja mis a jour. L'application anterieure ignore la base
+// separee : elle n'envoie pas les propositions qui s'y trouvent, et ne les efface pas non plus.
+import { BASE_OFFLINE_HISTORIQUE, nomBaseMisesAJour, nomBaseOffline } from "../session/compteLocal";
 import {
   aadEnregistrement, ErreurStockageLocal, estErreurStockageLocal, exigerCompte, exigerDeverrouille, majCompteurs,
   traduireErreurChiffrement, type Chiffreur, type ContexteCompte,
@@ -49,7 +54,9 @@ import {
 
 /** Nom de la base d'AVANT le cloisonnement par compte. Lue une fois par `migrationHeritage`, plus ouverte ensuite. */
 export const DB_NAME = BASE_OFFLINE_HISTORIQUE;
-export const DB_VERSION = 6;
+export const DB_VERSION = 5;
+/** Version de la base separee des propositions de mise a jour. */
+export const VERSION_BASE_MISES_A_JOUR = 1;
 /** Version du format des enregistrements chiffres (entre dans l'AAD). */
 export const VERSION_FORMAT = 1;
 /** Plafond d'une photo (identique a celui du coffre) et nombre de photos par saisie. */
@@ -408,8 +415,8 @@ function enOctets(v: unknown): Uint8Array {
  * Cree ce qui manque, a partir de n'importe quelle version anterieure. Jamais de `deleteObjectStore`.
  * Les enregistrements deja presents (versions 1 a 4, en clair) restent physiquement en place.
  */
-function migrerSchema(db: IDBDatabase, tx: IDBTransaction): void {
-  for (const { magasin } of Object.values(FILES)) {
+function migrerSchema(db: IDBDatabase, tx: IDBTransaction, magasins: readonly string[]): void {
+  for (const magasin of magasins) {
     const os = db.objectStoreNames.contains(magasin) ? tx.objectStore(magasin) : db.createObjectStore(magasin, { keyPath: "localId" });
     if (!os.indexNames.contains("compteId")) os.createIndex("compteId", "compteId", { unique: false });
   }
@@ -417,13 +424,16 @@ function migrerSchema(db: IDBDatabase, tx: IDBTransaction): void {
   if (!photos.indexNames.contains(INDEX_PHOTOS_PAR_SAISIE)) photos.createIndex(INDEX_PHOTOS_PAR_SAISIE, "saisie", { unique: false });
 }
 
-function ouvrirBase(nom: string): Promise<IDBDatabase> {
+/** Les magasins de la base de saisie (toutes les files sauf les propositions de mise a jour). */
+const MAGASINS_SAISIE: readonly string[] = Object.values(FILES).map((f) => f.magasin).filter((m) => m !== MISES_A_JOUR_STORE);
+
+function ouvrirBase(nom: string, version: number, magasins: readonly string[]): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === "undefined") { reject(new ErreurStockageLocal("INDEXEDDB_INDISPONIBLE")); return; }
     let req: IDBOpenDBRequest;
-    try { req = indexedDB.open(nom, DB_VERSION); } catch (e) { reject(e instanceof Error ? e : new ErreurStockageLocal("INDEXEDDB_INDISPONIBLE")); return; }
+    try { req = indexedDB.open(nom, version); } catch (e) { reject(e instanceof Error ? e : new ErreurStockageLocal("INDEXEDDB_INDISPONIBLE")); return; }
     req.onupgradeneeded = () => {
-      if (req.transaction) migrerSchema(req.result, req.transaction);
+      if (req.transaction) migrerSchema(req.result, req.transaction, magasins);
     };
     req.onsuccess = () => {
       const db = req.result;
@@ -498,8 +508,12 @@ function enchainer<T>(empreinte: string, travail: () => Promise<T>): Promise<T> 
   return suite;
 }
 
-async function avecBase<T>(ctx: ContexteCompte, travail: (db: IDBDatabase) => Promise<T>): Promise<T> {
-  const db = await ouvrirBase(nomBaseOffline(ctx.empreinte));
+/** La base d'une file : les propositions de mise a jour ont la leur (voir l'en-tete), les autres saisies la base du compte. */
+async function avecBase<T>(ctx: ContexteCompte, file: NomFile, travail: (db: IDBDatabase) => Promise<T>): Promise<T> {
+  // La base separee porte aussi le magasin des photos (vide) : le code d'ecriture reste le meme pour toutes les files.
+  const db = file === "misesAJour"
+    ? await ouvrirBase(nomBaseMisesAJour(ctx.empreinte), VERSION_BASE_MISES_A_JOUR, [MISES_A_JOUR_STORE])
+    : await ouvrirBase(nomBaseOffline(ctx.empreinte), DB_VERSION, MAGASINS_SAISIE);
   try {
     return await travail(db);
   } finally {
@@ -643,7 +657,7 @@ export async function ecrireSaisie(
 
   await enchainer(ctx.empreinte, async () => {
     const preparation = await preparer(ctx, chiffreur, file, complete);
-    await avecBase(ctx, (db) => persister(db, file, preparation));
+    await avecBase(ctx, file, (db) => persister(db, file, preparation));
   });
 }
 
@@ -652,7 +666,7 @@ async function supprimerSaisie(file: NomFile, localId: string): Promise<void> {
   exigerDeverrouille(ctx);
   const { magasin, libelle } = FILES[file];
   const saisie = `${file}/${localId}`;
-  await enchainer(ctx.empreinte, () => avecBase(ctx, (db) => executer<void>(db, [magasin, MAGASIN_PHOTOS], "readwrite", libelle, (tx) => {
+  await enchainer(ctx.empreinte, () => avecBase(ctx, file, (db) => executer<void>(db, [magasin, MAGASIN_PHOTOS], "readwrite", libelle, (tx) => {
     tx.objectStore(magasin).delete(localId);
     const ps = tx.objectStore(MAGASIN_PHOTOS);
     const cles = ps.index(INDEX_PHOTOS_PAR_SAISIE).getAllKeys(IDBKeyRange.only(saisie));
@@ -670,7 +684,7 @@ interface LectureBrute { bruts: unknown[]; photos: Map<string, EnveloppePhoto[]>
 /** Lit les enveloppes d'une file (ou d'une seule saisie) et, si demande, les blocs chiffres de leurs photos. Rien n'est dechiffre ici. */
 function lireBruts(ctx: ContexteCompte, file: NomFile, options: { avecPhotos: boolean; localId?: string }): Promise<LectureBrute> {
   const { magasin, libelle } = FILES[file];
-  return avecBase(ctx, async (db) => {
+  return avecBase(ctx, file, async (db) => {
     const bruts = await executer<unknown[]>(db, [magasin], "readonly", libelle, (tx) => {
       const os = tx.objectStore(magasin);
       if (options.localId === undefined) {
