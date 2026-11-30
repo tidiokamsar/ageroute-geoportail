@@ -541,7 +541,11 @@ describe("apres l'arret", () => {
       await terminerSession();
       h.erreurAppareil = Object.assign(new Error("refus"), { response: { status: 403, data: { error: "Appareil inconnu, révoqué ou non autorisé" } } });
       envoyerSession();
-      expect(await screen.findByText(/Envoi impossible/)).toBeInTheDocument();
+      // Echec retentable : la page rejoue l'envoi une fois, sans geste, et le message disparait le temps de ce renvoi puis revient.
+      // `findByText` echoue si le message ne s'affiche pas ; reverifier ensuite le noeud qu'il a rendu echouait, sous charge, quand
+      // le renvoi l'avait deja remplace (suite complete du 30/11/2026). On attend donc l'etat stable, puis on verifie le message.
+      await waitFor(() => expect(urls()).toEqual(["/v2/devices", "/v2/devices"]));
+      await screen.findByText(/Envoi impossible/);
       expect(toast.error).not.toHaveBeenCalledWith(MESSAGE_APPAREIL_REVOQUE);
     });
 
