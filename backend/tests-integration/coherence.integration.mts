@@ -56,6 +56,10 @@ const produit = (code: string, date: string) => ({
 const point = (x: number, y: number) => ({ type: "INONDATION", geometrie: { type: "Point", coordinates: [x, y] }, limites: ["resolution native 10 m, banc d'integration"] });
 
 async function main() {
+  // `replay` porte toute la chaine : la migration y est deja. Le clone est d'abord ramene a l'etat d'avant par sa propre
+  // descente, sinon « la vue d'origine » serait celle d'apres la migration et l'aller-retour ne prouverait rien.
+  const dejaAppliquee = (await lire<{ n: number }>(`SELECT count(*)::int AS n FROM pg_trigger WHERE tgname = 'earth_observation_products_garde'`))[0].n > 0;
+  if (dejaAppliquee) await sqlMulti(readFileSync(DESCENTE, "utf8"));
   const vueAvant = (await lire<{ d: string }>(`SELECT pg_get_viewdef('coherence_teledetection'::regclass) AS d`))[0].d;
   await sqlMulti(readFileSync(MIGRATION, "utf8"));
   verifier("la migration s'applique au clone", (await lire<{ n: number }>(`SELECT count(*)::int AS n FROM pg_trigger WHERE tgname = 'earth_observation_products_garde'`))[0].n === 1);
