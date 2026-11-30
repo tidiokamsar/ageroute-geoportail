@@ -11,8 +11,12 @@
  * que le controle ci-dessous a jugee a la creation (`observations.regionSaisieId`, ecrite par le seul
  * arbitrage). Cette region vaut tant que l'observation n'a pas de troncon, et passe AVANT l'ouvrage, le
  * chantier et la mission : `regionDesLiens` ne juge que le premier lien, ces autres liens n'ont donc
- * jamais ete juges. Les quatre derivations doivent rester d'accord : ici, `territoire.lecture.ts`
+ * jamais ete juges. Les derivations doivent rester d'accord : ici, `territoire.lecture.ts`
  * (`filtreRegionObservation`), `terrain/lecture.ts` et `teledetection/observation.perimetre.ts`.
+ *
+ * UNE SEULE DERIVATION EN TYPESCRIPT (contre-revue G1, C1) : `regionObservation` et `regionDefaut` ci-dessous. Les decisions
+ * de validation (delegations) les appellent ; aucune route ne recalcule la region d'une observation ou d'un defaut a la main.
+ * Les filtres de lecture (Prisma et SQL) en sont la traduction, eprouvee par `securite/controle-acces.test.ts`.
  */
 
 import type { Request } from "express";
@@ -114,6 +118,17 @@ export const territoireDefaut = requireTerritoire(async (req: Request) => {
 });
 
 export const territoireObservation = requireTerritoire(async (req: Request) => liste(await regionObservation(req.params.id)));
+
+/**
+ * Rattachement CONFIRME d'une observation (`/observations/:id/appariement/confirmation`) : la region actuelle de l'observation ET
+ * celle du troncon pose, comme `territoireDefaut` pour un defaut (contre-revue G1, C2). Sans la seconde, un responsable regional
+ * posait un troncon d'une autre region (celui que le serveur designe franchement a une limite de region) et l'observation quittait
+ * sa region, ecrite par un compte qui n'a pas ce droit (A10). Un compte national pose un troncon de toute region ; un troncon sans
+ * region connue est refuse a un compte regional (REGION_INCONNUE).
+ */
+export const territoireConfirmationObservation = requireTerritoire(async (req: Request) => [
+  ...liste(await regionObservation(req.params.id)), await regionDuTroncon(texte(req.body?.tronconId)),
+]);
 
 export const territoireCreationPortion = requireTerritoire(async (req: Request) => [await regionDuTroncon(texte(req.body?.tronconId))]);
 

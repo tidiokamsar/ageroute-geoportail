@@ -26,7 +26,7 @@ import {
   type TypeDefaut, type MesuresDefaut,
 } from "../field/defauts.regles";
 import { validationPermise, EXPLICATIONS as EXPLICATIONS_VALIDATION } from "../governance/validation";
-import { territoireCreationDefaut, territoireDefaut } from "../territoire/territoire.v2";
+import { regionDefaut, territoireCreationDefaut, territoireDefaut } from "../territoire/territoire.v2";
 import { et, filtreRegionDefaut, regionsVisibles } from "../territoire/territoire.lecture";
 
 /**
@@ -808,13 +808,6 @@ const deciderDefaut: RequestHandler = async (req, res, next) => {
     const scope = await perimetreDefauts(user);
     const defaut = await prisma.defaut.findFirst({
       where: { id: req.params.id, deletedAt: null, ...scope },
-      // La region vient du troncon porteur, ou a defaut de la mission. Elle sert au
-      // perimetre geographique des delegations, et elle peut legitimement manquer :
-      // mesure du 07/10/2026, l'appariement rend `null` plutot que de deviner.
-      include: {
-        troncon: { select: { regionId: true } },
-        mission: { select: { regionId: true } },
-      },
     });
     if (!defaut) return res.status(404).json({ message: "Défaut introuvable" });
 
@@ -829,7 +822,11 @@ const deciderDefaut: RequestHandler = async (req, res, next) => {
      * une liste vide dans les deux cas, et le resserrement par domaine deviendrait
      * indistinguable d'une absence de designation.
      */
-    const regionId = defaut.troncon?.regionId ?? defaut.mission?.regionId ?? null;
+    // LA region du defaut, par LA derivation des gardes territoriales (`territoire.v2.regionDefaut` : troncon, ouvrage, mission, puis
+    // l'observation qui le contient, avec sa propre derivation). La route calculait la sienne (troncon, sinon mission) et ignorait
+    // l'ouvrage et l'observation conteneur : le delegue de la region du defaut etait refuse (contre-revue G1, C1). Elle peut
+    // legitimement manquer : `null` plutot que deviner.
+    const regionId = (await regionDefaut(defaut.id)) ?? null;
     const delegation = await verdictDelegation({
       domaine: "DEFAUT", regionId, validateurId: user.id,
     });

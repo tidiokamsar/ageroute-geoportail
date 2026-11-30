@@ -18,6 +18,8 @@ const h = vi.hoisted(() => ({
     deletedAt: null, clientOperationId: "op-1", missionId: null,
   } as Record<string, unknown> | null,
   count: 1,
+  /** Regions des fiches liees, lues par la derivation unique de la region d'une observation (`territoire.v2.regionObservation`). */
+  regions: { troncon: {} as Record<string, number>, ouvrage: {} as Record<string, number>, chantier: {} as Record<string, number>, mission: {} as Record<string, number> },
   validations: [] as Record<string, unknown>[],
   audits: [] as Record<string, unknown>[],
   qualites: [] as Record<string, unknown>[],
@@ -34,13 +36,20 @@ vi.mock("../middleware/module-access.middleware", () => ({
 }));
 vi.mock("../lib/prisma", () => ({
   prisma: {
-    mission: { findMany: vi.fn(async () => []) },
+    mission: {
+      findMany: vi.fn(async () => []),
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => (where.id in h.regions.mission ? { regionId: h.regions.mission[where.id] } : null)),
+    },
+    troncon: { findUnique: vi.fn(async ({ where }: { where: { id: string } }) => (where.id in h.regions.troncon ? { regionId: h.regions.troncon[where.id] } : null)) },
+    ouvrage: { findUnique: vi.fn(async ({ where }: { where: { id: string } }) => (where.id in h.regions.ouvrage ? { regionId: h.regions.ouvrage[where.id] } : null)) },
+    chantier: { findUnique: vi.fn(async ({ where }: { where: { id: string } }) => (where.id in h.regions.chantier ? { regionId: h.regions.chantier[where.id] } : null)) },
     // Paragraphe 35 : « un validateur est designe pour chaque domaine ». La route de
     // validation lit ces designations ; un mock sans ce delegue fait rendre 500.
     delegationValidation: { findMany: vi.fn(async () => h.delegations) },
     observation: {
       findMany: vi.fn(async () => []),
       findFirst: vi.fn(async () => h.observation),
+      findUnique: vi.fn(async () => h.observation),
     },
     validation: {
       findMany: vi.fn(async () => h.validations),
@@ -92,6 +101,7 @@ beforeEach(() => {
     deletedAt: null, clientOperationId: "op-1", missionId: null,
   };
   h.count = 1;
+  h.regions = { troncon: {}, ouvrage: {}, chantier: {}, mission: {} };
   h.validations = [];
   h.delegations = [];
   h.audits = [];
@@ -186,6 +196,47 @@ describe("Observations — délégation de validation (§35)", () => {
     const r = await request(app).post("/api/v2/observations/obs-1/validate").send({ decision: "VALIDEE" });
     expect(r.status).toBe(200);
     expect(h.validations.at(-1)).toMatchObject({ source: "terrain:DELEGATION_COUVRANTE" });
+  });
+
+  /**
+   * UNE SEULE DERIVATION DE LA REGION (contre-revue du lot G1, C1). La region qui decide d'une delegation est celle de toutes les
+   * autres gardes : troncon, region de la saisie (observation arbitree non rattachee), ouvrage, chantier, mission. La route
+   * calculait la sienne (troncon, sinon mission) : une observation non rattachee sans mission etait de region inconnue, et le
+   * delegue de SA region etait refuse ; une observation rattachee a un ouvrage aussi.
+   */
+  it("C1 : observation NON rattachee, sans mission : la region de sa saisie (R1) decide, le delegue R1 valide", async () => {
+    h.observation = { ...h.observation, tronconId: null, ouvrageId: null, chantierId: null, missionId: null, regionSaisieId: 1 };
+    h.delegations = [delegation({ validateurId: "gestionnaire-1", regionId: 1 })];
+    const r = await request(app).post("/api/v2/observations/obs-1/validate").send({ decision: "VALIDEE" });
+    expect(r.status).toBe(200);
+    expect(h.validations.at(-1)).toMatchObject({ source: "terrain:DELEGATION_COUVRANTE" });
+  });
+
+  it("C1 : region de la saisie R1 et mission R2 : c'est R1 qui decide (meme ordre que le controle territorial), jamais R2", async () => {
+    h.observation = { ...h.observation, tronconId: null, ouvrageId: null, chantierId: null, missionId: "m-r2", regionSaisieId: 1 };
+    h.regions.mission = { "m-r2": 2 };
+    h.delegations = [delegation({ validateurId: "gestionnaire-1", regionId: 2 })];
+    const r2 = await request(app).post("/api/v2/observations/obs-1/validate").send({ decision: "VALIDEE" });
+    expect(r2.status).toBe(403);
+    expect(r2.body.motif).toBe("HORS_DELEGATION");
+    h.delegations = [delegation({ validateurId: "gestionnaire-1", regionId: 1 })];
+    expect((await request(app).post("/api/v2/observations/obs-1/validate").send({ decision: "VALIDEE" })).status).toBe(200);
+  });
+
+  it("C1 : observation rattachee a un OUVRAGE de R3 (sans troncon) : le delegue R3 valide", async () => {
+    h.observation = { ...h.observation, tronconId: null, ouvrageId: "ou-3", chantierId: null, missionId: null, regionSaisieId: null };
+    h.regions.ouvrage = { "ou-3": 3 };
+    h.delegations = [delegation({ validateurId: "gestionnaire-1", regionId: 3 })];
+    expect((await request(app).post("/api/v2/observations/obs-1/validate").send({ decision: "VALIDEE" })).status).toBe(200);
+  });
+
+  it("C1 : le troncon passe avant tout (rattachee depuis par un responsable) : region du troncon, pas celle de la saisie", async () => {
+    h.observation = { ...h.observation, tronconId: "t-4", ouvrageId: null, chantierId: null, missionId: null, regionSaisieId: 1 };
+    h.regions.troncon = { "t-4": 4 };
+    h.delegations = [delegation({ validateurId: "gestionnaire-1", regionId: 1 })];
+    expect((await request(app).post("/api/v2/observations/obs-1/validate").send({ decision: "VALIDEE" })).status).toBe(403);
+    h.delegations = [delegation({ validateurId: "gestionnaire-1", regionId: 4 })];
+    expect((await request(app).post("/api/v2/observations/obs-1/validate").send({ decision: "VALIDEE" })).status).toBe(200);
   });
 
   it("NOMME L'AUTO-VALIDATION avant la délégation", async () => {

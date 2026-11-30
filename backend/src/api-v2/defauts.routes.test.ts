@@ -122,7 +122,11 @@ vi.mock("../lib/prisma", () => ({
     // Paragraphe 35 : « un validateur est designe pour chaque domaine ». La route de
     // decision lit ces designations ; un mock sans ce delegue fait rendre 500.
     delegationValidation: { findMany: vi.fn(async () => h.delegations) },
+    // Regions lues par la derivation unique de la region d'un defaut (`territoire.v2.regionDefaut`, contre-revue C1).
+    ouvrage: { findUnique: vi.fn(async ({ where }: { where: { id: string } }) => (where.id === "ou-3" ? { regionId: 3 } : null)) },
     observation: {
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => (where.id === "obs-r5"
+        ? { tronconId: null, ouvrageId: null, chantierId: null, missionId: null, regionSaisieId: 5 } : null)),
       findFirst: vi.fn(async () => ({ id: "o1", missionId: null })),
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         h.observationCreee = data;
@@ -793,6 +797,31 @@ describe("POST /:id/decision — délégation de validation (§35)", () => {
     const r = await request(app).post("/api/v2/defauts/d1/decision").send({ decision: "VALIDE" });
     expect(r.status).toBe(200);
     expect(h.validations[0]).toMatchObject({ source: "console:DELEGATION_COUVRANTE" });
+  });
+
+  /**
+   * UNE SEULE DERIVATION DE LA REGION (contre-revue du lot G1, C1, meme famille). La decision calculait sa region (troncon, sinon
+   * mission) et ignorait l'ouvrage et l'observation conteneur, que le controle territorial prend en compte : le delegue de la region
+   * du defaut etait refuse.
+   */
+  it("C1 : defaut porte par un OUVRAGE de R3 : le delegue R3 tranche", async () => {
+    gestionnaire();
+    h.defautExistant = defautEnBase({ constateParId: "agent-1", ouvrageId: "ou-3", missionId: null, observationId: null });
+    h.delegations = [delegation({ validateurId: "gestionnaire-1", regionId: 3 })];
+    const r = await request(app).post("/api/v2/defauts/d1/decision").send({ decision: "VALIDE" });
+    expect(r.status).toBe(200);
+    expect(h.validations[0]).toMatchObject({ source: "console:DELEGATION_COUVRANTE" });
+  });
+
+  it("C1 : defaut sans lien propre, dans une observation non rattachee dont la region de saisie est R5 : le delegue R5 tranche", async () => {
+    gestionnaire();
+    h.defautExistant = defautEnBase({ constateParId: "agent-1", ouvrageId: null, missionId: null, observationId: "obs-r5" });
+    h.delegations = [delegation({ validateurId: "gestionnaire-1", regionId: 5 })];
+    expect((await request(app).post("/api/v2/defauts/d1/decision").send({ decision: "VALIDE" })).status).toBe(200);
+    h.delegations = [delegation({ validateurId: "gestionnaire-1", regionId: 3 })];
+    const autre = await request(app).post("/api/v2/defauts/d1/decision").send({ decision: "VALIDE" });
+    expect(autre.status).toBe(403);
+    expect(autre.body.motif).toBe("HORS_DELEGATION");
   });
 
   it("refuse une délégation EXPIRÉE, qui ne doit plus rien autoriser", async () => {
