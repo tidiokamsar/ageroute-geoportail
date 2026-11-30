@@ -71,6 +71,15 @@ export function nomBaseRoulage(empreinte: string): string {
   return `${PREFIXE_ROULAGE}${exigerEmpreinte(empreinte)}`;
 }
 
+/**
+ * Base SEPAREE de la file des propositions de mise a jour depuis un releve (lot F2). Elle n'est pas une version de plus de la base de
+ * saisie : monter la version de celle-ci empecherait l'application anterieure de l'ouvrir apres un retour arriere. Le prefixe ne
+ * commence pas par celui des saisies, pour ne pas etre pris pour une base de compte mal formee.
+ */
+export function nomBaseMisesAJour(empreinte: string): string {
+  return `bdri-maj-${exigerEmpreinte(empreinte)}`;
+}
+
 /** Prefixe de toutes les cles localStorage d'un compte. */
 export function prefixeLocalStorage(empreinte: string): string {
   return `bdri:${exigerEmpreinte(empreinte)}:`;

@@ -6,6 +6,7 @@ interface ConfirmState {
   message: string;
   title: string;
   danger: boolean;
+  surPanneau: boolean;
   resolve: (v: boolean) => void;
 }
 
@@ -17,9 +18,9 @@ interface ConfirmState {
 export function useConfirm() {
   const [state, setState] = useState<ConfirmState | null>(null);
 
-  const confirm = useCallback((message: string, opts?: { title?: string; danger?: boolean }) => {
+  const confirm = useCallback((message: string, opts?: { title?: string; danger?: boolean; surPanneau?: boolean }) => {
     return new Promise<boolean>((resolve) => {
-      setState({ message, title: opts?.title ?? "Confirmation", danger: opts?.danger ?? false, resolve });
+      setState({ message, title: opts?.title ?? "Confirmation", danger: opts?.danger ?? false, surPanneau: opts?.surPanneau ?? false, resolve });
     });
   }, []);
 
@@ -29,7 +30,7 @@ export function useConfirm() {
   }
 
   const dialog = state ? (
-    <Modal open onClose={() => handle(false)} title={state.title}>
+    <Modal open onClose={() => handle(false)} title={state.title} surPanneau={state.surPanneau}>
       <p className="text-sm text-gray-600">{state.message}</p>
       <div className="flex justify-end gap-2 mt-4">
         <Button variant="ghost" onClick={() => handle(false)}>

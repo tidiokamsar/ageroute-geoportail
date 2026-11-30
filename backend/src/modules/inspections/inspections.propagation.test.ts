@@ -24,6 +24,8 @@ const h = vi.hoisted(() => ({
   lots: [] as unknown[][],
   troncon: null as Record<string, unknown> | null,
   ouvrage: null as Record<string, unknown> | null,
+  /** Ligne de qualite existante de l'etat (fraicheur, revue F1 M2). */
+  trace: null as { statut: string; observedAt: Date | null } | null,
 }));
 
 vi.mock("../../lib/prisma", () => ({
@@ -44,7 +46,7 @@ vi.mock("../../lib/prisma", () => ({
       update: vi.fn(({ data }: { data: Record<string, unknown> }) => ({ __maj: data } as unknown)),
     },
     inspection: {},
-    valeurQualite: { upsert: vi.fn(async () => ({})) },
+    valeurQualite: { upsert: vi.fn(async () => ({})), findUnique: vi.fn(async () => h.trace) },
   },
 }));
 
@@ -90,6 +92,7 @@ beforeEach(() => {
   h.lots = [];
   h.troncon = null;
   h.ouvrage = null;
+  h.trace = null;
   vi.clearAllMocks();
 });
 
@@ -190,5 +193,51 @@ describe("Ce que la propagation refuse de faire", () => {
     await inspectionsService.create({ ouvrageId: "o1", tronconId: "t1", etatObserve: "MOYEN" }, "u1");
     expect(lotComplet()?.audit).toMatchObject({ entityType: "Ouvrage" });
     expect(h.lots.length).toBe(1);
+  });
+});
+
+describe("La propagation respecte la fraicheur (revue F1, M2) : jamais d'ecrasement muet, la date ne recule jamais", () => {
+  const D = (s: string) => new Date(s);
+
+  it("une inspection plus ANCIENNE que le constat deja officiel reste un releve : aucune ecriture (ni etat, ni date, ni qualite)", async () => {
+    h.troncon = { etat: "MAUVAIS", dateDerniereEvaluation: D("2026-11-03T00:00:00Z") };
+    h.trace = { statut: "OBSERVED", observedAt: D("2026-11-03T00:00:00Z") };
+    await inspectionsService.create({ tronconId: "t1", etatObserve: "BON", dateInspection: "2026-11-01T00:00:00.000Z" }, "u1");
+    expect(h.lots).toHaveLength(0);
+  });
+
+  it("une inspection plus RECENTE ecrit, et la date de derniere evaluation est celle du constat", async () => {
+    h.troncon = { etat: "MAUVAIS", dateDerniereEvaluation: D("2026-11-03T00:00:00Z") };
+    h.trace = { statut: "OBSERVED", observedAt: D("2026-11-03T00:00:00Z") };
+    await inspectionsService.create({ tronconId: "t1", etatObserve: "BON", dateInspection: "2026-11-05T00:00:00.000Z" }, "u1");
+    expect(lotComplet()?.maj).toMatchObject({ etat: "BON", dateDerniereEvaluation: D("2026-11-05T00:00:00Z") });
+  });
+
+  it("a date EGALE la propagation passe (reecriture d'une meme inspection)", async () => {
+    h.troncon = { etat: "MAUVAIS", dateDerniereEvaluation: D("2026-11-03T00:00:00Z") };
+    h.trace = { statut: "OBSERVED", observedAt: D("2026-11-03T00:00:00Z") };
+    await inspectionsService.create({ tronconId: "t1", etatObserve: "BON", dateInspection: "2026-11-03T00:00:00.000Z" }, "u1");
+    expect(lotComplet()).not.toBeNull();
+  });
+
+  it("la date de derniere evaluation ne RECULE jamais, meme quand l'inspection ecrit (trace non datee)", async () => {
+    h.troncon = { etat: "MAUVAIS", dateDerniereEvaluation: D("2026-11-08T00:00:00Z") };
+    h.trace = null;
+    await inspectionsService.create({ tronconId: "t1", etatObserve: "BON", dateInspection: "2026-11-01T00:00:00.000Z" }, "u1");
+    expect(lotComplet()?.maj).toMatchObject({ etat: "BON", dateDerniereEvaluation: D("2026-11-08T00:00:00Z") });
+  });
+
+  it("une trace datee APRES demain n'est pas une reference : l'inspection ecrit", async () => {
+    h.troncon = { etat: "MAUVAIS", dateDerniereEvaluation: null };
+    h.trace = { statut: "OBSERVED", observedAt: D("2030-01-01T00:00:00Z") };
+    await inspectionsService.create({ tronconId: "t1", etatObserve: "BON", dateInspection: "2026-11-01T00:00:00.000Z" }, "u1");
+    expect(lotComplet()).not.toBeNull();
+  });
+
+  it("une trace qui n'est pas OBSERVED (importee, UNKNOWN) ne bloque pas", async () => {
+    h.troncon = { etat: "MAUVAIS", dateDerniereEvaluation: null };
+    h.trace = { statut: "IMPORTED_UNVERIFIED", observedAt: D("2026-12-01T00:00:00Z") };
+    await inspectionsService.create({ tronconId: "t1", etatObserve: "BON", dateInspection: "2026-11-01T00:00:00.000Z" }, "u1");
+    expect(lotComplet()).not.toBeNull();
   });
 });

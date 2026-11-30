@@ -15,6 +15,10 @@ export interface FieldConfig {
   type: "text" | "number" | "date" | "select" | "region" | "password" | "point" | "troncon" | "ouvrage" | "bailleur";
   options?: { value: string; label: string }[];
   required?: boolean;
+  /** Consigne affichée sous le champ et reliée à lui (lue par un lecteur d'écran). */
+  aide?: string;
+  /** Borne haute d'un champ date, calculée à l'affichage. Le serveur reste juge. */
+  max?: () => string;
 }
 
 interface Props {
@@ -106,7 +110,9 @@ export function EntityForm({ fields, defaultValues, onSubmit, submitting, server
         const messageServeur = serverFieldErrors?.[field.name]?.join(" ") ?? null;
         const message = messageClient ?? messageServeur;
         // Attributs communs aux champs natifs : etiquette liee, invalidite et lien vers le message.
-        const aria = { id: champId, "aria-invalid": message ? true : undefined, "aria-describedby": message ? erreurId : undefined } as const;
+        const aideId = field.aide ? `${champId}-aide` : undefined;
+        const decritPar = [aideId, message ? erreurId : undefined].filter(Boolean).join(" ") || undefined;
+        const aria = { id: champId, "aria-invalid": message ? true : undefined, "aria-describedby": decritPar } as const;
         return (
         <div key={field.name}>
           <label htmlFor={CHAMPS_COMPOSES.includes(field.type) ? undefined : champId} className="block text-xs font-medium text-gray-600 mb-1">{field.label}</label>
@@ -179,12 +185,14 @@ export function EntityForm({ fields, defaultValues, onSubmit, submitting, server
               type={field.type}
               step={field.type === "number" ? "any" : undefined}
               required={field.required}
+              max={field.max?.()}
               {...register(field.name, {
                 required: field.required,
                 valueAsNumber: field.type === "number",
               })}
             />
           )}
+          {field.aide && <p id={aideId} className="mt-1 text-xs text-gray-600">{field.aide}</p>}
           {message && (
             <p id={erreurId} role="alert" className="mt-1 text-xs text-red-600">
               {message}

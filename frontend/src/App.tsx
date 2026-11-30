@@ -41,6 +41,7 @@ const PortionsValidationPage = lazy(() => import("./pages/PortionsValidationPage
 const DefautsRegistrePage = lazy(() => import("./pages/DefautsRegistrePage").then((m) => ({ default: m.DefautsRegistrePage })));
 const AControlerPage = lazy(() => import("./pages/AControlerPage").then((m) => ({ default: m.AControlerPage })));
 const DefautsValidationPage = lazy(() => import("./pages/DefautsValidationPage").then((m) => ({ default: m.DefautsValidationPage })));
+const MisesAJourTerrainPage = lazy(() => import("./pages/MisesAJourTerrainPage").then((m) => ({ default: m.MisesAJourTerrainPage })));
 const CatalogueDefautsPage = lazy(() => import("./pages/CatalogueDefautsPage").then((m) => ({ default: m.CatalogueDefautsPage })));
 const RapportBailleurPage = lazy(() => import("./pages/RapportBailleurPage").then((m) => ({ default: m.RapportBailleurPage })));
 const UsersPage = lazy(() => import("./pages/UsersPage").then((m) => ({ default: m.UsersPage })));
@@ -150,6 +151,7 @@ const router = createBrowserRouter(
           <Route path="inspections/missions" element={<LazyPage><MissionsPage /></LazyPage>} handle={{ title: "Missions terrain" }} />
           <Route path="inspections/defauts/registre" element={<LazyPage><DefautsRegistrePage /></LazyPage>} handle={{ title: "Registre des défauts" }} />
           <Route path="inspections/a-controler" element={<LazyPage><AControlerPage /></LazyPage>} handle={{ title: "Points à contrôler" }} />
+          <Route path="inspections/mises-a-jour" element={<LazyPage><MisesAJourTerrainPage /></LazyPage>} handle={{ title: "Mises à jour depuis un relevé" }} />
           <Route path="inspections/defauts/validation" element={<LazyPage><DefautsValidationPage /></LazyPage>} handle={{ title: "Validation des relevés terrain" }} />
           <Route path="inspections/conflits" element={<LazyPage><ConflitsSyncPage /></LazyPage>} handle={{ title: "Conflits de synchronisation" }} />
           <Route path="inspections/defauts/catalogue" element={<LazyPage><CatalogueDefautsPage /></LazyPage>} handle={{ title: "Catalogue des défauts" }} />

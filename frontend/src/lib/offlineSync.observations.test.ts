@@ -162,6 +162,11 @@ type Local = {
 const file = new Map<string, Local>();
 const retraitEchoue = { fois: 0 };
 vi.mock("./offlineDb", () => ({
+  // Cinquieme file (propositions de mise a jour, lot F2) : vide dans ce test.
+  getAllPendingMisesAJour: vi.fn(async () => []),
+  getPendingMiseAJour: vi.fn(async () => null),
+  updatePendingMiseAJour: vi.fn(async () => undefined),
+  removePendingMiseAJour: vi.fn(async () => undefined),
   getAllPending: vi.fn(async () => []),
   getAllPendingDefauts: vi.fn(async () => []),
   getAllPendingPortions: vi.fn(async () => []),

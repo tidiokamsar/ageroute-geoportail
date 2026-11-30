@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { ShieldAlert } from "lucide-react";
 import {
-  getAllPendingDefauts, getAllPendingObservations, getAllPendingPortions, STATUT_REFUS_DROITS,
-  type CauseRefusDroits, type PendingDefaut, type PendingObservation, type PendingPortion, type SansPhotos,
+  getAllPendingDefauts, getAllPendingMisesAJour, getAllPendingObservations, getAllPendingPortions, STATUT_REFUS_DROITS,
+  type CauseRefusDroits, type PendingDefaut, type PendingMiseAJour, type PendingObservation, type PendingPortion, type SansPhotos,
 } from "../../lib/offlineDb";
 import {
   etatSynchronisation, MESSAGES_REFUS_DROITS, relancerRefusDroits, type FileRelancable, type IssueRelanceDroits,
@@ -53,7 +53,7 @@ interface Retour {
   readonly ok: boolean;
 }
 
-const LIBELLES_FILE: Record<FileRelancable, string> = { defauts: "Défaut", portions: "Portion", observations: "Observation" };
+const LIBELLES_FILE: Record<FileRelancable, string> = { defauts: "Défaut", portions: "Portion", observations: "Observation", misesAJour: "Mise à jour" };
 
 function heure(iso: string | null | undefined): string {
   if (!iso) return "date inconnue";
@@ -86,6 +86,7 @@ export function messageIssueRelance(issue: IssueRelanceDroits): { message: strin
 type DefautLu = PendingDefaut | SansPhotos<PendingDefaut>;
 type PortionLue = PendingPortion | SansPhotos<PendingPortion>;
 type ObservationLue = PendingObservation | SansPhotos<PendingObservation>;
+type MiseAJourLue = PendingMiseAJour | SansPhotos<PendingMiseAJour>;
 
 /** Photos d'une saisie lue avec ou sans leurs octets : `nbPhotos` quand les octets n'ont pas ete dechiffres. */
 function photosDe(s: { photos?: readonly unknown[]; nbPhotos?: number }): number {
@@ -110,10 +111,12 @@ export function PanneauRefusDroits({ compteId, files = TOUTES_LES_FILES }: { com
   const charger = useCallback(async () => {
     const voulues = cleFiles.split(",");
     try {
-      const [defauts, portions, observations] = await Promise.all([
+      const [defauts, portions, observations, misesAJour] = await Promise.all([
         voulues.includes("defauts") ? getAllPendingDefauts({ sansPhotos: true }) : Promise.resolve([] as DefautLu[]),
         voulues.includes("portions") ? getAllPendingPortions({ sansPhotos: true }) : Promise.resolve([] as PortionLue[]),
         voulues.includes("observations") ? getAllPendingObservations({ sansPhotos: true }) : Promise.resolve([] as ObservationLue[]),
+        // Cinquième file (lot F2) : seulement quand la page la demande (`files`), jamais par défaut.
+        voulues.includes("misesAJour") ? getAllPendingMisesAJour({ sansPhotos: true }) : Promise.resolve([] as MiseAJourLue[]),
       ]);
       const miennes = <T extends { ownerUserId?: string; status: string }>(l: readonly T[]) =>
         l.filter((s) => s.ownerUserId === compteId && s.status === STATUT_REFUS_DROITS);
@@ -129,6 +132,11 @@ export function PanneauRefusDroits({ compteId, files = TOUTES_LES_FILES }: { com
         ...miennes<ObservationLue>(observations).map((o): LigneRefus => ({
           cle: `observations:${o.localId}`, file: "observations", localId: o.localId, titre: `Observation ${LIBELLES_TYPE[o.payload.type] ?? o.payload.type}`,
           date: o.payload.observeA, nbPhotos: photosDe(o), cause: causeDe(o.causeRefusDroits),
+        })),
+        ...miennes<MiseAJourLue>(misesAJour).map((m): LigneRefus => ({
+          cle: `misesAJour:${m.localId}`, file: "misesAJour", localId: m.localId,
+          titre: `Mise à jour ${m.payload.champ === "etat" ? "de l'état" : "du revêtement"}${m.cibleLibelle ? ` de ${m.cibleLibelle}` : ""}`,
+          date: m.createdAt, nbPhotos: 0, cause: causeDe(m.causeRefusDroits),
         })),
       ].sort((a, b) => b.date.localeCompare(a.date));
       setLignes(lues);

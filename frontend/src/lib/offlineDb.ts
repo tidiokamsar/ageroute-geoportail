@@ -41,7 +41,12 @@
 // `onupgradeneeded` ne cree donc que les magasins et index absents, a partir de n'importe quelle version
 // anterieure (1 a 4), et ne supprime jamais un magasin. Version 5 : index `compteId` sur chaque file et magasin
 // des photos.
-import { BASE_OFFLINE_HISTORIQUE, nomBaseOffline } from "../session/compteLocal";
+//
+// LA FILE DES PROPOSITIONS DE MISE A JOUR (lot F2) VIT DANS UNE BASE SEPAREE (`bdri-maj-<empreinte>`). La version de la base de
+// saisie N'EST PAS MONTEE : IndexedDB refuse d'ouvrir une base avec une version inferieure a la sienne, et un retour arriere du
+// frontend aurait alors bloque TOUTE saisie de terrain sur les telephones deja mis a jour. L'application anterieure ignore la base
+// separee : elle n'envoie pas les propositions qui s'y trouvent, et ne les efface pas non plus.
+import { BASE_OFFLINE_HISTORIQUE, nomBaseMisesAJour, nomBaseOffline } from "../session/compteLocal";
 import {
   aadEnregistrement, ErreurStockageLocal, estErreurStockageLocal, exigerCompte, exigerDeverrouille, majCompteurs,
   traduireErreurChiffrement, type Chiffreur, type ContexteCompte,
@@ -50,6 +55,8 @@ import {
 /** Nom de la base d'AVANT le cloisonnement par compte. Lue une fois par `migrationHeritage`, plus ouverte ensuite. */
 export const DB_NAME = BASE_OFFLINE_HISTORIQUE;
 export const DB_VERSION = 5;
+/** Version de la base separee des propositions de mise a jour. */
+export const VERSION_BASE_MISES_A_JOUR = 1;
 /** Version du format des enregistrements chiffres (entre dans l'AAD). */
 export const VERSION_FORMAT = 1;
 /** Plafond d'une photo (identique a celui du coffre) et nombre de photos par saisie. */
@@ -60,15 +67,17 @@ const INSPECTIONS_STORE = "pending_inspections";
 const DEFAUTS_STORE = "pending_defauts";
 const PORTIONS_STORE = "pending_portions";
 const OBSERVATIONS_STORE = "pending_observations";
+const MISES_A_JOUR_STORE = "pending_mises_a_jour";
 export const MAGASIN_PHOTOS = "pending_photos";
 const INDEX_PHOTOS_PAR_SAISIE = "parSaisie";
 
-/** Les quatre files, avec le libelle employe dans les messages a l'agent. */
+/** Les cinq files, avec le libelle employe dans les messages a l'agent. */
 export const FILES = {
   inspections: { magasin: INSPECTIONS_STORE, libelle: "inspection" },
   defauts: { magasin: DEFAUTS_STORE, libelle: "défaut" },
   portions: { magasin: PORTIONS_STORE, libelle: "portion" },
   observations: { magasin: OBSERVATIONS_STORE, libelle: "observation" },
+  misesAJour: { magasin: MISES_A_JOUR_STORE, libelle: "mise à jour" },
 } as const;
 export type NomFile = keyof typeof FILES;
 export const NOMS_FILES = Object.keys(FILES) as NomFile[];
@@ -312,6 +321,42 @@ export interface PendingObservation {
 }
 
 /**
+ * Proposition de mise a jour d'un troncon ou d'un ouvrage depuis un releve (lot F2), en attente de remontee par
+ * `POST /v2/sync/push` (entityType `MiseAJourTerrain`, CREATE seul : valider et rejeter sont des decisions EN LIGNE).
+ *
+ * `localId` sert d'`operationId` ET d'`entityId` (UUID genere a la saisie, jamais change : les rejeux sont inoffensifs).
+ * Le contenu de `payload` est exactement celui que le serveur accepte ; l'etat propose est CHOISI par l'agent, aucune valeur n'est
+ * deduite d'une gravite. Pas de photos : elles appartiennent au releve d'origine. Rien n'ecrit une colonne officielle.
+ */
+export interface PendingMiseAJour {
+  localId: string;
+  /** Compte qui a saisi cette proposition ; les files restent cloisonnees par utilisateur. */
+  ownerUserId?: string;
+  payload: {
+    cible: { type: "TRONCON" | "OUVRAGE"; id: string };
+    champ: "etat" | "revetement";
+    valeur: string;
+    releve: { type: "INSPECTION" | "OBSERVATION" | "DEFAUT" | "PORTION"; id: string };
+    commentaire?: string;
+  };
+  /** Libelle de la cible, pour montrer a l'agent ce qui attend (jamais envoye). */
+  cibleLibelle?: string;
+  createdAt: string;
+  /** `refus_droits` : quarantaine d'un refus de DROITS (voir `STATUT_REFUS_DROITS`). Il n'y a pas de conflit pour une proposition. */
+  status: "pending" | "error" | "abandonnee" | "refus_droits";
+  errorMessage?: string;
+  tentatives?: number;
+  /**
+   * `true` quand la DERNIERE reponse du serveur est un refus retentable (releve pas encore rattache ou pas encore arrive) : on sait
+   * qu'il n'a rien cree, la saisie peut etre retiree de l'appareil. Efface des que la derniere tentative a une autre issue.
+   */
+  attenteServeur?: boolean;
+  /** `true` quand le serveur a refuse DEFINITIVEMENT (ex. une valeur officielle plus recente existe, identifiant deja pris). */
+  refusDefinitif?: boolean;
+  causeRefusDroits?: CauseRefusDroits;
+}
+
+/**
  * Une saisie lue SANS ses photos (liste, comptage) : le nombre de photos est connu, les octets ne sont pas
  * dechiffres. Le type interdit de la reecrire telle quelle (`photos` y est absent), ce qui evite de perdre des
  * photos par une mise a jour faite sur une lecture legere.
@@ -375,8 +420,8 @@ function enOctets(v: unknown): Uint8Array {
  * Cree ce qui manque, a partir de n'importe quelle version anterieure. Jamais de `deleteObjectStore`.
  * Les enregistrements deja presents (versions 1 a 4, en clair) restent physiquement en place.
  */
-function migrerSchema(db: IDBDatabase, tx: IDBTransaction): void {
-  for (const { magasin } of Object.values(FILES)) {
+function migrerSchema(db: IDBDatabase, tx: IDBTransaction, magasins: readonly string[]): void {
+  for (const magasin of magasins) {
     const os = db.objectStoreNames.contains(magasin) ? tx.objectStore(magasin) : db.createObjectStore(magasin, { keyPath: "localId" });
     if (!os.indexNames.contains("compteId")) os.createIndex("compteId", "compteId", { unique: false });
   }
@@ -384,13 +429,16 @@ function migrerSchema(db: IDBDatabase, tx: IDBTransaction): void {
   if (!photos.indexNames.contains(INDEX_PHOTOS_PAR_SAISIE)) photos.createIndex(INDEX_PHOTOS_PAR_SAISIE, "saisie", { unique: false });
 }
 
-function ouvrirBase(nom: string): Promise<IDBDatabase> {
+/** Les magasins de la base de saisie (toutes les files sauf les propositions de mise a jour). */
+const MAGASINS_SAISIE: readonly string[] = Object.values(FILES).map((f) => f.magasin).filter((m) => m !== MISES_A_JOUR_STORE);
+
+function ouvrirBase(nom: string, version: number, magasins: readonly string[]): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === "undefined") { reject(new ErreurStockageLocal("INDEXEDDB_INDISPONIBLE")); return; }
     let req: IDBOpenDBRequest;
-    try { req = indexedDB.open(nom, DB_VERSION); } catch (e) { reject(e instanceof Error ? e : new ErreurStockageLocal("INDEXEDDB_INDISPONIBLE")); return; }
+    try { req = indexedDB.open(nom, version); } catch (e) { reject(e instanceof Error ? e : new ErreurStockageLocal("INDEXEDDB_INDISPONIBLE")); return; }
     req.onupgradeneeded = () => {
-      if (req.transaction) migrerSchema(req.result, req.transaction);
+      if (req.transaction) migrerSchema(req.result, req.transaction, magasins);
     };
     req.onsuccess = () => {
       const db = req.result;
@@ -465,8 +513,12 @@ function enchainer<T>(empreinte: string, travail: () => Promise<T>): Promise<T> 
   return suite;
 }
 
-async function avecBase<T>(ctx: ContexteCompte, travail: (db: IDBDatabase) => Promise<T>): Promise<T> {
-  const db = await ouvrirBase(nomBaseOffline(ctx.empreinte));
+/** La base d'une file : les propositions de mise a jour ont la leur (voir l'en-tete), les autres saisies la base du compte. */
+async function avecBase<T>(ctx: ContexteCompte, file: NomFile, travail: (db: IDBDatabase) => Promise<T>): Promise<T> {
+  // La base separee porte aussi le magasin des photos (vide) : le code d'ecriture reste le meme pour toutes les files.
+  const db = file === "misesAJour"
+    ? await ouvrirBase(nomBaseMisesAJour(ctx.empreinte), VERSION_BASE_MISES_A_JOUR, [MISES_A_JOUR_STORE])
+    : await ouvrirBase(nomBaseOffline(ctx.empreinte), DB_VERSION, MAGASINS_SAISIE);
   try {
     return await travail(db);
   } finally {
@@ -610,7 +662,7 @@ export async function ecrireSaisie(
 
   await enchainer(ctx.empreinte, async () => {
     const preparation = await preparer(ctx, chiffreur, file, complete);
-    await avecBase(ctx, (db) => persister(db, file, preparation));
+    await avecBase(ctx, file, (db) => persister(db, file, preparation));
   });
 }
 
@@ -619,7 +671,7 @@ async function supprimerSaisie(file: NomFile, localId: string): Promise<void> {
   exigerDeverrouille(ctx);
   const { magasin, libelle } = FILES[file];
   const saisie = `${file}/${localId}`;
-  await enchainer(ctx.empreinte, () => avecBase(ctx, (db) => executer<void>(db, [magasin, MAGASIN_PHOTOS], "readwrite", libelle, (tx) => {
+  await enchainer(ctx.empreinte, () => avecBase(ctx, file, (db) => executer<void>(db, [magasin, MAGASIN_PHOTOS], "readwrite", libelle, (tx) => {
     tx.objectStore(magasin).delete(localId);
     const ps = tx.objectStore(MAGASIN_PHOTOS);
     const cles = ps.index(INDEX_PHOTOS_PAR_SAISIE).getAllKeys(IDBKeyRange.only(saisie));
@@ -637,7 +689,7 @@ interface LectureBrute { bruts: unknown[]; photos: Map<string, EnveloppePhoto[]>
 /** Lit les enveloppes d'une file (ou d'une seule saisie) et, si demande, les blocs chiffres de leurs photos. Rien n'est dechiffre ici. */
 function lireBruts(ctx: ContexteCompte, file: NomFile, options: { avecPhotos: boolean; localId?: string }): Promise<LectureBrute> {
   const { magasin, libelle } = FILES[file];
-  return avecBase(ctx, async (db) => {
+  return avecBase(ctx, file, async (db) => {
     const bruts = await executer<unknown[]>(db, [magasin], "readonly", libelle, (tx) => {
       const os = tx.objectStore(magasin);
       if (options.localId === undefined) {
@@ -799,7 +851,7 @@ export interface DecompteFile {
  */
 export async function compterFile(): Promise<DecompteFile> {
   const ctx = exigerCompte();
-  const d: DecompteFile = { total: 0, enAttente: 0, enErreur: 0, abandonnees: 0, enConflit: 0, refusDroits: 0, photosEnFile: 0, parFile: { inspections: 0, defauts: 0, portions: 0, observations: 0 } };
+  const d: DecompteFile = { total: 0, enAttente: 0, enErreur: 0, abandonnees: 0, enConflit: 0, refusDroits: 0, photosEnFile: 0, parFile: { inspections: 0, defauts: 0, portions: 0, observations: 0, misesAJour: 0 } };
   for (const file of NOMS_FILES) {
     const { bruts } = await enchainer(ctx.empreinte, () => lireBruts(ctx, file, { avecPhotos: false }));
     for (const brut of bruts) {
@@ -919,4 +971,27 @@ export function updatePendingObservation(item: PendingObservation): Promise<void
  */
 export function removePendingObservation(localId: string): Promise<void> {
   return supprimerSaisie("observations", localId);
+}
+
+export function addPendingMiseAJour(item: PendingMiseAJour): Promise<void> {
+  return ecrireSaisie("misesAJour", item, { nouveau: true });
+}
+
+export function getAllPendingMisesAJour(): Promise<PendingMiseAJour[]>;
+export function getAllPendingMisesAJour(options: { sansPhotos: true }): Promise<SansPhotos<PendingMiseAJour>[]>;
+export async function getAllPendingMisesAJour(options?: { sansPhotos?: boolean }): Promise<unknown[]> {
+  return lireFile("misesAJour", options?.sansPhotos === true);
+}
+
+export async function getPendingMiseAJour(localId: string): Promise<PendingMiseAJour | null> {
+  return (await lireSaisie("misesAJour", localId)) as unknown as PendingMiseAJour | null;
+}
+
+export function updatePendingMiseAJour(item: PendingMiseAJour): Promise<void> {
+  return ecrireSaisie("misesAJour", item);
+}
+
+/** Retire une proposition de la file. Ne s'appelle que sur la confirmation du serveur (SYNCHRONISE, REJOUEE ou DEJA_PROPOSEE). */
+export function removePendingMiseAJour(localId: string): Promise<void> {
+  return supprimerSaisie("misesAJour", localId);
 }

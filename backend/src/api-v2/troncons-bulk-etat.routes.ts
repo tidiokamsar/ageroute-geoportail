@@ -72,6 +72,18 @@ bulkEtatV2Router.post("/bulk-etat", territoireCorridor, async (req, res, next) =
 
       for (const t of aModifier) {
         await tx.troncon.update({ where: { id: t.id }, data: { etat } });
+        // TRACE DE FRAICHEUR (revue F1, M2) : une decision de corridor est une valeur officielle DATEE. Sans cette ligne, une mise a jour
+        // depuis un releve plus ancien la reecrivait en silence. NON_EVALUE n'est pas un constat : il reste UNKNOWN et ne bloque rien.
+        const donneesTrace = {
+          statut: etat === "NON_EVALUE" ? ("UNKNOWN" as const) : ("OBSERVED" as const),
+          source: "BULK_ETAT_CORRIDOR", methode: "DECISION_RESPONSABLE", observedAt: new Date(), observedById: req.user!.id,
+          confiance: "MEDIUM" as const, note: motif,
+        };
+        await tx.valeurQualite.upsert({
+          where: { entityType_entityId_champ: { entityType: "Troncon", entityId: t.id, champ: "etat" } },
+          create: { entityType: "Troncon", entityId: t.id, champ: "etat", ...donneesTrace },
+          update: donneesTrace,
+        });
         await logAuditTransactionnelle(tx, {
           userId: req.user!.id, action: AuditAction.UPDATE, entityType: "Troncon",
           entityId: t.id,

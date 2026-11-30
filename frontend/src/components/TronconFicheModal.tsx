@@ -10,6 +10,7 @@ import { FicheChildManager } from "./FicheChildManager";
 import { TronconDocumentsTab } from "./TronconDocumentsTab";
 import { VoletPortions, VoletProgrammation } from "./Fiche360Volets";
 import { VoletConstatsTroncon } from "./VoletConstatsTroncon";
+import { BlocDernierReleve } from "./terrain/BlocDernierReleve";
 import { ChantiersDuTroncon } from "./ChantiersDuTroncon";
 import { useEntityMutations } from "../hooks/useEntity";
 import { useAuth, canWrite as canWriteRole } from "../lib/auth";
@@ -195,6 +196,8 @@ export function TronconFicheModal({ open, onClose, tronconId }: { open: boolean;
                 />
               ) : (
                 <div className="space-y-1">
+                  {/* Dernier relevé de terrain en tête (lot F2) : relevé le plus récent, état officiel et constaté côte à côte, historique. */}
+                  <BlocDernierReleve tronconId={tronconId} libelleTroncon={`${data.troncon.code} ${data.troncon.nom}`} />
                   <Row label="Code" value={data.troncon.code} />
                   <Row label="Classe" value={LIBELLE_CLASSE[data.troncon.classe] ?? data.troncon.classe} />
                   <Row label="Région" value={data.troncon.region?.nom ?? nonRenseigne} />

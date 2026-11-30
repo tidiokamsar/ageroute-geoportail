@@ -2,6 +2,7 @@
 // tronçon consolidee (TronconFicheModal). Isolees ici pour eviter une dependance circulaire
 // (TronconFicheModal a besoin des champs de chaque module, et les pages module importent
 // TronconFicheModal pour le bouton "Fiche").
+import { AIDE_DATE_INSPECTION, dateMaxInspection } from "./inspectionTerrain";
 import type { FieldConfig } from "../components/EntityForm";
 
 export const tronconFields: FieldConfig[] = [
@@ -218,7 +219,7 @@ export const marcheFields: FieldConfig[] = [
 export const inspectionFields: FieldConfig[] = [
   { name: "tronconId", label: "Tronçon inspecté", type: "troncon" },
   { name: "ouvrageId", label: "Ouvrage inspecté (optionnel)", type: "ouvrage" },
-  { name: "dateInspection", label: "Date d'inspection", type: "date", required: true },
+  { name: "dateInspection", label: "Date d'inspection", type: "date", required: true, aide: AIDE_DATE_INSPECTION, max: () => dateMaxInspection() },
   {
     name: "etatObserve",
     label: "État observé",

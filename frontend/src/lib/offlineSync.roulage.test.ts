@@ -18,6 +18,11 @@ const journal: {
 
 vi.mock("./api", () => ({ api: { post: vi.fn(async () => ({ data: {} })) } }));
 vi.mock("./offlineDb", () => ({
+  // Cinquieme file (propositions de mise a jour, lot F2) : vide dans ce test.
+  getAllPendingMisesAJour: vi.fn(async () => []),
+  getPendingMiseAJour: vi.fn(async () => null),
+  updatePendingMiseAJour: vi.fn(async () => undefined),
+  removePendingMiseAJour: vi.fn(async () => undefined),
   getAllPending: vi.fn(async () => []),
   getAllPendingDefauts: vi.fn(async () => [{ localId: "d1", ownerUserId: "u1", status: "pending" }]),
   getAllPendingPortions: vi.fn(async () => []),

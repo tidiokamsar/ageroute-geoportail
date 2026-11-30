@@ -22,6 +22,11 @@ import type { SelectedFeature, TronconGeoFeature } from "./types";
 import type { EtatPatrimoine, StatutChantier, Ouvrage, PointNoir, Poste, Chantier, Inspection, Document } from "../../types";
 import { formaterPk, formaterPlagePk } from "../../lib/pk";
 import { echapDansAutreDialogue } from "./echap";
+import { BlocDernierReleve } from "../../components/terrain/BlocDernierReleve";
+import { libelleTroncon } from "../../lib/libelleTroncon";
+import { PastilleConstate } from "../../components/terrain/commun";
+import { jour, mentionProvenance, phrasesSuperposition, type ElementSuperposition, type ProvenanceOfficielle } from "../../lib/terrain";
+import { useDernierReleve } from "../../lib/terrainHooks";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -278,12 +283,39 @@ function useDocuments(tronconId?: string, ouvrageId?: string) {
   });
 }
 
+/** Sources de provenance qui prouvent un constat sur le terrain. Une décision de corridor ou une saisie au bureau n'en sont pas. */
+const SOURCES_CONSTAT = ["INSPECTION_TERRAIN", "RELEVE_TERRAIN_VALIDE"];
+
+/**
+ * D'où vient l'état officiel affiché (revue F2, M7). Rien n'est affirmé sans preuve : « constaté » exige une source de terrain ET sa
+ * date ; la personne est nommée quand l'inspection de la fiche la désigne. La mention « non validé par un tiers » est celle du serveur.
+ */
+function ProvenanceEtat({ provenance, inspections }: {
+  provenance: ProvenanceOfficielle | null;
+  inspections: { id: string; inspecteur?: { nomComplet: string } }[];
+}) {
+  if (!provenance) return null;
+  const constate = !!provenance.observeLe && !!provenance.source && SOURCES_CONSTAT.includes(provenance.source);
+  const nom = provenance.inspectionId ? inspections.find((i) => i.id === provenance.inspectionId)?.inspecteur?.nomComplet : undefined;
+  const mention = mentionProvenance(provenance);
+  return (
+    <>
+      {constate && <p className="text-xs text-gray-700">Constaté le {jour(provenance.observeLe!)}{nom ? ` par ${nom}.` : ", auteur non communiqué."}</p>}
+      {mention && <p className="text-xs text-gray-700">{mention}</p>}
+    </>
+  );
+}
+
 // ── Main component ────────────────────────────────────────────────────────────
 
 export function DetailPanel({
-  feature, onClose, onArchive, canArchive, canEdit, onZoomTo, onDeplacerOuvrage,
+  feature, onClose, onArchive, canArchive, canEdit, onZoomTo, onDeplacerOuvrage, afficherDernierReleve = false, constatTerrain = null,
 }: {
   feature: SelectedFeature;
+  /** Lot F2 : montre le bloc « Dernier relevé » en tête de l'onglet d'un tronçon (comptes autorisés seulement ; défaut : non). */
+  afficherDernierReleve?: boolean;
+  /** Lot F2 : constat non validé du tronçon ou de l'ouvrage affiché (superposition), dit avec l'état officiel, jamais à sa place. */
+  constatTerrain?: ElementSuperposition | null;
   onClose: () => void;
   onArchive?: () => void;
   canArchive?: boolean;
@@ -328,6 +360,17 @@ export function DetailPanel({
     enabled: feature.kind === "troncon",
     staleTime: 60_000,
   });
+
+  // Provenance de l'état officiel d'un tronçon : portée par le constat de la superposition, sinon par le dernier relevé (comptes
+  // qui le lisent). Elle n'est retenue que si elle parle de la valeur que la fiche affiche.
+  const dernier = useDernierReleve(tronconId ?? undefined, afficherDernierReleve);
+  function provenanceDeLEtat(etat: EtatPatrimoine): ProvenanceOfficielle | null {
+    if (constatTerrain?.entite === "TRONCON" && constatTerrain.etatOfficiel === etat && constatTerrain.etatOfficielProvenance) {
+      return constatTerrain.etatOfficielProvenance;
+    }
+    const troncon = dernier.data?.troncon;
+    return troncon?.etatOfficiel === etat ? (troncon.etatProvenance ?? null) : null;
+  }
 
   // Audit log
   const entityTypeMap: Partial<Record<typeof feature.kind, string>> = {
@@ -627,6 +670,7 @@ export function DetailPanel({
       case "info":
         return (
           <div>
+            {afficherDernierReleve && <BlocDernierReleve tronconId={d.id} libelleTroncon={libelleTroncon(d.code, d.nom)} />}
             <SectionTitle icon={<Info className="h-3.5 w-3.5" />} title="Identification" />
             <InfoRow label="Code" value={<span className="font-mono">{d.code}</span>} />
             <InfoRow label="Nom" value={d.nom} />
@@ -722,7 +766,7 @@ export function DetailPanel({
       case "etat":
         return (
           <div>
-            <SectionTitle icon={<AlertTriangle className="h-3.5 w-3.5" />} title={d.etatDeclare ? "État déclaré" : "État observé"} />
+            <SectionTitle icon={<AlertTriangle className="h-3.5 w-3.5" />} title={d.etatDeclare ? "État déclaré" : "État officiel"} />
             <div className="flex items-center gap-3 p-3 rounded-lg mb-4" style={{ backgroundColor: `${etatColor}15`, border: `1px solid ${etatColor}30` }}>
               <span className="h-4 w-4 rounded-full shrink-0" style={{ backgroundColor: etatColor }} />
               <div>
@@ -730,8 +774,9 @@ export function DetailPanel({
                 {/* Un etat declare n'est pas un etat constate : la fiche ne doit jamais
                     presenter la valeur annoncee par un gestionnaire comme un releve. */}
                 <p className="text-xs text-gray-500">
-                  {d.etatDeclare ? "Déclaré, non constaté sur le terrain" : "Dernier état constaté"}
+                  {d.etatDeclare ? "Déclaré, non constaté sur le terrain" : "État officiel"}
                 </p>
+                {!d.etatDeclare && <ProvenanceEtat provenance={provenanceDeLEtat(d.etat)} inspections={fiche?.inspections ?? []} />}
               </div>
             </div>
             {d.etatDeclare && (
@@ -1012,12 +1057,16 @@ export function DetailPanel({
       case "etat":
         return (
           <div>
-            <SectionTitle icon={<AlertTriangle className="h-3.5 w-3.5" />} title="État observé" />
+            <SectionTitle icon={<AlertTriangle className="h-3.5 w-3.5" />} title="État officiel" />
             <div className="flex items-center gap-3 p-3 rounded-lg mb-4" style={{ backgroundColor: `${ETAT_COLORS[d.etat]}15`, border: `1px solid ${ETAT_COLORS[d.etat]}30` }}>
               <span className="h-4 w-4 rounded-full shrink-0" style={{ backgroundColor: ETAT_COLORS[d.etat] }} />
               <div>
                 <p className="text-sm font-semibold text-navy">{ETAT_LABELS[d.etat]}</p>
                 {d.derniereInspectionDate && <p className="text-xs text-gray-500">Inspecté le {fmtDate(d.derniereInspectionDate)}</p>}
+                <ProvenanceEtat
+                  provenance={constatTerrain?.entite === "OUVRAGE" && constatTerrain.etatOfficiel === d.etat ? (constatTerrain.etatOfficielProvenance ?? null) : null}
+                  inspections={[]}
+                />
               </div>
             </div>
           </div>
@@ -1185,6 +1234,15 @@ export function DetailPanel({
           )}
         </div>
       </div>
+
+      {/* ── Constat non validé : au-dessus des onglets, pour qu'aucun onglet ne montre l'officiel sans lui ── */}
+      {constatTerrain && (
+        <section aria-label="Constat non validé" className="mx-4 mt-3 rounded-lg border border-dashed border-violet-500 bg-violet-50 p-3 print:hidden">
+          <PastilleConstate />
+          {phrasesSuperposition(constatTerrain).map((p) => <p key={p} className="mt-1 text-xs text-gray-900">{p}</p>)}
+          <p className="mt-1 text-[11px] text-gray-700">Un autre responsable doit valider cette proposition avant qu'elle devienne l'état officiel.</p>
+        </section>
+      )}
 
       {/* ── Tab bar (hidden in edit mode) ── */}
       {!isEditing && feature.kind === "troncon" && <TabBar tabs={TRONCON_TABS} active={tronconTab} onChange={setTronconTab} />}

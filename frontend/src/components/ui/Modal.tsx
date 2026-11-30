@@ -18,9 +18,11 @@ import { Button } from "./Button";
  * testait pas.
  */
 export function Modal({
-  open, onClose, title, children, sale,
+  open, onClose, title, children, sale, surPanneau = false,
 }: {
   open: boolean; onClose: () => void; title: string; children: ReactNode; sale?: () => boolean;
+  /** Ouverte depuis un panneau de la carte : voir `DialogContent`. */
+  surPanneau?: boolean;
 }) {
   const [confirmationOuverte, setConfirmationOuverte] = useState(false);
 
@@ -33,7 +35,7 @@ export function Modal({
   }
   return (
     <Dialog open={open} onOpenChange={(next) => !next && demanderFermeture()}>
-      <DialogContent masquerCroix className="max-w-[480px] max-h-[85vh] overflow-y-auto">
+      <DialogContent masquerCroix surPanneau={surPanneau} className="max-w-[480px] max-h-[85vh] overflow-y-auto">
         {/* En-tete STICKY avec fermeture explicite. Bug du 23/10 : la croix du Dialog
             (absolute top-4 right-4) vit dans le conteneur DEFILABLE — sur une fiche
             longue elle defile hors de vue, et l'utilisateur n'a plus aucun moyen visible
@@ -57,7 +59,7 @@ export function Modal({
         {children}
 
         <Dialog open={confirmationOuverte} onOpenChange={setConfirmationOuverte}>
-          <DialogContent masquerCroix className="max-w-[420px]">
+          <DialogContent masquerCroix surPanneau={surPanneau} className="max-w-[420px]">
             <DialogTitle className="text-base font-semibold text-primary">Modifications non enregistrées</DialogTitle>
             <DialogDescription className="text-sm text-gray-600">
               Des modifications n'ont pas été enregistrées. Fermer quand même ?

@@ -79,6 +79,9 @@ lancer "documents-projet.integration.mts"
 # Export du dossier technique, derogations et tableaux de bord (lot X1) : clone `essai_exports_x1` ; applique lui-meme la migration 20261104200000 au clone.
 lancer "exports-tableaux.integration.mts"
 
+# Dernier releve de terrain et mises a jour depuis un releve (lot F1) : clone `essai_mises_a_jour_terrain` ; applique lui-meme la migration 20261105100000 au clone si `replay` ne la porte pas.
+lancer "mises-a-jour-terrain.integration.mts"
+
 printf '\n%s\n' "Resultat des bancs d'integration"
 printf '%s\n' "${lignes[@]}"
 echo "Chaque banc nomme ses verifications et sort en code 1 si une seule est fausse (lib/verdict.ts fait aussi echouer un banc qui n'en fait aucune ; curseur tient son propre decompte). Detail : /tmp/integration-<banc>.log."

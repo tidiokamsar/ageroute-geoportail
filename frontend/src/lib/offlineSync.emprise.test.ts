@@ -22,6 +22,11 @@ vi.mock("./api", () => ({
 
 const defautsLocaux = new Map<string, Record<string, unknown>>();
 vi.mock("./offlineDb", () => ({
+  // Cinquieme file (propositions de mise a jour, lot F2) : vide dans ce test.
+  getAllPendingMisesAJour: vi.fn(async () => []),
+  getPendingMiseAJour: vi.fn(async () => null),
+  updatePendingMiseAJour: vi.fn(async () => undefined),
+  removePendingMiseAJour: vi.fn(async () => undefined),
   getAllPending: vi.fn(async () => []),
   getAllPendingDefauts: vi.fn(async () => [...defautsLocaux.values()]),
   getAllPendingPortions: vi.fn(async () => []),

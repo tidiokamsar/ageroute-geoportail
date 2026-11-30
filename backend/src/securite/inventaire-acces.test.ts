@@ -243,8 +243,11 @@ const SANS_MODULE: Exception[] = [
  * garde territoriale. Les lectures de liste, dont le filtre est dans le handler (`filtreRegion`, `regions` du depot), sont
  * listees : leur comportement est prouve par le banc `controle-acces.integration.mts`, pas par la structure.
  */
-const DOMAINES_TERRITORIAUX = [/^\w+ \/api\/ordres-travaux(\/|$)/, /^\w+ \/api\/v2\/missions(\/|$)/, /^\w+ \/api\/v2\/programmation(\/|$)/, /^\w+ \/api\/v2\/projets-voirie(\/|$)/];
+const DOMAINES_TERRITORIAUX = [/^\w+ \/api\/ordres-travaux(\/|$)/, /^\w+ \/api\/v2\/missions(\/|$)/, /^\w+ \/api\/v2\/programmation(\/|$)/, /^\w+ \/api\/v2\/projets-voirie(\/|$)/, /^\w+ \/api\/v2\/terrain(\/|$)/];
 const SANS_GARDE_TERRITORIALE: Exception[] = [
+  { motif: /^GET \/api\/v2\/terrain\/carte$/, raison: "epingles et traces filtrees DANS la requete SQL par les regions du compte et par la portee des releves (terrain/lecture.ts) ; banc mises-a-jour-terrain, section C" },
+  { motif: /^GET \/api\/v2\/terrain\/superposition$/, raison: "cibles filtrees dans la requete SQL par les regions du compte ; une region etrangere demandee est refusee en 403 dans le handler ; banc mises-a-jour-terrain, section D" },
+  { motif: /^GET \/api\/v2\/terrain\/mises-a-jour$/, raison: "liste filtree dans la requete par les regions du compte (relation troncon et ouvrage) et par l'auteur pour un inspecteur ; banc mises-a-jour-terrain, section K" },
   { motif: /^GET \/api\/v2\/projets-voirie$/, raison: "liste filtree dans le service (regions du compte : un compte regional ne voit que les projets de ses regions) ; banc projets-voirie" },
   { motif: /^\w+ \/api\/v2\/projets-voirie\/concessionnaires$/, raison: "annuaire national des concessionnaires de reseau : des organismes, pas des donnees regionales" },
   // Lot T1 : territoires (liste et comptes filtres par perimetre dans le service, creation ADMIN seul : un ADMIN est national), referentiels et configuration (nationaux).
@@ -530,6 +533,49 @@ describe("Workflow concessionnaire, referents, taches, preuves et recolement (/a
   it("toute route qui designe un projet porte la garde territoriale a 404 masque ; mon-profil filtre dans le service", () => {
     for (const l of wf.filter((x) => x.chemin.includes("/:id"))) expect(l.territoire, cle(l)).toEqual(["masque"]);
     expect(wf.find((l) => cle(l) === "GET /api/v2/projets-voirie/workflow/mon-profil")!.territoire).toEqual([]);
+  });
+});
+
+describe("Dernier releve de terrain et mises a jour depuis un releve (/api/v2/terrain, lot F1)", () => {
+  const terrain = lignes.filter((l) => l.chemin.startsWith("/api/v2/terrain"));
+  const ROLES_TERRAIN = ["ADMIN", "GESTIONNAIRE", "INSPECTEUR"];
+
+  it("expose exactement neuf routes (cinq lectures, proposer, valider, rejeter) : aucune suppression ni modification directe d'une colonne officielle", () => {
+    expect(terrain.map(cle).sort()).toEqual([
+      "GET /api/v2/terrain/carte",
+      "GET /api/v2/terrain/mises-a-jour",
+      "GET /api/v2/terrain/mises-a-jour/:id",
+      "GET /api/v2/terrain/superposition",
+      "GET /api/v2/terrain/troncons/:id/dernier-releve",
+      "GET /api/v2/terrain/troncons/:id/dernier-releve/actifs",
+      "POST /api/v2/terrain/mises-a-jour",
+      "POST /api/v2/terrain/mises-a-jour/:id/rejeter",
+      "POST /api/v2/terrain/mises-a-jour/:id/valider",
+    ]);
+    expect(terrain.some((l) => ["DELETE", "PUT", "PATCH"].includes(l.methode))).toBe(false);
+  });
+
+  it("toutes les routes exigent un jeton ET la cle de module `inspections` (la meme que la collecte)", () => {
+    for (const l of terrain) {
+      expect(l.auth, cle(l)).toBe(true);
+      expect(l.modules, cle(l)).toEqual(["inspections"]);
+    }
+  });
+
+  it("roles : lectures de releves et propositions ADMIN, GESTIONNAIRE, INSPECTEUR ; valider et rejeter ADMIN et GESTIONNAIRE seulement ; la superposition est ouverte a tout compte du module", () => {
+    const roles = (m: string, c: string) => lignes.find((l) => cle(l) === `${m} /api/v2/terrain${c}`)!.roles;
+    for (const [m, c] of [["GET", "/carte"], ["GET", "/mises-a-jour"], ["GET", "/mises-a-jour/:id"], ["GET", "/troncons/:id/dernier-releve"], ["GET", "/troncons/:id/dernier-releve/actifs"], ["POST", "/mises-a-jour"]] as const) {
+      expect(roles(m, c), `${m} ${c}`).toEqual([ROLES_TERRAIN]);
+    }
+    for (const c of ["/mises-a-jour/:id/valider", "/mises-a-jour/:id/rejeter"]) expect(roles("POST", c), c).toEqual([["ADMIN", "GESTIONNAIRE"]]);
+    expect(roles("GET", "/superposition")).toEqual([]);
+  });
+
+  it("toute route qui designe une ressource par son identifiant, ou une cible par le corps, porte la garde territoriale a 404 MASQUE", () => {
+    for (const c of ["GET /api/v2/terrain/troncons/:id/dernier-releve", "GET /api/v2/terrain/troncons/:id/dernier-releve/actifs", "GET /api/v2/terrain/mises-a-jour/:id", "POST /api/v2/terrain/mises-a-jour", "POST /api/v2/terrain/mises-a-jour/:id/valider", "POST /api/v2/terrain/mises-a-jour/:id/rejeter"]) {
+      const l = lignes.find((x) => cle(x) === c)!;
+      expect(l.territoire, c).toEqual(["masque"]);
+    }
   });
 });
 

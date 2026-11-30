@@ -246,3 +246,19 @@ export async function deriveLigneFromTronconAbscisses(
   );
   return n > 0;
 }
+
+/**
+ * Point geometrique d'une observation, DERIVE de ses colonnes `lat` et `lon`, dans la transaction de l'appelant.
+ *
+ * Defaut D1 de l'essai navigateur du 29/11/2026 : une observation synchronisee depuis un telephone portait `lat` et `lon` mais jamais
+ * `geom`, alors que la carte des releves et la recherche des releves « a confirmer » filtrent sur `geom` (index GiST). Aucune observation
+ * n'apparaissait donc en epingle. La valeur est recalculee a partir des colonnes elles-memes : aucune coordonnee ne transite par l'appelant,
+ * et une position retiree (lat ou lon nuls) retire le point.
+ */
+export async function synchroniserGeomObservation(tx: { $executeRaw: (q: TemplateStringsArray, ...v: unknown[]) => Promise<unknown> }, id: string): Promise<void> {
+  await tx.$executeRaw`
+    UPDATE "observations"
+       SET "geom" = CASE WHEN "lat" IS NOT NULL AND "lon" IS NOT NULL
+                         THEN ST_SetSRID(ST_MakePoint("lon"::float8, "lat"::float8), 4326) ELSE NULL END
+     WHERE "id" = ${id}`;
+}

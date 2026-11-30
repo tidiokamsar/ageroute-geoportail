@@ -3,12 +3,15 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { violationsAccessibilite } from "../../test/accessibilite";
+import { dernierReleve, elementSuperposition } from "../../components/terrain/terrain.testutil";
+import type { ProvenanceOfficielle } from "../../lib/terrain";
 
-const h = vi.hoisted(() => ({ fiche: null as unknown }));
+const h = vi.hoisted(() => ({ fiche: null as unknown, dernier: null as unknown }));
 vi.mock("../../lib/api", () => ({
   api: {
     get: vi.fn(async (url: string) => {
       if (url.includes("/fiche")) return { data: h.fiche };
+      if (url.includes("dernier-releve") && h.dernier) return { data: h.dernier };
       if (url.startsWith("/documents")) return { data: { data: [] } };
       return { data: { data: [] } };
     }),
@@ -18,6 +21,11 @@ vi.mock("../../lib/api", () => ({
   },
 }));
 vi.mock("../../lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+// Le bloc « Dernier relevé » (monté quand la fiche le montre) lit le compte courant.
+vi.mock("../../lib/auth", async (orig) => ({
+  ...(await orig<typeof import("../../lib/auth")>()),
+  useAuth: () => ({ user: { id: "u", role: "GESTIONNAIRE", modulesAutorises: ["inspections"] } }),
+}));
 
 import { DetailPanel } from "./DetailPanel";
 import type { SelectedFeature, TronconGeoFeature } from "./types";
@@ -28,7 +36,8 @@ import type { SelectedFeature, TronconGeoFeature } from "./types";
  *   - Echap ferme la fiche ; avec une saisie non enregistrée, il demande d'abord confirmation
  *     (et un Echap destiné à cette confirmation ne ferme pas la fiche derrière elle) ;
  *   - la fiche est un dialogue nommé, ses boutons icône ont un nom accessible ;
- *   - un état seulement DÉCLARÉ n'est jamais présenté comme « constaté » ;
+ *   - l'état officiel n'est dit « constaté » (qui, quand, validé ou non) que si sa provenance le prouve ; un état déclaré jamais ;
+ *   - un constat non validé est dit au-dessus des onglets, y compris à un compte qui ne lit pas les relevés ;
  *   - largeur : pleine largeur sous `md`, 520 px au-delà.
  */
 const TRONCON: TronconGeoFeature = {
@@ -38,6 +47,7 @@ const TRONCON: TronconGeoFeature = {
 };
 
 beforeEach(() => {
+  h.dernier = null;
   h.fiche = {
     troncon: {
       id: "t-1", code: "RN1-01", nom: "RN1 Conakry - Coyah", classe: "RN", etat: "MOYEN", longueurKm: 12.5,
@@ -47,13 +57,13 @@ beforeEach(() => {
   };
 });
 
-function rendre(troncon: TronconGeoFeature = TRONCON, props: { canEdit?: boolean } = {}) {
+function rendre(troncon: TronconGeoFeature = TRONCON, props: Partial<React.ComponentProps<typeof DetailPanel>> = {}) {
   const onClose = vi.fn();
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const feature: SelectedFeature = { kind: "troncon", data: troncon };
   const vue = render(
     <QueryClientProvider client={qc}>
-      <DetailPanel feature={feature} onClose={onClose} canEdit={props.canEdit} onZoomTo={() => {}} />
+      <DetailPanel feature={feature} onClose={onClose} onZoomTo={() => {}} {...props} />
     </QueryClientProvider>,
   );
   return { onClose, ...vue };
@@ -128,24 +138,87 @@ describe("DetailPanel : clavier et accessibilité", () => {
   });
 });
 
-describe("DetailPanel : état déclaré, non constaté", () => {
-  it("un état constaté garde la mention « Dernier état constaté »", async () => {
-    const u = userEvent.setup({ delay: null });
-    rendre();
-    await u.click(screen.getByRole("button", { name: /^État$/ }));
-    expect(await screen.findByText("Dernier état constaté")).toBeInTheDocument();
-    expect(screen.queryByText(/Déclaré, non constaté/)).not.toBeInTheDocument();
+describe("DetailPanel : état officiel, « constaté » seulement quand la provenance le prouve (revue M7)", () => {
+  const MENTION = "Écrit directement par une inspection, non validé par un tiers";
+  const provenance = (over: Partial<ProvenanceOfficielle> = {}): ProvenanceOfficielle => ({
+    source: "INSPECTION_TERRAIN", methode: "RELEVE_TERRAIN", observeLe: "2026-11-03T00:00:00.000Z", observePar: "u-insp",
+    inspectionId: "insp-1", validationInspection: null, valideParUnTiers: false, mention: MENTION, ...over,
+  });
+  const avecInspection = () => {
+    (h.fiche as { inspections: unknown[] }).inspections = [
+      { id: "insp-1", tronconId: "t-1", inspecteurId: "u-insp", inspecteur: { nomComplet: "Mariama Exemple" }, dateInspection: "2026-11-03", etatObserve: "MOYEN" },
+    ];
+  };
+  const constatDe = (p: ProvenanceOfficielle | null, officiel: "MOYEN" | "BON" = "MOYEN") =>
+    elementSuperposition({ id: "t-1", etatOfficiel: officiel, etatOfficielProvenance: p });
+
+  async function ongletEtat(props: Partial<React.ComponentProps<typeof DetailPanel>> = {}, troncon: TronconGeoFeature = TRONCON) {
+    const vue = rendre(troncon, props);
+    await userEvent.setup({ delay: null }).click(screen.getByRole("button", { name: /^État$/ }));
+    return vue;
+  }
+  const preuve = () => screen.queryByText(/^Constaté le /);
+
+  it("sans provenance : « État officiel », rien ne dit « constaté » ni « observé »", async () => {
+    await ongletEtat();
+    expect(await screen.findAllByText("État officiel")).not.toHaveLength(0);
+    expect(screen.queryByText(/constaté/i)).toBeNull();
+    expect(screen.queryByText(/observé/i)).toBeNull();
   });
 
   it("un état déclaré est dit déclaré dans l'en-tête et dans l'onglet État, jamais « constaté »", async () => {
-    const u = userEvent.setup({ delay: null });
-    rendre({ ...TRONCON, etatDeclare: true });
-    // En-tête : la pastille d'état porte « déclaré ».
+    await ongletEtat({ constatTerrain: constatDe(provenance()) }, { ...TRONCON, etatDeclare: true });
     expect(screen.getByText(/\(déclaré\)/)).toBeInTheDocument();
-    await u.click(screen.getByRole("button", { name: /^État$/ }));
     expect(await screen.findByText("Déclaré, non constaté sur le terrain")).toBeInTheDocument();
     expect(screen.getByRole("note")).toHaveTextContent("n'a pas fait l'objet d'un relevé de terrain");
-    expect(screen.queryByText("Dernier état constaté")).not.toBeInTheDocument();
-    expect(screen.queryByText("État observé")).not.toBeInTheDocument();
+    expect(preuve()).toBeNull();
+  });
+
+  it("écrit par une inspection : « constaté » avec la date, la personne et « non validé par un tiers »", async () => {
+    avecInspection();
+    await ongletEtat({ constatTerrain: constatDe(provenance()) });
+    expect(await screen.findByText("Constaté le 03/11/2026 par Mariama Exemple.")).toBeInTheDocument();
+    expect(screen.getAllByText(new RegExp(MENTION)).length).toBeGreaterThan(0);
+  });
+
+  it("relevé validé : « constaté » sans la mention de non-validation ; personne inconnue : dit comme tel", async () => {
+    await ongletEtat({ constatTerrain: constatDe(provenance({ source: "RELEVE_TERRAIN_VALIDE", inspectionId: null, valideParUnTiers: true, mention: null })) });
+    expect(await screen.findByText("Constaté le 03/11/2026, auteur non communiqué.")).toBeInTheDocument();
+    expect(screen.queryByText(new RegExp(MENTION))).toBeNull();
+  });
+
+  it.each([
+    ["une décision de corridor", provenance({ source: "BULK_ETAT_CORRIDOR", mention: null, valideParUnTiers: null })],
+    ["une saisie au bureau", provenance({ source: "SAISIE_APPLICATIVE", mention: null, valideParUnTiers: null })],
+    ["une source sans date", provenance({ observeLe: null, mention: null, valideParUnTiers: null })],
+  ])("%s ne prouve aucun constat", async (_n, p) => {
+    await ongletEtat({ constatTerrain: constatDe(p) });
+    expect(preuve()).toBeNull();
+  });
+
+  it("une provenance qui porte sur une autre valeur officielle que celle de la fiche est ignorée", async () => {
+    await ongletEtat({ constatTerrain: constatDe(provenance(), "BON") });
+    expect(preuve()).toBeNull();
+  });
+
+  it("sans constat en attente, la provenance vient du dernier relevé, pour les comptes qui le lisent", async () => {
+    avecInspection();
+    h.dernier = dernierReleve({ troncon: { id: "t-1", code: "RN1-01", nom: "RN1", regionId: 3, etatOfficiel: "MOYEN", revetementOfficiel: "BITUME", dateDerniereEvaluation: null, etatProvenance: provenance() } });
+    await ongletEtat({ afficherDernierReleve: true });
+    expect(await screen.findByText("Constaté le 03/11/2026 par Mariama Exemple.")).toBeInTheDocument();
+  });
+
+  it("tronçon constaté : le constat non validé est dit au-dessus des onglets, quel que soit l'onglet, et hors impression", async () => {
+    rendre(TRONCON, { constatTerrain: constatDe(null) });
+    const bloc = screen.getByRole("region", { name: "Constat non validé" });
+    expect(bloc).toHaveTextContent("Constaté, non validé");
+    expect(bloc).toHaveTextContent("(non validé)");
+    expect(bloc.className).toContain("print:hidden");
+    await userEvent.setup({ delay: null }).click(screen.getByRole("button", { name: /^Technique$/ }));
+    expect(screen.getByRole("region", { name: "Constat non validé" })).toBeInTheDocument();
+  });
+  it("sans constat : aucun bloc", () => {
+    rendre();
+    expect(screen.queryByRole("region", { name: "Constat non validé" })).toBeNull();
   });
 });

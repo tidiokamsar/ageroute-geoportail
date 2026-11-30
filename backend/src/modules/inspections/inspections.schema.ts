@@ -24,7 +24,9 @@ export type TypeInspection = (typeof TYPES_INSPECTION)[number];
 const champsCommuns = {
   tronconId: z.string().uuid().optional(),
   ouvrageId: z.string().uuid().optional(),
-  dateInspection: z.coerce.date(),
+  // Bornee a maintenant + 1 jour (revue F1, M4) : cette date devient la reference de fraicheur de l'etat ecrit ; une horloge fausse (2030)
+  // la rendrait irrattrapable et gelerait toute mise a jour du champ. Meme tolerance que les releves proposes (TOLERANCE_FUTUR_MS).
+  dateInspection: z.coerce.date().refine((d) => d.getTime() <= Date.now() + 24 * 3600 * 1000, { message: "La date d'inspection ne peut pas être postérieure à demain (horloge de l'appareil ?)." }),
   etatObserve: z.enum(["BON", "MOYEN", "MAUVAIS", "CRITIQUE", "NON_EVALUE"]),
   defautsConstates: z.string().optional(),
   recommandations: z.string().optional(),

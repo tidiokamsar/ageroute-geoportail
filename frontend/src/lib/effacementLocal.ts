@@ -21,7 +21,7 @@
  * L'indice de dernier compte (`bdri.indiceComptes`, hors prefixe : il doit etre lisible avant de savoir quel compte ouvrir)
  * vit aussi ici, car son seul autre usage est d'etre efface a la deconnexion, a la fermeture et a l'effacement.
  */
-import { cleAppartientAuCompte, nomBaseOffline, nomBaseRoulage, prefixeLocalStorage } from "../session/compteLocal";
+import { cleAppartientAuCompte, nomBaseMisesAJour, nomBaseOffline, nomBaseRoulage, prefixeLocalStorage } from "../session/compteLocal";
 import { creerJournal, NOM_CLE_JOURNAL, type StockageTexte } from "../session/journalEvenementsLocaux";
 import type { ComptesFile, DecisionSuppression } from "../session/politiqueDeconnexion";
 import { decisionSuppressionLocale } from "../session/politiqueDeconnexion";
@@ -156,7 +156,7 @@ export async function supprimerStockageDuCompte(empreinte: string, port: PortSup
   const delai = port.delaiBloqueMs ?? 5000;
   const bases: string[] = [];
   if (idb !== null) {
-    for (const nom of [nomBaseOffline(empreinte), nomBaseRoulage(empreinte)]) {
+    for (const nom of [nomBaseOffline(empreinte), nomBaseRoulage(empreinte), nomBaseMisesAJour(empreinte)]) {
       await supprimerBase(idb, nom, delai);
       bases.push(nom);
     }

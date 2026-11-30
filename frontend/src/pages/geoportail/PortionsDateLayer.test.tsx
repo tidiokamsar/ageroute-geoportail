@@ -223,3 +223,15 @@ describe("FichePortionDate", () => {
     expect(screen.getByText("Non relevée")).toBeInTheDocument();
   });
 });
+
+describe("Export : seules les portions validées sont dessinées (revue M2)", () => {
+  it("officielSeulement retire les propositions sans nouvelle requête", async () => {
+    h.reponse = reponse([portion(), portion({ id: "p-2", statut: "A_VALIDER" })]);
+    const vue = render(<PortionsDateLayer date="2026-03-15" connu={null} inclureAValider />);
+    await waitFor(() => expect(screen.getAllByTestId("ligne")).toHaveLength(2));
+    const avant = h.appels.length;
+    vue.rerender(<PortionsDateLayer date="2026-03-15" connu={null} inclureAValider officielSeulement />);
+    expect(screen.getAllByTestId("ligne")).toHaveLength(1);
+    expect(h.appels).toHaveLength(avant);
+  });
+});

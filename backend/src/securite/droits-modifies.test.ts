@@ -51,7 +51,7 @@ vi.mock("../lib/prisma", () => ({
     conflitSync: { findFirst: vi.fn(async () => ({ id: "conflit-1" })) },
   },
 }));
-vi.mock("../lib/geo", () => ({ setPointGeom: vi.fn(), deriveGeomFromTroncon: vi.fn(), deriveGeomFromTronconAbscisse: vi.fn() }));
+vi.mock("../lib/geo", () => ({ setPointGeom: vi.fn(), deriveGeomFromTroncon: vi.fn(), deriveGeomFromTronconAbscisse: vi.fn(), synchroniserGeomObservation: vi.fn() }));
 vi.mock("../utils/audit", () => ({ logAudit: vi.fn(), logAuditTransactionnelle: vi.fn() }));
 
 import {

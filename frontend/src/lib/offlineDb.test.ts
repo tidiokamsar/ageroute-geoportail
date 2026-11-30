@@ -3,7 +3,7 @@ import "fake-indexeddb/auto";
 import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { creerCoffre, stockageEnMemoire, sha256WebCrypto, type CoffreSession } from "../session/coffreSession";
-import { empreinteCompte, nomBaseOffline } from "../session/compteLocal";
+import { empreinteCompte, nomBaseMisesAJour, nomBaseOffline } from "../session/compteLocal";
 import { fermerCompte, lireCompteurs, ouvrirCompte } from "./compteCourant";
 import {
   addPendingDefaut, addPendingInspection, addPendingObservation, addPendingPortion, compterFile, countPending, DB_VERSION,
@@ -322,7 +322,7 @@ describe("compte absent ou coffre verrouille : erreur typee, jamais d'ecriture e
     coffre.verrouiller();
     expect(await compterFile()).toEqual({
       total: 4, enAttente: 1, enErreur: 1, abandonnees: 1, enConflit: 1, refusDroits: 0, photosEnFile: 2,
-      parFile: { inspections: 1, defauts: 1, portions: 0, observations: 2 },
+      parFile: { inspections: 1, defauts: 1, portions: 0, observations: 2, misesAJour: 0 },
     });
     expect(await countPending()).toBe(2);
     expect(lireCompteurs((await empreinteCompte("agent-A", sha256WebCrypto)))?.saisies).toBe(4);
@@ -394,8 +394,9 @@ describe("deux comptes sur le meme IndexedDB : A n'atteint jamais B", () => {
     await removePendingInspection("A-insp"); // meme identifiant que celui de A : ne touche rien chez A
     expect((await getAllPending()).map((i) => i.localId)).toEqual(["B-insp"]);
 
+    // Le comptage ouvre aussi la base SEPAREE des propositions de mise a jour (lot F2) du compte compte : elle porte son empreinte, comme les autres.
     const noms = (await indexedDB.databases()).map((d) => d.name).sort();
-    expect(noms).toEqual([nomBaseOffline(a.empreinte), nomBaseOffline(b.empreinte)].sort());
+    expect(noms).toEqual([nomBaseMisesAJour(b.empreinte), nomBaseOffline(a.empreinte), nomBaseOffline(b.empreinte)].sort());
 
     fermerCompte();
     ouvrirCompte({ compteId: "agent-A", empreinte: a.empreinte, chiffreur: a.coffre });

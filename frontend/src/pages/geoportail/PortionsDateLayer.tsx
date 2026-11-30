@@ -112,11 +112,13 @@ export function FichePortionDate({ p, dateTerrain }: { p: PortionALaDate; dateTe
 }
 
 export function PortionsDateLayer({
-  date, connu, inclureAValider, onChargement,
+  date, connu, inclureAValider, onChargement, officielSeulement = false,
 }: {
   date: string;
   connu: string | null;
   inclureAValider: boolean;
+  /** Pendant un export : les portions non validées ne sont pas dessinées (sans nouvelle requête). */
+  officielSeulement?: boolean;
   onChargement?: (etat: EtatCouchePortions) => void;
 }) {
   const [reponse, setReponse] = useState<ReponseCurseur | null>(null);
@@ -181,7 +183,7 @@ export function PortionsDateLayer({
 
   return (
     <>
-      {reponse.portions.map((p) => {
+      {reponse.portions.filter((p) => !officielSeulement || p.statut !== "A_VALIDER").map((p) => {
         const pts = versLatLng(p.geometry);
         if (pts.length < 2) return null;
         const s = symbole(p.etat);

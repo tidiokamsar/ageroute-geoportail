@@ -63,6 +63,10 @@ Depuis `20261103100000_territoires_referentiels`, la création d'un projet exige
 
 `exports-tableaux.integration.mts` cree son clone `essai_exports_x1` a partir de `replay` et y applique la migration `20261104200000_exports_tableaux_de_bord` si elle manque. Il cree ses territoires et ses projets par l'API (aucune enveloppe de territoire par defaut), releve l'archive avec le lecteur ZIP du module et en verifie les empreintes, verrouille une table depuis une seconde connexion pour prouver les delais cote base, et pose des reglages par variable d'environnement pendant quelques verifications (cadence, plafond de sommets, verrou), retires ensuite.
 
+## Banc du dernier releve et des mises a jour depuis un releve (lot F1)
+
+`mises-a-jour-terrain.integration.mts` cree le clone `essai_mises_a_jour_terrain` et y applique la migration `20261105100000_mises_a_jour_terrain` si `replay` ne la porte pas. Il fait passer l'application entiere (`createApp()`) par ses routes reelles et prouve : le dernier releve par date de constat, la superposition, la separation des taches en service ET en base, le rejet qui retablit l'affichage sans rien effacer, le perimetre masque, l'idempotence, la synchronisation hors ligne, et la NON-CONTAMINATION (API publique, `listGeo`, KPI, programmation, exports et rapport par region rendent la meme reponse avant et pendant les propositions en attente, et une reponse differente apres la validation). Variable `TERRAIN_VOLUME` (defaut 30 000) : nombre d'observations ajoutees pour la section volume.
+
 ## La garde
 
 `lib/garde.ts` est importé par chaque banc et **termine le processus (code 3)** si la cible n'est pas
