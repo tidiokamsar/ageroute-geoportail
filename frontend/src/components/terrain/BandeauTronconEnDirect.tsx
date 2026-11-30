@@ -46,6 +46,7 @@ const MESSAGE_GPS: Record<Exclude<EtatGpsDirect, "ACTIF">, string> = {
   REFUSE: "Autorisation de localisation refusée. Rouvrez-la dans les réglages du navigateur pour ce site, puis rechargez cet écran.",
   INDISPONIBLE: "Cet appareil ne donne pas sa position : le tronçon ne peut pas être identifié.",
   SIGNAL_PERDU: "Signal GPS perdu. Sortez à découvert et attendez quelques secondes.",
+  ARRETE: "Suivi GPS arrêté sur cet écran : le tronçon n'est plus identifié. Relancez le suivi pour le retrouver.",
 };
 
 export interface InfoTronconEnDirect {
@@ -141,6 +142,8 @@ function Corps({ direct, constatLocal, releve }: { direct: TronconEnDirect; cons
   const dernier = (d: { code: string; nom: string | null; tMs: number } | null) =>
     d ? <p className="mt-1 text-sm text-gray-800">Dernier tronçon identifié : <strong>{d.code}</strong>{d.nom ? `, ${d.nom}` : ""}, à {heure(d.tMs)}.</p> : null;
 
+  // Suivi arrêté par l'agent : plus rien n'est affirmé, même si un tronçon était désigné l'instant d'avant.
+  if (gps === "ARRETE") return <p className="text-sm text-gray-900">{MESSAGE_GPS.ARRETE}</p>;
   if (gps !== "ACTIF" && !id) return <p className="text-sm text-gray-900">{MESSAGE_GPS[gps]}</p>;
   if (!id) return <p className="text-sm text-gray-900">Position reçue ({precision}). Identification en cours…</p>;
 
@@ -238,11 +241,15 @@ function Corps({ direct, constatLocal, releve }: { direct: TronconEnDirect; cons
 export function BandeauTronconEnDirect({ userId, missionId, positionExterne, gpsExterne, sansConstat, sansDefaut, sansSaisie, surChangement }: Props) {
   const direct = useTronconEnDirect({ positionExterne, gpsExterne });
   const id: Identification | null = direct.identification;
-  const tronconId = id?.issue === "TROUVE" ? id.troncon.tronconId : null;
+  const tronconId = id?.issue === "TROUVE" && direct.gps !== "ARRETE" ? id.troncon.tronconId : null;
   const constatLocal = useConstatLocal(tronconId, userId);
   const releve = useDernierReleve(tronconId);
   const ecarts = useEcarts();
-  const lieu = useMemo(() => lieuDepuis(id, direct.position, direct.packCharge), [id, direct.position, direct.packCharge]);
+  // Suivi arrêté : la dernière position n'est plus la position de l'agent, aucune saisie ne s'y rattache.
+  const lieu = useMemo(
+    () => (direct.gps === "ARRETE" ? lieuDepuis(null, null, null) : lieuDepuis(id, direct.position, direct.packCharge)),
+    [id, direct.position, direct.packCharge, direct.gps],
+  );
 
   useEffect(() => { surChangement?.({ direct, lieu }); }, [direct, lieu, surChangement]);
 
@@ -279,7 +286,7 @@ export function BandeauTronconEnDirect({ userId, missionId, positionExterne, gps
         </div>
       )}
 
-      {!sansSaisie && userId && direct.gps !== "REFUSE" && direct.gps !== "INDISPONIBLE" && (
+      {!sansSaisie && userId && direct.gps !== "REFUSE" && direct.gps !== "INDISPONIBLE" && direct.gps !== "ARRETE" && (
         <SaisieDirecteTroncon lieu={lieu} userId={userId} missionId={missionId} sansConstat={sansConstat} sansDefaut={sansDefaut} />
       )}
 
@@ -297,7 +304,9 @@ export function BandeauTronconEnDirect({ userId, missionId, positionExterne, gps
         </details>
       )}
 
-      <PackTronconsPanneau pack={direct.pack} missionId={missionId} ouvert={direct.pack.etat === "ABSENT"} />
+      {direct.packLu
+        ? <PackTronconsPanneau pack={direct.pack} missionId={missionId} ouvert={direct.pack.etat === "ABSENT"} />
+        : <p className="text-sm text-gray-800">Lecture du pack des tronçons sur ce téléphone…</p>}
     </section>
   );
 }

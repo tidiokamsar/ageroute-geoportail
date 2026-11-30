@@ -1,0 +1,44 @@
+/**
+ * Ce que le validateur lit du rattachement d'une observation posée depuis le bandeau « Vous êtes sur... » (lot G1, contrat section 6).
+ *
+ * Le serveur enregistre l'origine du rattachement (`rattachementOrigine`) et ce qu'il en a fait (`rattachementDetail`). Sans cette
+ * phrase, un responsable verrait « rattachée à un tronçon » sans savoir que ce tronçon vient d'une identification faite sur le
+ * téléphone, ni que le serveur l'a remplacé ou écarté. Fonction PURE : elle ne lit que l'objet rendu par le serveur.
+ */
+
+const MOTIFS: Record<string, string> = {
+  PRECISION_INSUFFISANTE: "la précision GPS dépassait 50 m",
+  TRONCON_LOCAL_HORS_PORTEE: "la position est à plus de 50 m de ce tronçon sur la géométrie du serveur",
+  TRONCON_LOCAL_DEVANCE: "un autre tronçon est plus plausible pour le serveur, sans être certain",
+  QUALITE_INSUFFISANTE: "la position ou le cap ne concordent pas assez avec ce tronçon",
+  TRONCON_SERVEUR_AUTRE_REGION: "le tronçon le plus plausible est dans une autre région",
+};
+
+export interface RattachementLu {
+  rattachementOrigine?: string | null;
+  rattachementDetail?: unknown;
+}
+
+/** La phrase à montrer, ou `null` quand l'observation n'a pas été posée depuis le bandeau (rien à dire de plus). */
+export function phraseRattachementDirect(o: RattachementLu): string | null {
+  const origine = o.rattachementOrigine;
+  if (origine !== "LOCAL_PROVISOIRE" && origine !== "CHOISI_PAR_L_AGENT") return null;
+  const d = (typeof o.rattachementDetail === "object" && o.rattachementDetail !== null ? o.rattachementDetail : {}) as { decision?: unknown; ecart?: unknown; motif?: unknown };
+  const source = origine === "CHOISI_PAR_L_AGENT" ? "Tronçon choisi par l'agent parmi plusieurs candidats, sur son téléphone" : "Tronçon identifié sur le téléphone de l'agent";
+  switch (d.decision) {
+    case "SERVEUR":
+      return d.ecart === true
+        ? "Le téléphone de l'agent proposait un AUTRE tronçon : le serveur a enregistré le sien à l'envoi (écart de rattachement)."
+        : `${source}, confirmé par le serveur à l'envoi.`;
+    case "LOCAL_RETENU":
+      return `${source}. Le serveur ne tranchait pas seul (carrefour ou route voisine) et l'a gardé : c'est son premier candidat.`;
+    case "CHOIX_AGENT_RETENU":
+      return `${source}. Le serveur ne tranchait pas seul et a gardé ce choix : la position est à portée de ce tronçon.`;
+    case "NON_RATTACHE": {
+      const motif = typeof d.motif === "string" ? MOTIFS[d.motif] : undefined;
+      return `Le téléphone de l'agent proposait un tronçon que le serveur n'a pas retenu${motif ? ` (${motif})` : ""} : l'observation n'est rattachée à aucun tronçon. Proposez-en un ci-dessous.`;
+    }
+    default:
+      return `${source}. Le détail de la vérification du serveur n'est pas lisible.`;
+  }
+}

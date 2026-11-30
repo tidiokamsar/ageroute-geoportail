@@ -19,7 +19,7 @@ const T0 = new Date("2026-11-29T10:00:00.000Z");
 describe("le serveur designe franchement", () => {
   it("le meme troncon que le telephone : enregistre, sans ecart", () => {
     const a = arbitrer(local(), { precisionM: 8 }, [c("A", 3), c("B", 400)], 1, T0);
-    expect(a).toMatchObject({ decision: "SERVEUR", tronconId: "A", ecart: false, aVerifier: false, motif: null });
+    expect(a).toMatchObject({ decision: "SERVEUR", tronconId: "A", ecart: false, motif: null });
     expect(a.confiance).toBeGreaterThanOrEqual(0.85);
     // PK du serveur : fraction 0,5 d'un troncon de PK 0 a 1.
     expect(a.pk).toBe(0.5);
@@ -45,20 +45,31 @@ describe("le serveur ne tranche pas seul", () => {
     // A est suivi (cap 90, trace oriente 90) ; B le croise (oriente 0) a 2 m. La separation par la distance est nulle : le noyau ne
     // conclut pas (confiance insuffisante), mais A reste son premier candidat par la qualite.
     const a = arbitrer(local({ tronconPrecedentId: "A" }), { precisionM: 10 }, [c("A", 2), c("B", 2, { capTronconDeg: 0 })], 1, T0);
-    expect(a).toMatchObject({ decision: "LOCAL_RETENU", tronconId: "A", ecart: false, aVerifier: false });
+    expect(a).toMatchObject({ decision: "LOCAL_RETENU", tronconId: "A", ecart: false });
     expect(a.detail).toMatchObject({ serveur: { issue: "NON_RATTACHE", motif: "CONFIANCE_INSUFFISANTE", local: { rang: 1 } } });
   });
 
-  it("le troncon local est a portee mais DEVANCE : garde, et signale au validateur", () => {
+  it("le troncon local est a portee mais DEVANCE par un autre : NON rattachee, le serveur ne garde pas un troncon qu'il classe second", () => {
     // Deux routes paralleles : la position est plus pres de B (12 m) que de A (18 m) sur la geometrie du serveur, sans que B soit
-    // franc. Le telephone avait le parcours ; le serveur garde A mais le dit.
+    // franc. Garder A sur la foi du telephone en ferait un lien ordinaire : une proposition d'etat passerait sur une route douteuse.
     const a = arbitrer(local(), { precisionM: 10 }, [c("B", 12), c("A", 18)], 1, T0);
-    expect(a).toMatchObject({ decision: "LOCAL_RETENU", tronconId: "A", ecart: false, aVerifier: true });
+    expect(a).toMatchObject({ decision: "NON_RATTACHE", tronconId: null, ecart: true, motif: "TRONCON_LOCAL_DEVANCE" });
+    expect(a.detail).toMatchObject({ local: { tronconId: "A" }, serveur: { premier: { tronconId: "B" }, local: { rang: 2 } } });
+  });
+
+  it("premier candidat mais de qualite insuffisante (en travers du trace) : NON rattachee", () => {
+    // Seul candidat a portee, mais le deplacement est perpendiculaire au trace : le facteur de cap annule la qualite.
+    const a = arbitrer(local({ capDeg: 0 }), { precisionM: 10 }, [c("A", 4)], 1, T0);
+    expect(a).toMatchObject({ decision: "NON_RATTACHE", tronconId: null, motif: "QUALITE_INSUFFISANTE" });
   });
 
   it("l'agent a choisi parmi des candidats : son choix est garde s'il est a portee", () => {
     const a = arbitrer(local({ origine: "CHOISI_PAR_L_AGENT" }), { precisionM: 10 }, [c("B", 12), c("A", 18)], 1, T0);
     expect(a).toMatchObject({ decision: "CHOIX_AGENT_RETENU", tronconId: "A", ecart: false });
+    // Un choix de l'agent ne vaut pas hors de portee. A 60 m du trace choisi et a 12 m d'un autre, le serveur designe FRANCHEMENT
+    // l'autre : c'est lui qui est enregistre, et l'ecart est dit. Seul a 60 m, rien n'est rattache.
+    expect(arbitrer(local({ origine: "CHOISI_PAR_L_AGENT" }), { precisionM: 10 }, [c("B", 12), c("A", 60)], 1, T0)).toMatchObject({ decision: "SERVEUR", tronconId: "B", ecart: true });
+    expect(arbitrer(local({ origine: "CHOISI_PAR_L_AGENT" }), { precisionM: 10 }, [c("A", 60)], 1, T0)).toMatchObject({ decision: "NON_RATTACHE", tronconId: null, motif: "TRONCON_LOCAL_HORS_PORTEE" });
   });
 });
 
@@ -85,9 +96,10 @@ describe("le serveur ne rattache rien, et n'invente rien", () => {
   });
 
   it("precision absente : le pire cas plausible (15 m), pas une position exacte", () => {
-    // A 40 m avec 15 m d'incertitude : l'ecart au trace degrade la qualite, mais A reste a portee (moins de 50 m).
-    const a = arbitrer(local(), { precisionM: null }, [c("A", 40)], 1, T0);
-    expect(a).toMatchObject({ decision: "LOCAL_RETENU", tronconId: "A", aVerifier: true });
+    // A 40 m avec 15 m d'incertitude : l'ecart au trace (0,17) laisse la qualite sous 0,35. Avec une position exacte, A serait garde.
+    expect(arbitrer(local(), { precisionM: null }, [c("A", 40)], 1, T0)).toMatchObject({ decision: "NON_RATTACHE", tronconId: null });
+    // A 20 m avec 15 m supposes : qualite 0,83, seul candidat. Le noyau ne designe pas franchement (sous 0,85), A est garde.
+    expect(arbitrer(local(), { precisionM: null }, [c("A", 20)], 1, T0)).toMatchObject({ decision: "LOCAL_RETENU", tronconId: "A" });
   });
 });
 

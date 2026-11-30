@@ -1,11 +1,14 @@
 import { Link } from "react-router-dom";
 import { CloudOff, RefreshCw, CloudUpload, Lock, ShieldAlert, OctagonX } from "lucide-react";
 import { useOfflineSync } from "../../hooks/useOfflineSync";
+import { useSessionLocaleOptionnelle } from "../../session/useSessionLocale";
 
 /**
  * Etat de la synchronisation, dans l'en-tete de toutes les pages. Plusieurs pastilles peuvent se montrer ensemble, chacune pour UNE chose :
  *   - envoi ARRETE (appareil retire, compte inactif) : rien ne part, le bandeau (BandeauSynchronisation) dit quoi faire ;
- *   - « Verrouillé » : la session locale est verrouillee, la file n'est pas lisible (les compteurs, eux, se lisent sans cle) ;
+ *   - « Verrouillé » : la session locale est verrouillee, la file n'est pas lisible (les compteurs, eux, se lisent sans cle). C'est un
+ *     BOUTON qui ouvre la saisie du code PIN (defaut D4 de l'essai navigateur du 29/11/2026 : sur grand ecran, apres un rechargement,
+ *     aucun geste ne permettait de deverrouiller depuis une page qui n'exige pas la file locale) ;
  *   - le compteur « à synchroniser » / « Hors-ligne » (avec la part en conflit) ;
  *   - « refusées (droits) » : saisies que le serveur a refusees parce que les droits ont change. A part des erreurs, et PAS dans le
  *     compteur d'envoi : elles ne partent pas toutes seules. Un lien mene au panneau qui permet de les renvoyer.
@@ -19,6 +22,7 @@ export function SyncStatusBadge() {
     pendingCount, conflitCount = 0, refusDroitsCount = 0, syncing, online, syncNow,
     fileVerrouillee = false, appareilRevoque = false, compteInactif = false,
   } = useOfflineSync();
+  const sessionLocale = useSessionLocaleOptionnelle();
   const arretee = appareilRevoque || compteInactif;
   // Un conflit n'est pas une panne : il attend un responsable. Le dire dans le badge, partout dans l'application.
   const mentionConflit = conflitCount > 0 ? ` · dont ${conflitCount} en conflit` : "";
@@ -41,16 +45,29 @@ export function SyncStatusBadge() {
   }
 
   if (fileVerrouillee) {
-    pastilles.push(
+    const titre = "Session locale verrouillée : saisissez votre code PIN pour ouvrir les saisies de ce téléphone.";
+    // Avec une session locale, la pastille est le geste qui ouvre l'ecran du PIN. Sans elle (aucun compte ouvert), elle ne fait qu'informer.
+    pastilles.push(sessionLocale ? (
+      <button
+        key="verrou"
+        type="button"
+        onClick={() => sessionLocale.controleur.demanderDeverrouillage()}
+        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-gray-100 text-gray-800 px-2.5 py-1 text-xs font-medium hover:bg-gray-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-navy xl:min-h-0"
+        title={titre}
+      >
+        <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+        Verrouillé <span className="underline">Déverrouiller</span>
+      </button>
+    ) : (
       <span
         key="verrou"
         className="inline-flex items-center gap-1.5 rounded-full bg-gray-100 text-gray-700 px-2.5 py-1 text-xs font-medium"
-        title="Session locale verrouillée : saisissez votre code PIN pour ouvrir les saisies de ce téléphone."
+        title={titre}
       >
         <Lock className="h-3.5 w-3.5" aria-hidden="true" />
         Verrouillé
-      </span>,
-    );
+      </span>
+    ));
   }
 
   if (!online) {

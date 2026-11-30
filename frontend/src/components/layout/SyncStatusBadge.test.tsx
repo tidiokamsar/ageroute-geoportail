@@ -16,14 +16,16 @@ const defaut = {
   pendingCount: 0, conflitCount: 0, abandonCount: 0, refusDroitsCount: 0, syncing: false, online: true,
   fileVerrouillee: false, appareilRevoque: false, compteInactif: false,
 };
-const h = vi.hoisted(() => ({ etat: {} as Record<string, unknown>, syncNow: vi.fn() }));
+const h = vi.hoisted(() => ({ etat: {} as Record<string, unknown>, syncNow: vi.fn(), session: null as null | { controleur: { demanderDeverrouillage: () => void } } }));
 vi.mock("../../hooks/useOfflineSync", () => ({ useOfflineSync: () => ({ ...h.etat, syncNow: h.syncNow }) }));
+// La session locale : absente par defaut (aucun compte ouvert sur l'appareil), posee par les tests du deverrouillage.
+vi.mock("../../session/useSessionLocale", () => ({ useSessionLocaleOptionnelle: () => h.session }));
 
 import { LIEN_REFUS_DROITS, SyncStatusBadge } from "./SyncStatusBadge";
 
 const rendre = () => render(<MemoryRouter><SyncStatusBadge /></MemoryRouter>);
 
-beforeEach(() => { h.etat = { ...defaut }; h.syncNow.mockReset(); });
+beforeEach(() => { h.etat = { ...defaut }; h.syncNow.mockReset(); h.session = null; });
 afterEach(() => cleanup());
 
 describe("comportement conserve", () => {
@@ -72,6 +74,19 @@ describe("« Verrouillé »", () => {
     rendre();
     const p = screen.getByText("Verrouillé");
     expect(p.closest("span")).toHaveAttribute("title", expect.stringMatching(/saisissez votre code PIN/));
+  });
+
+  it("D4 : avec une session locale, la pastille est un BOUTON qui ouvre la saisie du code PIN (issue sur grand ecran apres un rechargement)", async () => {
+    const demanderDeverrouillage = vi.fn();
+    h.session = { controleur: { demanderDeverrouillage } };
+    h.etat = { ...defaut, fileVerrouillee: true };
+    const user = userEvent.setup();
+    const { container } = rendre();
+    const bouton = screen.getByRole("button", { name: /Verrouillé.*Déverrouiller/ });
+    expect(bouton).toHaveAttribute("title", expect.stringMatching(/saisissez votre code PIN/));
+    await user.click(bouton);
+    expect(demanderDeverrouillage).toHaveBeenCalledTimes(1);
+    expect(await violationsAccessibilite(container)).toEqual([]);
   });
 
   it("verrouille ET des saisies en attente : les deux se voient", () => {

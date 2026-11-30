@@ -15,7 +15,6 @@ export interface ArbitrageServeur {
   decision?: string;
   tronconId?: string | null;
   ecart?: boolean;
-  aVerifier?: boolean;
   motif?: string | null;
 }
 

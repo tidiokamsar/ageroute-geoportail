@@ -67,7 +67,7 @@ export interface ResultatOperation {
    * Present a la CREATION d'une observation qui portait un rattachement local (lot G1) : ce que le serveur a decide. `tronconId` est
    * le troncon ENREGISTRE (`null` : non rattachee) ; `ecart` dit qu'il differe de celui que le telephone proposait.
    */
-  rattachement?: { decision: string; tronconId: string | null; ecart: boolean; aVerifier: boolean; motif: string | null };
+  rattachement?: { decision: string; tronconId: string | null; ecart: boolean; motif: string | null };
 }
 
 /**
@@ -693,7 +693,7 @@ async function appliquerUneFois(
         });
         return {
           operationId: op.operationId, statut: "SYNCHRONISE" as const, entityId: cree.id, version: cree.version,
-          ...(arbitrage ? { rattachement: { decision: arbitrage.decision, tronconId: arbitrage.tronconId, ecart: arbitrage.ecart, aVerifier: arbitrage.aVerifier, motif: arbitrage.motif } } : {}),
+          ...(arbitrage ? { rattachement: { decision: arbitrage.decision, tronconId: arbitrage.tronconId, ecart: arbitrage.ecart, motif: arbitrage.motif } } : {}),
         };
       }
 

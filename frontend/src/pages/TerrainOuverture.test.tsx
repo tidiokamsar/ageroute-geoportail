@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 
@@ -122,7 +122,8 @@ describe("A1 : chaque cause d'echec de position dit un geste different, et chacu
     await localiser(user);
     h.echec?.({ code: 1 });
     await waitFor(() => expect(screen.getByText(/Autorisation refusée/)).toBeInTheDocument());
-    expect(screen.getByText(/réglages du navigateur/)).toBeInTheDocument();
+    // Le geste est dit par l'ecran ET par le bandeau du troncon (lot G1) : les deux disent la meme chose.
+    expect(screen.getAllByText(/réglages du navigateur/).length).toBeGreaterThanOrEqual(1);
     // La veille est terminee par le navigateur apres un refus : proposer « Arreter le suivi » mentirait.
     expect(screen.queryByRole("button", { name: /Arrêter le suivi/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Me localiser/ })).toBeInTheDocument();
@@ -146,7 +147,7 @@ describe("A1 : chaque cause d'echec de position dit un geste different, et chacu
     await localiser(user);
     h.echec?.({ code: 3 });
     await waitFor(() => expect(screen.getByText(/Signal introuvable/)).toBeInTheDocument());
-    expect(screen.getByText(/Sortez à découvert/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Sortez à découvert/).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole("button", { name: /Arrêter le suivi/ })).toBeInTheDocument();   // elle continue de chercher
     h.succes?.(position(9.5, -13.7, 12));
     await waitFor(() => expect(screen.queryByText(/Signal introuvable/)).not.toBeInTheDocument());
@@ -155,7 +156,7 @@ describe("A1 : chaque cause d'echec de position dit un geste different, et chacu
   it("annonce « Recherche du signal » entre la demande et le premier point", async () => {
     const { user } = await ouvrir();
     await localiser(user);
-    expect(screen.getByText(/Recherche du signal/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Recherche du signal/).length).toBeGreaterThanOrEqual(1);
     h.succes?.(position(9.5, -13.7));
     await waitFor(() => expect(screen.queryByText(/Recherche du signal/)).not.toBeInTheDocument());
   });
@@ -195,13 +196,15 @@ describe("A1 : le contexte est demande au bon moment, avec ce que l'appareil a v
   it("ne redemande PAS le contexte pour une oscillation du GPS (moins de 15 m), mais le redemande apres un vrai deplacement", async () => {
     const { user } = await ouvrir();
     await localiser(user);
-    h.succes?.(position(9.5, -13.7, 5, 1_000));
+    // Chaque position est emise sous `act` : le rendu (et le minuteur de 2 s qu'il pose) est fait AVANT que l'horloge avance. Sans cela,
+    // un rendu tardif posait le minuteur apres l'avance de l'horloge, et le test dependait de la charge du poste.
+    await act(async () => { h.succes?.(position(9.5, -13.7, 5, 1_000)); });
     await vi.advanceTimersByTimeAsync(2_500);
     await waitFor(() => expect(appelsContexte()).toHaveLength(1));
-    h.succes?.(position(9.50005, -13.7, 5, 3_000));                // ~5,5 m : bruit
+    await act(async () => { h.succes?.(position(9.50005, -13.7, 5, 3_000)); });   // ~5,5 m : bruit
     await vi.advanceTimersByTimeAsync(2_500);
     expect(appelsContexte()).toHaveLength(1);
-    h.succes?.(position(9.5005, -13.7, 5, 5_000));                 // ~55 m : l'agent a marche
+    await act(async () => { h.succes?.(position(9.5005, -13.7, 5, 5_000)); });    // ~55 m : l'agent a marche
     await vi.advanceTimersByTimeAsync(2_500);
     await waitFor(() => expect(appelsContexte()).toHaveLength(2));
   });

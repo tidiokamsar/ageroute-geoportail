@@ -269,7 +269,7 @@ export function TerrainPortionsPage() {
     ? { lat: positionGps.lat, lon: positionGps.lon, precisionM: positionGps.precisionM, capDeg: positionGps.capDeg ?? null, vitesseKmH: positionGps.vitesseKmH ?? null, tMs: positionGps.releveeLe }
     : null), [positionGps]);
   const gpsBandeau = gps.erreur === "REFUSEE" ? "REFUSE" as const : gps.erreur === "INDISPONIBLE" ? "INDISPONIBLE" as const
-    : gps.erreur === "INDETERMINEE" ? "SIGNAL_PERDU" as const : gps.actif && gps.position ? "ACTIF" as const : "RECHERCHE" as const;
+    : gps.erreur === "INDETERMINEE" ? "SIGNAL_PERDU" as const : !gps.actif ? "ARRETE" as const : gps.position ? "ACTIF" as const : "RECHERCHE" as const;
   const ecartServeur = t && localId && t.tronconId !== localId.tronconId ? { serveur: t.code, local: localId.code } : null;
 
   return (

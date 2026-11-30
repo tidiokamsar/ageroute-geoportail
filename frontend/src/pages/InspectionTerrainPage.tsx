@@ -152,9 +152,12 @@ export function InspectionTerrainPage() {
     setObjetType("troncon");
     setTronconId(tronconEnDirect.tronconId);
     setRecherche("");
-    // Le tronçon ne va jamais sans la position qui l'a désigné.
-    setGeoloc({ lat: tronconEnDirect.lat, lon: tronconEnDirect.lon, precisionM: Math.round(tronconEnDirect.precisionM ?? 0) });
-    setGeolocError(null);
+    // Le tronçon ne va jamais sans la position qui l'a désigné. Une précision que l'appareil n'a pas annoncée n'est pas inventée :
+    // la position n'est alors pas reprise, et l'agent la capture par le bouton de l'écran.
+    if (tronconEnDirect.precisionM !== null) {
+      setGeoloc({ lat: tronconEnDirect.lat, lon: tronconEnDirect.lon, precisionM: Math.round(tronconEnDirect.precisionM) });
+      setGeolocError(null);
+    }
   }
 
   function captureGeoloc() {

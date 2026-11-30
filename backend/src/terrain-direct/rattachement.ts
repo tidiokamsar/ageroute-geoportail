@@ -10,11 +10,13 @@
  * cap, la vitesse et le troncon precedent que le telephone transmet. Trois issues :
  *
  *   SERVEUR              le noyau designe franchement un troncon : c'est lui qui est enregistre, qu'il soit ou non celui du telephone.
- *   LOCAL_RETENU         le noyau ne tranche pas seul (carrefour, routes voisines), mais le troncon du telephone est a portee sur la
- *   CHOIX_AGENT_RETENU   geometrie du serveur : il est garde. Le telephone avait ce que le serveur n'a pas (le parcours, ou le choix
- *                        de l'agent) ; le serveur a verifie ce qu'il peut verifier (la position est bien a portee de ce trace).
- *   NON_RATTACHE         le troncon du telephone n'est pas a portee, ou la precision ne permet rien : l'observation est enregistree
- *                        SANS troncon, a rattacher par un responsable. Rien n'est invente.
+ *   LOCAL_RETENU         le noyau ne tranche pas seul (carrefour : le trace croise est aussi proche que le trace suivi), mais le troncon
+ *                        du telephone est son PREMIER candidat, a portee, de qualite suffisante : il est garde.
+ *   CHOIX_AGENT_RETENU   le noyau ne tranche pas seul, et l'agent a choisi l'un des candidats a portee : son choix est garde (c'est la
+ *                        troisieme issue du paragraphe 7.3.4, « une liste de candidats a trancher »).
+ *   NON_RATTACHE         tout le reste : precision au-dela de 50 m, rien a 50 m, troncon du telephone absent ou DEVANCE par un autre.
+ *                        L'observation est enregistree SANS troncon, a rattacher par un responsable. Rien n'est invente, et le serveur
+ *                        ne garde pas, sur la foi du telephone, un troncon qu'il classe second.
  *
  * Ce que le telephone proposait, ce que le serveur a vu, la decision et l'ecart sont conserves avec l'observation.
  *
@@ -41,8 +43,6 @@ export interface Arbitrage {
   tronconId: string | null;
   /** Vrai quand le troncon enregistre n'est pas celui que le telephone proposait. */
   ecart: boolean;
-  /** Vrai quand le troncon du telephone est garde alors qu'il n'est pas le premier candidat du serveur : a regarder a la validation. */
-  aVerifier: boolean;
   motif: string | null;
   confiance: number | null;
   pk: number | null;
@@ -85,7 +85,7 @@ export function arbitrer(
     premier: premier ? { tronconId: premier.candidat.tronconId, code: premier.candidat.code, distanceM: arrondi(premier.candidat.distanceM), qualite: premier.qualite, confiance: premier.confiance } : null,
     local: scoreLocal ? { rang: rangLocal + 1, distanceM: arrondi(scoreLocal.candidat.distanceM), qualite: scoreLocal.qualite, confiance: scoreLocal.confiance } : null,
   };
-  const rendre = (r: Pick<Arbitrage, "decision" | "tronconId" | "aVerifier" | "motif" | "confiance" | "pk">): Arbitrage => {
+  const rendre = (r: Pick<Arbitrage, "decision" | "tronconId" | "motif" | "confiance" | "pk">): Arbitrage => {
     const ecart = r.tronconId !== local.tronconId;
     return {
       ...r,
@@ -99,7 +99,6 @@ export function arbitrer(
         decision: r.decision,
         tronconId: r.tronconId,
         ecart,
-        aVerifier: r.aVerifier,
         motif: r.motif,
         arbitreLe: maintenant.toISOString(),
       },
@@ -111,34 +110,37 @@ export function arbitrer(
     const s = d.appariement;
     const candidat = candidats.find((c) => c.tronconId === s.tronconId);
     if (s.tronconId === local.tronconId || (candidat !== undefined && regionLocale !== null && candidat.regionId === regionLocale)) {
-      return rendre({ decision: "SERVEUR", tronconId: s.tronconId, aVerifier: false, motif: null, confiance: s.confiance, pk: s.pk });
+      return rendre({ decision: "SERVEUR", tronconId: s.tronconId, motif: null, confiance: s.confiance, pk: s.pk });
     }
     motifSansDesignation = "TRONCON_SERVEUR_AUTRE_REGION";
   }
 
   // Le serveur ne designe pas. Le troncon du telephone n'est garde que si la position est A PORTEE de son trace, sur la geometrie du
-  // serveur, avec une precision qui permet un rattachement : les deux seuils du noyau (50 m et 50 m).
+  // serveur, avec une precision qui permet un rattachement (les deux seuils du noyau : 50 m et 50 m), ET :
+  //   - soit l'agent l'a choisi parmi des candidats (c'est a lui de trancher une ambiguite) ;
+  //   - soit il est le PREMIER candidat du serveur, de qualite suffisante (0,35). Un troncon que le serveur classe second n'est pas
+  //     garde sur la foi du telephone : il deviendrait un lien ordinaire, et une proposition d'etat passerait sur une route douteuse.
   const aPortee = scoreLocal !== null
     && scoreLocal.candidat.distanceM <= DISTANCE_MAX_PAR_DEFAUT_M
     && incertitudeM <= PRECISION_MAX_RATTACHEMENT_M;
-  if (aPortee && scoreLocal) {
+  const choisi = local.origine === "CHOISI_PAR_L_AGENT";
+  const premier0 = rangLocal === 0 && scoreLocal !== null && scoreLocal.qualite >= CONFIANCE_MINIMALE;
+  if (aPortee && scoreLocal && (choisi || premier0)) {
     const { pk } = pkDeFraction(scoreLocal.candidat.fraction, scoreLocal.candidat.pkDebut, scoreLocal.candidat.pkFin);
     return rendre({
-      decision: local.origine === "CHOISI_PAR_L_AGENT" ? "CHOIX_AGENT_RETENU" : "LOCAL_RETENU",
-      tronconId: local.tronconId,
-      // Premier candidat du serveur, de qualite suffisante : rien a signaler. Sinon le validateur doit le voir.
-      aVerifier: !(rangLocal === 0 && scoreLocal.qualite >= CONFIANCE_MINIMALE),
-      motif: motifSansDesignation,
-      confiance: scoreLocal.confiance,
-      pk,
+      decision: choisi ? "CHOIX_AGENT_RETENU" : "LOCAL_RETENU",
+      tronconId: local.tronconId, motif: motifSansDesignation, confiance: scoreLocal.confiance, pk,
     });
   }
 
-  return rendre({
-    decision: "NON_RATTACHE", tronconId: null, aVerifier: true,
-    motif: scoreLocal === null ? "TRONCON_LOCAL_HORS_PORTEE" : (motifSansDesignation ?? "TRONCON_LOCAL_HORS_PORTEE"),
-    confiance: null, pk: null,
-  });
+  // Le motif designe la VRAIE cause, dans l'ordre du noyau : la precision d'abord, puis la portee, puis le rang.
+  let motif: string;
+  if (incertitudeM > PRECISION_MAX_RATTACHEMENT_M) motif = "PRECISION_INSUFFISANTE";
+  else if (motifSansDesignation === "TRONCON_SERVEUR_AUTRE_REGION") motif = motifSansDesignation;
+  else if (scoreLocal === null || scoreLocal.candidat.distanceM > DISTANCE_MAX_PAR_DEFAUT_M) motif = "TRONCON_LOCAL_HORS_PORTEE";
+  else if (rangLocal > 0) motif = "TRONCON_LOCAL_DEVANCE";
+  else motif = "QUALITE_INSUFFISANTE";
+  return rendre({ decision: "NON_RATTACHE", tronconId: null, motif, confiance: null, pk: null });
 }
 
 /** Nombre de candidats examines : le meme que `geo/appariement.ts`, plus le troncon du telephone s'il n'en fait pas partie. */

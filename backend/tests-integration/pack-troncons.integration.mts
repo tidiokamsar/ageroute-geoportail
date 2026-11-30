@@ -320,8 +320,8 @@ async function main() {
   verifier("E2 une proposition qui vise le troncon du TELEPHONE est refusee : 422 RELEVE_NON_RATTACHE (le rattachement du serveur fait foi)", surLocal.status === 422 && surLocal.body.code === "RELEVE_NON_RATTACHE", surLocal.body);
 
   const e3 = await pousser({ lat: 9.64, lon: -13.58998, precisionM: 10, tronconId: T1, rattachement: bloc(T1, { tronconPrecedentId: T1 }) });
-  verifier("E3 au carrefour de T1 et T1C, en suivant T1 : le serveur ne tranche pas seul, verifie que T1 est son premier candidat et le GARDE (LOCAL_RETENU, rien a verifier)",
-    e3.resultat?.rattachement?.decision === "LOCAL_RETENU" && e3.ligne.tronconId === T1 && e3.ligne.d?.aVerifier === false && e3.ligne.d.serveur.local.rang === 1, e3);
+  verifier("E3 au carrefour de T1 et T1C, en suivant T1 : le serveur ne tranche pas seul, verifie que T1 est son premier candidat et le GARDE (LOCAL_RETENU)",
+    e3.resultat?.rattachement?.decision === "LOCAL_RETENU" && e3.ligne.tronconId === T1 && e3.ligne.d?.ecart === false && e3.ligne.d.serveur.local.rang === 1, e3);
 
   const e4 = await pousser({ lat: 9.6427, lon: -13.595, tronconId: T1, rattachement: bloc(T1) });
   verifier("E4 position a 300 m de tout trace : NON rattachee (tronconId nul), ecart dit, la position et le point sont conserves ; aucun troncon invente",
@@ -337,6 +337,16 @@ async function main() {
 
   const e7 = await pousser({ lat: 9.64003, lon: -13.595, tronconId: T1, rattachement: bloc(T1c) });
   verifier("E7 bloc incoherent (troncon du bloc different de celui de l'observation) : REJETE PAYLOAD_INVALIDE:Observation, rien n'est ecrit", e7.resultat?.statut === "REJETE" && e7.resultat.motif === "PAYLOAD_INVALIDE:Observation" && e7.ligne === undefined, e7);
+
+  // T1D : une route parallele a T1, 30 m plus au nord. La position est a 12 m de T1D et a 18 m de T1.
+  const T1d = await mkTroncon("G1-T1D", R1, "LINESTRING(-13.60 9.64027, -13.58 9.64027)");
+  const e9 = await pousser({ lat: 9.64016, lon: -13.585, precisionM: 10, tronconId: T1, rattachement: bloc(T1) });
+  verifier("E9 le troncon du telephone (T1) est a portee mais DEVANCE par une route parallele (T1D) : le serveur ne le garde pas, l'observation n'est PAS rattachee, et les deux sont dans le detail",
+    e9.resultat?.rattachement?.decision === "NON_RATTACHE" && e9.resultat.rattachement.motif === "TRONCON_LOCAL_DEVANCE" && e9.ligne.tronconId === null
+    && e9.ligne.d?.local.tronconId === T1 && e9.ligne.d.serveur.premier.tronconId === T1d && e9.ligne.d.serveur.local.rang === 2, e9);
+  const e10 = await pousser({ lat: 9.64016, lon: -13.585, precisionM: 10, tronconId: T1, rattachement: bloc(T1, { origine: "CHOISI_PAR_L_AGENT" }) });
+  verifier("E10 au meme endroit, l'agent a CHOISI T1 parmi les candidats : son choix est garde (CHOIX_AGENT_RETENU), sans ecart",
+    e10.resultat?.rattachement?.decision === "CHOIX_AGENT_RETENU" && e10.ligne.tronconId === T1 && e10.ligne.o === "CHOISI_PAR_L_AGENT" && e10.resultat.rattachement.ecart === false, e10);
 
   const contrainte = await prisma.$executeRawUnsafe(`UPDATE observations SET "rattachementOrigine" = 'AUTRE' WHERE id = $1`, e1.id).then(() => false, () => true);
   const paire = await prisma.$executeRawUnsafe(`UPDATE observations SET "rattachementDetail" = NULL WHERE id = $1`, e1.id).then(() => false, () => true);

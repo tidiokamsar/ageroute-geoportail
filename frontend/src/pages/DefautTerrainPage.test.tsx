@@ -465,3 +465,92 @@ describe("Apercus des photos : revoques au verrou, recrees au deverrouillage, ja
     expect(nombreUrlsApercu()).toBe(0);
   });
 });
+
+describe("défaut pré-rempli depuis le bandeau « Vous êtes sur... » (lot G1)", () => {
+  const PRE = { tronconId: "troncon-1", tronconLibelle: "GN N0001 Conakry - Coyah", lat: 9.61234, lon: -13.62345, precisionM: 8 };
+
+  function rendreAvec(etat: unknown) {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, enabled: false } } });
+    return render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={[{ pathname: "/inspections/terrain/defauts", state: etat }]}><DefautTerrainPage /></MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+
+  async function remplirEtEnregistrer(user: ReturnType<typeof userEvent.setup>) {
+    await screen.findByRole("option", { name: /Nid-de-poule/ });
+    await user.type(screen.getByLabelText("Longueur *"), "2");
+    await user.type(screen.getByLabelText("Largeur *"), "1");
+    await user.type(screen.getByLabelText("Profondeur *"), "0.1");
+    await user.selectOptions(screen.getByLabelText("Gravité (1 à 4)"), "2");
+    await user.click(screen.getByRole("button", { name: "Enregistrer le défaut" }));
+    await waitFor(() => expect(h.ajoute).toHaveBeenCalledOnce());
+    return (h.ajoute.mock.calls[0][0] as { payload: Record<string, unknown> }).payload;
+  }
+
+  it("arrive avec la position ET le tronçon (état de navigation) : les deux partent ensemble, sans abscisse inventée", async () => {
+    const user = userEvent.setup({ delay: null });
+    rendreAvec({ tronconEnDirect: PRE });
+    expect(await screen.findByText(/Position capturée — précision ± 8 m/)).toBeInTheDocument();
+    const note = screen.getByText(/proposé par l'identification faite sur ce téléphone/);
+    expect(note).toHaveTextContent("Rattaché à GN N0001 Conakry - Coyah");
+    expect(note).toHaveTextContent("pour un défaut, le serveur ne le revérifie pas");
+    const payload = await remplirEtEnregistrer(user);
+    expect(payload).toMatchObject({ lat: 9.61234, lon: -13.62345, precisionM: 8, tronconId: "troncon-1" });
+    // Le tronçon vient d'une identification GPS : ni abscisse ni confiance ne sont fabriquées pour lui.
+    expect(payload).not.toHaveProperty("abscisseM");
+    expect(payload).not.toHaveProperty("confianceAppariement");
+    expect(payload).not.toHaveProperty("pk");
+  }, 15_000);
+
+  it("« Retirer le tronçon » : la position part seule", async () => {
+    const user = userEvent.setup({ delay: null });
+    rendreAvec({ tronconEnDirect: PRE });
+    await user.click(await screen.findByRole("button", { name: "Retirer le tronçon" }));
+    expect(screen.queryByText(/proposé par l'identification faite sur ce téléphone/)).not.toBeInTheDocument();
+    const payload = await remplirEtEnregistrer(user);
+    expect(payload).toMatchObject({ lat: 9.61234, lon: -13.62345 });
+    expect(payload).not.toHaveProperty("tronconId");
+  }, 15_000);
+
+  it("capturer une AUTRE position fait tomber le tronçon : il ne vaut que pour la position qui l'a désigné", async () => {
+    const user = userEvent.setup({ delay: null });
+    const getCurrentPosition = vi.fn((ok: (p: unknown) => void) => ok({ coords: { latitude: 9.7, longitude: -13.5, accuracy: 12 } }));
+    Object.defineProperty(navigator, "geolocation", { configurable: true, value: { getCurrentPosition, watchPosition: vi.fn(() => 1), clearWatch: vi.fn() } });
+    rendreAvec({ tronconEnDirect: PRE });
+    await screen.findByText(/proposé par l'identification faite sur ce téléphone/);
+    await user.click(screen.getByRole("button", { name: /Position capturée/ }));
+    expect(await screen.findByText(/Position capturée — précision ± 12 m/)).toBeInTheDocument();
+    expect(screen.queryByText(/proposé par l'identification faite sur ce téléphone/)).not.toBeInTheDocument();
+    const payload = await remplirEtEnregistrer(user);
+    expect(payload).toMatchObject({ lat: 9.7, lon: -13.5, precisionM: 12 });
+    expect(payload).not.toHaveProperty("tronconId");
+  }, 15_000);
+
+  it("position sans tronçon (route non référencée) : la position est reprise, aucun tronçon n'est inventé", async () => {
+    rendreAvec({ tronconEnDirect: { ...PRE, tronconId: null, tronconLibelle: null } });
+    expect(await screen.findByText(/Position capturée — précision ± 8 m/)).toBeInTheDocument();
+    expect(screen.queryByText(/proposé par l'identification faite sur ce téléphone/)).not.toBeInTheDocument();
+  });
+
+  it("précision inconnue : rien n'est repris, aucune précision n'est inventée", async () => {
+    rendreAvec({ tronconEnDirect: { ...PRE, precisionM: null } });
+    await screen.findByRole("option", { name: /Nid-de-poule/ });
+    expect(screen.getByRole("button", { name: "Capturer la position GPS" })).toBeInTheDocument();
+    expect(screen.queryByText(/Position capturée/)).not.toBeInTheDocument();
+  });
+
+  it("un état de navigation mal formé est ignoré", async () => {
+    rendreAvec({ tronconEnDirect: { tronconId: "troncon-1", lat: "9.6", lon: null } });
+    await screen.findByRole("option", { name: /Nid-de-poule/ });
+    expect(screen.queryByText(/Position capturée/)).not.toBeInTheDocument();
+  });
+
+  it("rien dans l'URL : l'écran s'ouvre sur son chemin nu, et le bandeau n'y répète pas le bouton « Défaut »", async () => {
+    rendreAvec({ tronconEnDirect: PRE });
+    await screen.findByRole("option", { name: /Nid-de-poule/ });
+    expect(screen.getByRole("region", { name: "Vous êtes sur" })).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Vous êtes sur" })).queryByRole("button", { name: "Défaut" })).not.toBeInTheDocument();
+  });
+});

@@ -25,7 +25,8 @@ import { RESUME_ABSENT, chargerIndexPack, etatPack, surChangementPack, verifierF
  * LE RESULTAT EST PROVISOIRE. Le serveur fait foi a l'envoi.
  */
 
-export type EtatGpsDirect = "RECHERCHE" | "ACTIF" | "REFUSE" | "INDISPONIBLE" | "SIGNAL_PERDU";
+/** `ARRETE` : l'ecran hote a arrete son suivi (geste de l'agent) ; le bandeau le dit au lieu d'annoncer une recherche sans fin. */
+export type EtatGpsDirect = "RECHERCHE" | "ACTIF" | "REFUSE" | "INDISPONIBLE" | "SIGNAL_PERDU" | "ARRETE";
 
 export interface OptionsTronconEnDirect {
   /** `undefined` : le hook suit le GPS lui-meme. Sinon la position de l'ecran hote (`null` : pas encore de position). */
@@ -40,6 +41,8 @@ export interface TronconEnDirect {
   position: PositionDirecte | null;
   identification: Identification | null;
   pack: ResumePack;
+  /** Faux tant que le stockage local n'a pas repondu : avant, on ne sait pas si le pack est absent, et on ne le dit pas. */
+  packLu: boolean;
   /** Version et empreinte du pack charge, pour les joindre a une saisie. */
   packCharge: { version: number; empreinte: string } | null;
   ouvrages: OuvrageAVenir[];
@@ -73,6 +76,7 @@ export function useTronconEnDirect(options: OptionsTronconEnDirect = {}): Tronco
   const [positionInterne, setPositionInterne] = useState<PositionDirecte | null>(null);
   const [charge, setCharge] = useState<PackCharge | null>(null);
   const [resume, setResume] = useState<ResumePack>(RESUME_ABSENT);
+  const [packLu, setPackLu] = useState(false);
   const [identification, setIdentification] = useState<Identification | null>(null);
   const [passages, setPassages] = useState<readonly Passage[]>([]);
   const [annonce, setAnnonce] = useState("");
@@ -91,6 +95,7 @@ export function useTronconEnDirect(options: OptionsTronconEnDirect = {}): Tronco
       if (!vivant) return;
       setCharge(c);
       setResume(r);
+      setPackLu(true);
     };
     void lire();
     const retirer = surChangementPack(() => { void lire(); });
@@ -156,9 +161,12 @@ export function useTronconEnDirect(options: OptionsTronconEnDirect = {}): Tronco
     const nouvelIndex = indexCalcule.current !== index;
     indexCalcule.current = index;
     if (nouvelIndex) { suivi.current = SUIVI_INITIAL; }
-    if (!position) { if (nouvelIndex) setIdentification(index ? null : { issue: "PACK_ABSENT" }); return; }
-    calculer(position, nouvelIndex);
-  }, [position, index, calculer]);
+    // Tant que le stockage local n'a pas repondu, rien n'est calcule : « pack absent » ne s'affiche que s'il l'est vraiment.
+    if (!packLu) return;
+    if (!position) { if (nouvelIndex) setIdentification(null); return; }
+    calculer(position, nouvelIndex || identification === null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `identification` n'est lue que pour forcer le PREMIER calcul apres la lecture du pack.
+  }, [position, index, calculer, packLu]);
 
   const choisir = useCallback((tronconId: string) => {
     suivi.current = choisirTroncon(index, suivi.current, tronconId);
@@ -192,7 +200,7 @@ export function useTronconEnDirect(options: OptionsTronconEnDirect = {}): Tronco
 
   // Objet STABLE tant que rien ne change : un ecran hote qui le recoit (`surChangement`) ne doit pas etre reveille a chaque rendu.
   return useMemo(
-    () => ({ gps, position, identification, pack: resume, packCharge, ouvrages, passages, annonce, choisir, retirerChoix: retirer, traceDe, positionOuvrage }),
-    [gps, position, identification, resume, packCharge, ouvrages, passages, annonce, choisir, retirer, traceDe, positionOuvrage],
+    () => ({ gps, position, identification, pack: resume, packLu, packCharge, ouvrages, passages, annonce, choisir, retirerChoix: retirer, traceDe, positionOuvrage }),
+    [gps, position, identification, resume, packLu, packCharge, ouvrages, passages, annonce, choisir, retirer, traceDe, positionOuvrage],
   );
 }

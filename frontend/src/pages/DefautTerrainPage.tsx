@@ -209,8 +209,10 @@ export function DefautTerrainPage() {
   const [tronconDirect, setTronconDirect] = useState<{ id: string; libelle: string } | null>(null);
   const [lieuDirect, setLieuDirect] = useState<PreRemplissageDefaut | null>(null);
   function appliquerLieuDirect(pre: PreRemplissageDefaut) {
+    // Une précision que l'appareil n'a pas annoncée n'est pas inventée : sans elle, rien n'est repris et l'agent capture sa position.
+    if (pre.precisionM === null) return;
     setModeLocalisation("gps");
-    setPosition({ lat: pre.lat, lon: pre.lon, precisionM: Math.max(1, Math.round(pre.precisionM ?? 1)) });
+    setPosition({ lat: pre.lat, lon: pre.lon, precisionM: Math.max(1, Math.round(pre.precisionM)) });
     setTronconDirect(pre.tronconId ? { id: pre.tronconId, libelle: pre.tronconLibelle ?? pre.tronconId } : null);
     setErreurGps("");
   }
@@ -219,7 +221,7 @@ export function DefautTerrainPage() {
     if (preRempli.current) return;
     preRempli.current = true;
     const pre = (location.state as Record<string, unknown> | null)?.[CLE_PRE_REMPLISSAGE_DEFAUT] as PreRemplissageDefaut | undefined;
-    if (pre && typeof pre.lat === "number" && typeof pre.lon === "number") appliquerLieuDirect(pre);
+    if (pre && typeof pre.lat === "number" && typeof pre.lon === "number" && (pre.precisionM === null || typeof pre.precisionM === "number")) appliquerLieuDirect(pre);
   }, [location.state]);
   const surTronconEnDirect = useCallback((info: InfoTronconEnDirect) => {
     const p = info.lieu.position;
@@ -636,11 +638,11 @@ export function DefautTerrainPage() {
               {position && <p className="mt-1 text-xs text-gray-500">{position.lat.toFixed(6)}, {position.lon.toFixed(6)}</p>}
               {tronconDirect && position && (
                 <p role="status" className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-gray-300 bg-gray-50 p-2 text-sm text-gray-900">
-                  Rattaché à <strong>{tronconDirect.libelle}</strong> (identification faite sur ce téléphone, provisoire).
+                  Rattaché à <strong>{tronconDirect.libelle}</strong>, proposé par l'identification faite sur ce téléphone. En enregistrant, vous le confirmez : pour un défaut, le serveur ne le revérifie pas.
                   <button type="button" onClick={() => setTronconDirect(null)} className="min-h-[44px] rounded-md border border-gray-400 bg-white px-3 text-sm font-medium hover:bg-gray-100">Retirer le tronçon</button>
                 </p>
               )}
-              {lieuDirect && (!position || position.lat !== lieuDirect.lat || position.lon !== lieuDirect.lon || (tronconDirect?.id ?? null) !== lieuDirect.tronconId) && (
+              {lieuDirect && lieuDirect.precisionM !== null && (!position || position.lat !== lieuDirect.lat || position.lon !== lieuDirect.lon || (tronconDirect?.id ?? null) !== lieuDirect.tronconId) && (
                 <Button type="button" variant="outline" onClick={() => appliquerLieuDirect(lieuDirect)} className="mt-2 min-h-[44px] w-full justify-center">
                   <MapPin className="h-4 w-4" /> {lieuDirect.tronconLibelle ? `Utiliser ma position et ${lieuDirect.tronconLibelle}` : "Utiliser ma position actuelle"}
                 </Button>

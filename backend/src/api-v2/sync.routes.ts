@@ -31,6 +31,17 @@ import { peutArbitrer, resolutionsPossibles } from "../field/conflits";
  * ce qui lui rend la main entre deux lots et lui permet d'afficher une progression.
  */
 
+/**
+ * Le bloc `rattachement` d'une observation (lot G1) est ce que le telephone PROPOSE a la creation : ce n'est pas une colonne.
+ * DEFENSE EN PROFONDEUR : le schema refuse deja ce bloc sur une modification (`PAYLOAD_LOCAL_INVALIDE` plus haut), et seules les
+ * modifications et suppressions se resolvent par la version locale. S'il arrivait quand meme jusqu'ici, il ne doit pas atteindre la
+ * requete d'ecriture. L'arbitrage du serveur n'est pas rejoue : c'est le responsable qui tranche.
+ */
+function sansRattachement(payload: Record<string, unknown>): Record<string, unknown> {
+  const { rattachement: _bloc, ...reste } = payload;
+  return reste;
+}
+
 export const syncV2Router = Router();
 
 export const LOT_MAX_OPERATIONS = 100;
@@ -398,7 +409,7 @@ syncV2Router.post("/resolve", requireAuth, requireModuleAccess("inspections"), a
 
         const donnees = operation.operation === "DELETE"
           ? { deletedAt: new Date(), version: { increment: 1 } }
-          : { ...preparationLocale!.payload, version: { increment: 1 } };
+          : { ...sansRattachement(preparationLocale!.payload), version: { increment: 1 } };
         const maj = await tx.observation.updateMany({
           where: {
             id: actuel.id,

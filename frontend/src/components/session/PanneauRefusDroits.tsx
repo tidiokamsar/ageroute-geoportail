@@ -10,6 +10,7 @@ import {
 import { LIBELLES_TYPE } from "../../lib/observationsTerrain";
 import { useOfflineSync } from "../../hooks/useOfflineSync";
 import { AlerteStockageLocal, messageStockageLocal } from "../AlerteStockageLocal";
+import { estErreurAccesFile } from "../../lib/compteCourant";
 import { Button } from "../ui/Button";
 
 /**
@@ -102,6 +103,9 @@ export function PanneauRefusDroits({ compteId, files = TOUTES_LES_FILES }: { com
   const [enCours, setEnCours] = useState<string | null>(null);
   // File illisible (coffre verrouille, aucun compte...) : dite, sans rejet non gere. Se leve a la prochaine lecture reussie.
   const [erreurLecture, setErreurLecture] = useState<string | null>(null);
+  // La file n'est pas LISIBLE maintenant (session locale verrouillee, aucun compte ouvert) : ce n'est pas une panne. Le compteur de la
+  // quarantaine, lui, se lit sans cle : c'est lui qui dit s'il y a quelque chose a montrer.
+  const [fileInaccessible, setFileInaccessible] = useState(false);
   // Renvoi refuse par le stockage ou echoue : dit, et conserve apres la relecture de la liste. Se leve au renvoi suivant.
   const [erreurRenvoi, setErreurRenvoi] = useState<string | null>(null);
 
@@ -141,8 +145,10 @@ export function PanneauRefusDroits({ compteId, files = TOUTES_LES_FILES }: { com
       ].sort((a, b) => b.date.localeCompare(a.date));
       setLignes(lues);
       setErreurLecture(null);
+      setFileInaccessible(false);
     } catch (e) {
       setLignes([]);
+      setFileInaccessible(estErreurAccesFile(e));
       setErreurLecture(messageStockageLocal(e) ?? "Les saisies refusées de ce téléphone n'ont pas pu être lues. Elles ne sont pas perdues.");
     }
   }, [compteId, cleFiles]);
@@ -168,13 +174,20 @@ export function PanneauRefusDroits({ compteId, files = TOUTES_LES_FILES }: { com
     await charger();
   }
 
-  if (lignes.length === 0 && retours.length === 0 && !erreurLecture && !erreurRenvoi) return null;
+  /**
+   * DEFAUT D3 DE L'ESSAI NAVIGATEUR (29/11/2026). Session locale verrouillee et AUCUNE saisie en quarantaine : le panneau affichait
+   * « Saisies refusées : droits modifiés (0) » avec son texte d'alerte, sur tout ecran qui le monte d'office. Faux et alarmant. Quand la
+   * file est seulement inaccessible, on s'en remet au compteur (lisible sans cle) : zero, rien n'est montre ; au moins une, le panneau
+   * reste, avec le geste a faire (le PIN), et sans annoncer « (0) ».
+   */
+  const rienAMontrer = lignes.length === 0 && retours.length === 0 && !erreurRenvoi;
+  if (rienAMontrer && (!erreurLecture || (fileInaccessible && (refusDroitsCount ?? 0) === 0))) return null;
 
   return (
     <section id="refus-droits" aria-labelledby="refus-droits-titre" className="space-y-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
       <h2 id="refus-droits-titre" className="flex items-center gap-2 font-semibold">
         <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
-        Saisies refusées : droits modifiés ({lignes.length})
+        Saisies refusées : droits modifiés{fileInaccessible ? "" : ` (${lignes.length})`}
       </h2>
       <p>
         Le serveur a refusé ces saisies parce que vos droits ont changé. Elles sont conservées sur ce téléphone et ne sont jamais

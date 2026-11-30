@@ -305,7 +305,7 @@ function refuser(r: RefusPerimetre): never {
  * Le pack, ou une page du pack. `regionsDuCompte` : `null` pour un compte national.
  *
  * Tout se lit dans UNE transaction en lecture, avec un delai pose DANS la base (`statement_timeout`) : une region tres dense ne peut
- * pas occuper une connexion indefiniment. Le JIT est coupe pour la transaction (meme constat que `projets-voirie/bd.ts`).
+ * pas occuper une connexion indefiniment. Le JIT est coupe pour la transaction : il estime mal le cout des requetes PostGIS et peut compiler plus longtemps qu'il n'execute.
  */
 export async function lirePack(compte: Compte, regionsDuCompte: readonly number[] | null, o: OptionsPack): Promise<ReponsePack> {
   return prisma.$transaction(async (tx) => {
