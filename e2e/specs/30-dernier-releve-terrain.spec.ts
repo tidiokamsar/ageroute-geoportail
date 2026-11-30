@@ -154,14 +154,11 @@ test("1b. un responsable confirme le rattachement au troncon", async ({ ouvrirPr
 });
 
 /**
- * DEFAUT BLOQUANT (essai du 29/11/2026) : une observation creee par l'application n'a pas d'epingle sur la carte.
- * Reproduction : 1a puis 1b ci-dessus (observation avec GPS, envoyee par POST /api/v2/sync/push, rattachee a un troncon), puis
- * `SELECT lat, lon, geom FROM observations` : lat et lon sont remplis, geom est NULL. backend/src/field/sync.service.ts
- * (tx.observation.create, vers la ligne 651) ne pose jamais geom (il le fait pour les defauts, setPointGeom("defauts", ...)).
- * backend/src/terrain/carte.service.ts exige o."geom" IS NOT NULL : l'observation n'apparait ni en epingle ni dans la liste de la
- * vue ; dernier-releve.service.ts l'exclut aussi des candidats « a confirmer ». /sync/push est le seul chemin de creation.
+ * Defaut D1 de l'essai du 29/11/2026, corrige : le serveur pose desormais le point (geom) d'une observation recue par
+ * POST /api/v2/sync/push (synchroniserGeomObservation, backend/src/lib/geo.ts) ; la migration 20261105200000 rattrape les
+ * observations deja recues. Avant la correction, lat et lon etaient remplis et geom restait NULL : aucune epingle sur la carte.
  */
-test.fixme("DEFAUT : l'observation envoyee par l'application apparait sur la carte", async ({ ouvrirProfil, run }) => {
+test("1b bis. l'observation envoyee par l'application apparait sur la carte (defaut D1 corrige)", async ({ ouvrirProfil, run }) => {
   const [o] = await requete<{ avecGeom: boolean }>(`SELECT geom IS NOT NULL AS "avecGeom" FROM observations WHERE description LIKE 'Relev%'`);
   expect(o.avecGeom).toBe(true);
   const { page } = await ouvrirProfil();
@@ -170,13 +167,14 @@ test.fixme("DEFAUT : l'observation envoyee par l'application apparait sur la car
   await expect(page.locator('.leaflet-marker-icon.bdri-releve-epingle[title*="1 photo"]')).toHaveCount(1);
 });
 
-test("1b bis. constat du defaut, puis CONTOURNEMENT de semis pour poursuivre l'essai", async () => {
-  const lire = () => requete<{ lat: number | null; lon: number | null; avecGeom: boolean }>(
-    `SELECT lat, lon, geom IS NOT NULL AS "avecGeom" FROM observations WHERE description LIKE 'Relev%'`);
-  console.log("Observation telle qu'ecrite par le serveur :", JSON.stringify((await lire())[0]));
-  // CONTOURNEMENT, PAS UNE CORRECTION : on pose en base le geom que le serveur aurait du poser, sinon rien de la suite n'est essayable.
-  await requete(`UPDATE observations SET geom = ST_SetSRID(ST_MakePoint(lon, lat), 4326) WHERE geom IS NULL AND lat IS NOT NULL AND description LIKE 'Relev%'`);
-  expect((await lire())[0].avecGeom).toBe(true);
+test("1b ter. le serveur a pose lui-meme le point de l'observation, sans contournement", async () => {
+  const [o] = await requete<{ lat: number | null; lon: number | null; avecGeom: boolean; ecart: number | null }>(
+    `SELECT lat, lon, geom IS NOT NULL AS "avecGeom",
+            ST_Distance(geom::geography, ST_SetSRID(ST_MakePoint(lon, lat), 4326)::geography) AS ecart
+       FROM observations WHERE description LIKE 'Relev%'`);
+  expect(o.lat).not.toBeNull();
+  expect(o.avecGeom).toBe(true);
+  expect(Number(o.ecart)).toBeLessThan(0.01);
 });
 
 test("1c. la carte montre l'epingle, le volet, puis le constat MAUVAIS non valide", async ({ ouvrirProfil, run }) => {
