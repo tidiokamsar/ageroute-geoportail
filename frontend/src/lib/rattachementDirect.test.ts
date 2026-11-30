@@ -88,6 +88,10 @@ describe("ce que le validateur lit", () => {
     [{ rattachementOrigine: "CHOISI_PAR_L_AGENT", rattachementDetail: { decision: "CHOIX_AGENT_RETENU", ecart: false } }, /choisi par l'agent parmi plusieurs candidats.*gardé ce choix/],
     [{ rattachementOrigine: "LOCAL_PROVISOIRE", rattachementDetail: { decision: "NON_RATTACHE", ecart: true, motif: "TRONCON_LOCAL_DEVANCE" } }, /n'a pas retenu \(un autre tronçon est plus plausible.*rattachée à aucun tronçon/],
     [{ rattachementOrigine: "LOCAL_PROVISOIRE", rattachementDetail: { decision: "NON_RATTACHE", ecart: true, motif: "INCONNU" } }, /n'a pas retenu : l'observation n'est rattachée à aucun tronçon/],
+    // Revue du lot (M3) : un tronçon déclaré « choisi par l'agent » ne tient pas contre une désignation franche du serveur.
+    [{ rattachementOrigine: "CHOISI_PAR_L_AGENT", rattachementDetail: { decision: "NON_RATTACHE", ecart: true, motif: "TRONCON_SERVEUR_AUTRE_REGION" } }, /n'a pas retenu \(le serveur désigne un autre tronçon, situé dans une autre région\).*rattachée à aucun tronçon/],
+    // Revue du lot (m3) : le même motif couvre un tronçon que le serveur ne connaît plus.
+    [{ rattachementOrigine: "LOCAL_PROVISOIRE", rattachementDetail: { decision: "NON_RATTACHE", ecart: true, motif: "TRONCON_LOCAL_HORS_PORTEE" } }, /à plus de 50 m de ce tronçon sur la géométrie du serveur, ou ce tronçon n'y existe plus/],
     [{ rattachementOrigine: "LOCAL_PROVISOIRE", rattachementDetail: "illisible" }, /n'est pas lisible/],
   ])("dit l'origine et la decision du serveur (%#)", (o, attendu) => {
     expect(phraseRattachementDirect(o)).toMatch(attendu);

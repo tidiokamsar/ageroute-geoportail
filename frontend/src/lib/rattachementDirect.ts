@@ -8,10 +8,12 @@
 
 const MOTIFS: Record<string, string> = {
   PRECISION_INSUFFISANTE: "la précision GPS dépassait 50 m",
-  TRONCON_LOCAL_HORS_PORTEE: "la position est à plus de 50 m de ce tronçon sur la géométrie du serveur",
+  TRONCON_LOCAL_HORS_PORTEE: "la position est à plus de 50 m de ce tronçon sur la géométrie du serveur, ou ce tronçon n'y existe plus",
   TRONCON_LOCAL_DEVANCE: "un autre tronçon est plus plausible pour le serveur, sans être certain",
   QUALITE_INSUFFISANTE: "la position ou le cap ne concordent pas assez avec ce tronçon",
-  TRONCON_SERVEUR_AUTRE_REGION: "le tronçon le plus plausible est dans une autre région",
+  // Le serveur désigne FRANCHEMENT un autre tronçon, qu'il n'adopte pas hors de la région de la saisie : y compris contre un tronçon
+  // déclaré « choisi par l'agent » (revue du lot, M3).
+  TRONCON_SERVEUR_AUTRE_REGION: "le serveur désigne un autre tronçon, situé dans une autre région",
 };
 
 export interface RattachementLu {

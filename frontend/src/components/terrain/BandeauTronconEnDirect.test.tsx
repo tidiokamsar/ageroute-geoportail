@@ -103,7 +103,10 @@ function poserPack(troncons: TronconPack[] = [A, C, E], resume: Partial<ResumePa
 let succes: ((p: GeolocationPosition) => void) | null = null;
 let echec: ((e: GeolocationPositionError) => void) | null = null;
 let veillesOuvertes = 0;
-let horloge = Date.parse("2026-11-30T09:00:00.000Z");
+// L'horloge du faux GPS part de l'heure REELLE, a chaque test. Elle etait fixee au 30/11/2026 a 9 h : la saisie directe compare
+// l'horodatage de la position a `Date.now()`, et des que l'heure reelle a depasse cette date, la position est devenue « ancienne »
+// (mention ajoutee a la description du constat) : le test « Constat » echouait pour toujours. Trouve le 30/11 au soir.
+let horloge = Date.now();
 
 function installerGps() {
   succes = null; echec = null; veillesOuvertes = 0;
@@ -149,6 +152,7 @@ const bandeau = () => screen.getByRole("region", { name: "Vous êtes sur" });
 const nomAffiche = () => screen.getByTestId("troncon-en-direct-nom").textContent;
 
 beforeEach(() => {
+  horloge = Date.now();
   h.index = null; h.resume = null; h.telechargements = []; h.issueTelechargement = null; h.observations = []; h.propositions = []; h.enFile = [];
   h.echecObservation = null; h.dernierReleve = null; h.synchronisations = 0; h.ecouteursPack.clear(); h.abonnesFile.clear(); h.attentePack = null;
   vi.clearAllMocks();
@@ -452,7 +456,7 @@ describe("saisie directe", () => {
     await rendre({ missionId: "8f14e45f-ceea-467f-a8f1-7f0d3a2b9c11" });
     await position(9.50002, -13.505);
     await position(9.50002, -13.5048);
-    fireEvent.click(screen.getByRole("button", { name: "État" }));
+    fireEvent.click(await screen.findByRole("button", { name: "État" }));
     const choix = ["Bon", "Moyen", "Mauvais", "Critique"].map((n) => screen.getByRole("button", { name: n }));
     for (const c of choix) expect(c).toHaveAttribute("aria-pressed", "false");
     const confirmer = screen.getByRole("button", { name: "Choisissez un état" });
@@ -497,7 +501,7 @@ describe("saisie directe", () => {
     await rendre();
     await position(9.50013, -13.505, { precision: 10 });
     fireEvent.click(screen.getByRole("button", { name: /GN A, Route A/ }));
-    fireEvent.click(screen.getByRole("button", { name: "État" }));
+    fireEvent.click(await screen.findByRole("button", { name: "État" }));
     fireEvent.click(screen.getByRole("button", { name: "Critique" }));
     fireEvent.click(screen.getByRole("button", { name: "Enregistrer « Critique » pour GN A" }));
     await waitFor(() => expect(h.propositions).toHaveLength(1));
@@ -508,7 +512,7 @@ describe("saisie directe", () => {
     poserPack();
     await rendre();
     await position(9.50002, -13.505);
-    fireEvent.click(screen.getByRole("button", { name: "État" }));
+    fireEvent.click(await screen.findByRole("button", { name: "État" }));
     fireEvent.click(screen.getByRole("button", { name: "Bon" }));
     fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
     expect(h.observations).toHaveLength(0);
@@ -521,7 +525,7 @@ describe("saisie directe", () => {
     h.echecObservation = new ErreurStockageLocal("COFFRE_VERROUILLE");
     await rendre();
     await position(9.50002, -13.505);
-    fireEvent.click(screen.getByRole("button", { name: "État" }));
+    fireEvent.click(await screen.findByRole("button", { name: "État" }));
     fireEvent.click(screen.getByRole("button", { name: "Moyen" }));
     fireEvent.click(screen.getByRole("button", { name: "Enregistrer « Moyen » pour GN A" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Déverrouillez avec votre PIN pour enregistrer.");
@@ -571,7 +575,7 @@ describe("saisie directe", () => {
     poserPack();
     await rendre();
     await position(9.50002, -13.505);
-    fireEvent.click(screen.getByRole("button", { name: "Constat" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Constat" }));
     expect(screen.getByText(/Rattachée à GN A \(provisoire : le serveur confirme à l'envoi\)/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Assainissement" }));
     fireEvent.click(screen.getByRole("button", { name: "Forte" }));
@@ -586,7 +590,7 @@ describe("saisie directe", () => {
     poserPack();
     await rendre();
     await position(9.50002, -13.505);
-    fireEvent.click(screen.getByRole("button", { name: "Défaut" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Défaut" }));
     const d = screen.getByTestId("destination");
     expect(d.textContent).toMatch(/^\/inspections\/terrain\/defauts /);
     const etat = JSON.parse((d.textContent ?? "").replace(/^\S+ /, ""));

@@ -53,7 +53,9 @@ function poserPack() {
 }
 
 let succes: ((p: unknown) => void) | null = null;
-let horloge = Date.parse("2026-11-30T09:00:00.000Z");
+// Heure REELLE, relue a chaque test : une date fixe rend « ancienne » toute position des que l'heure reelle la depasse
+// (voir `BandeauTronconEnDirect.test.tsx`).
+let horloge = Date.now();
 async function position(lat: number, lon: number, precision = 8) {
   horloge += 2000;
   await act(async () => {
@@ -63,6 +65,7 @@ async function position(lat: number, lon: number, precision = 8) {
 }
 
 beforeEach(() => {
+  horloge = Date.now();
   h.pack = null; h.inspections = []; h.get.mockReset(); h.post.mockReset(); succes = null;
   Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
   Object.defineProperty(navigator, "geolocation", {
