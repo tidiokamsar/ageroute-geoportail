@@ -201,7 +201,7 @@ function Corps({ direct, constatLocal, releve }: { direct: TronconEnDirect; cons
           <p className="mt-1 text-sm text-gray-800">
             À {metres(t.abscisseM)} du début{t.pk !== null ? ` (PK ${t.pk.toFixed(3).replace(".", ",")})` : ""}, à {metres(t.distanceM)} du tracé. GPS {precision}.
             {id.motif === "CONTINUITE" && " Tronçon maintenu le long du parcours."}
-            {gps === "SIGNAL_PERDU" && " Signal GPS perdu : cette position n'est plus à jour."}
+            {gps === "SIGNAL_PERDU" && " Signal GPS perdu : cette position n'est plus à jour, et « État » attend le retour du signal."}
           </p>
           {id.motif === "CHOISI_PAR_L_AGENT" && (
             <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-gray-900">
@@ -246,8 +246,12 @@ export function BandeauTronconEnDirect({ userId, missionId, positionExterne, gps
   const releve = useDernierReleve(tronconId);
   const ecarts = useEcarts();
   // Suivi arrêté : la dernière position n'est plus la position de l'agent, aucune saisie ne s'y rattache.
+  // Signal perdu : la dernière position est gardée (une photo ou un constat peuvent encore la porter), mais le tronçon n'est plus
+  // affirmé sur une position qui date : « État », qui vise un tronçon, attend le retour du signal.
   const lieu = useMemo(
-    () => (direct.gps === "ARRETE" ? lieuDepuis(null, null, null) : lieuDepuis(id, direct.position, direct.packCharge)),
+    () => (direct.gps === "ARRETE" ? lieuDepuis(null, null, null)
+      : direct.gps === "SIGNAL_PERDU" ? lieuDepuis(null, direct.position, null)
+      : lieuDepuis(id, direct.position, direct.packCharge)),
     [id, direct.position, direct.packCharge, direct.gps],
   );
 

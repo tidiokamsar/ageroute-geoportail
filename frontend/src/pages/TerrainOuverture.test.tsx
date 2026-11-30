@@ -137,7 +137,7 @@ describe("A1 : chaque cause d'echec de position dit un geste different, et chacu
     await waitFor(() => expect(screen.getByText(/Autorisation refusée/)).toBeInTheDocument());
     await localiser(user);                                         // second essai, apres reglage du navigateur
     expect(h.veilles).toBe(2);
-    h.succes?.(position(9.5, -13.7));
+    await act(async () => { h.succes?.(position(9.5, -13.7)); });
     await waitFor(() => expect(screen.queryByText(/Autorisation refusée/)).not.toBeInTheDocument());
     expect(screen.getByText("9.500000")).toBeInTheDocument();
   });
@@ -149,7 +149,7 @@ describe("A1 : chaque cause d'echec de position dit un geste different, et chacu
     await waitFor(() => expect(screen.getByText(/Signal introuvable/)).toBeInTheDocument());
     expect(screen.getAllByText(/Sortez à découvert/).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole("button", { name: /Arrêter le suivi/ })).toBeInTheDocument();   // elle continue de chercher
-    h.succes?.(position(9.5, -13.7, 12));
+    await act(async () => { h.succes?.(position(9.5, -13.7, 12)); });
     await waitFor(() => expect(screen.queryByText(/Signal introuvable/)).not.toBeInTheDocument());
   });
 
@@ -157,7 +157,7 @@ describe("A1 : chaque cause d'echec de position dit un geste different, et chacu
     const { user } = await ouvrir();
     await localiser(user);
     expect(screen.getAllByText(/Recherche du signal/).length).toBeGreaterThanOrEqual(1);
-    h.succes?.(position(9.5, -13.7));
+    await act(async () => { h.succes?.(position(9.5, -13.7)); });
     await waitFor(() => expect(screen.queryByText(/Recherche du signal/)).not.toBeInTheDocument());
   });
 });
@@ -166,8 +166,8 @@ describe("A1 : la precision est affichee, avec son evolution", () => {
   it("montre la precision annoncee, et « s'ameliore » quand l'incertitude diminue", async () => {
     const { user } = await ouvrir();
     await localiser(user);
-    h.succes?.(position(9.5, -13.7, 60, 1_000));
-    h.succes?.(position(9.5, -13.7, 8, 2_000));
+    await act(async () => { h.succes?.(position(9.5, -13.7, 60, 1_000)); });
+    await act(async () => { h.succes?.(position(9.5, -13.7, 8, 2_000)); });
     await waitFor(() => expect(screen.getByText("8 m")).toBeInTheDocument());
     expect(screen.getByText(/s'améliore/)).toBeInTheDocument();
   });
@@ -175,8 +175,8 @@ describe("A1 : la precision est affichee, avec son evolution", () => {
   it("dit « se degrade » quand l'incertitude augmente (l'agent entre dans un batiment)", async () => {
     const { user } = await ouvrir();
     await localiser(user);
-    h.succes?.(position(9.5, -13.7, 6, 1_000));
-    h.succes?.(position(9.5, -13.7, 70, 2_000));
+    await act(async () => { h.succes?.(position(9.5, -13.7, 6, 1_000)); });
+    await act(async () => { h.succes?.(position(9.5, -13.7, 70, 2_000)); });
     await waitFor(() => expect(screen.getByText(/se dégrade/)).toBeInTheDocument());
   });
 });
@@ -185,7 +185,7 @@ describe("A1 : le contexte est demande au bon moment, avec ce que l'appareil a v
   it("interroge le serveur deux secondes apres le premier point, avec la position ET la precision", async () => {
     const { user } = await ouvrir();
     await localiser(user);
-    h.succes?.(position(9.5, -13.7, 7));
+    await act(async () => { h.succes?.(position(9.5, -13.7, 7)); });
     expect(appelsContexte()).toHaveLength(0);                      // pas de requete par point GPS
     await vi.advanceTimersByTimeAsync(2_500);
     await waitFor(() => expect(appelsContexte()).toHaveLength(1));
@@ -225,7 +225,7 @@ describe("A1 : ouvert SANS reseau, le GPS fonctionne et rien n'est perdu", () =>
     h.get.mockImplementation(async () => { throw erreurReseau(); });
     const { user } = await ouvrir();
     await localiser(user);
-    h.succes?.(position(9.5, -13.7, 9));
+    await act(async () => { h.succes?.(position(9.5, -13.7, 9)); });
     await waitFor(() => expect(screen.getByText("9.500000")).toBeInTheDocument());
     expect(screen.getByText("9 m")).toBeInTheDocument();
   });
@@ -234,7 +234,7 @@ describe("A1 : ouvert SANS reseau, le GPS fonctionne et rien n'est perdu", () =>
     h.get.mockImplementation(async (url: string) => { if (url.includes("/v2/referentiels")) return { data: REFS }; throw erreurReseau(); });
     const { user } = await ouvrir();
     await localiser(user);
-    h.succes?.(position(9.5, -13.7, 9));
+    await act(async () => { h.succes?.(position(9.5, -13.7, 9)); });
     await vi.advanceTimersByTimeAsync(2_500);
     await waitFor(() => expect(h.toasts.join()).toContain("Contexte indisponible. La position brute reste conservée."));
     expect(screen.getByText("9.500000")).toBeInTheDocument();      // la position n'a pas disparu
@@ -250,12 +250,12 @@ describe("A1 : ouvert SANS reseau, le GPS fonctionne et rien n'est perdu", () =>
     });
     const { user } = await ouvrir();
     await localiser(user);
-    h.succes?.(position(9.5, -13.7, 5, 1_000));
+    await act(async () => { h.succes?.(position(9.5, -13.7, 5, 1_000)); });
     await vi.advanceTimersByTimeAsync(2_500);
     await waitFor(() => expect(appelsContexte()).toHaveLength(1));
     expect(screen.queryByText("GN N0001 3-1216")).not.toBeInTheDocument();
     reseau = true;
-    h.succes?.(position(9.5002, -13.7, 5, 4_000));                 // le point suivant, apres un vrai deplacement
+    await act(async () => { h.succes?.(position(9.5002, -13.7, 5, 4_000)); });                 // le point suivant, apres un vrai deplacement
     await vi.advanceTimersByTimeAsync(2_500);
     await waitFor(() => expect(screen.getByText("GN N0001 3-1216")).toBeInTheDocument());
   });

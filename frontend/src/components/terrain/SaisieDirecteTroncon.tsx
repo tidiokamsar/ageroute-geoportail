@@ -42,6 +42,10 @@ interface Props {
 
 const BOUTON = "inline-flex min-h-[48px] flex-1 basis-32 items-center justify-center gap-2 rounded-lg border-2 border-navy bg-white px-3 py-2 text-base font-semibold text-navy hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold disabled:border-gray-300 disabled:text-gray-500";
 
+// Deux apparences d'un bouton d'état, chacune avec SON fond et SA couleur de texte (blanc sur bleu nuit, gris foncé sur blanc).
+const CHOIX_RETENU = "border-navy bg-navy text-white";
+const CHOIX_LIBRE = "border-gray-400 bg-white text-gray-900 hover:bg-gray-50";
+
 export function SaisieDirecteTroncon({ lieu, userId, missionId, sansConstat, sansDefaut }: Props) {
   const navigate = useNavigate();
   const idPhoto = useId();
@@ -147,7 +151,7 @@ export function SaisieDirecteTroncon({ lieu, userId, missionId, sansConstat, san
             {ETATS_PROPOSABLES.map((e) => (
               <button
                 key={e} type="button" aria-pressed={choix === e} onClick={() => setChoix(e)}
-                className={`min-h-[56px] rounded-lg border-2 px-2 text-base font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-gold ${choix === e ? "border-navy bg-navy text-white" : "border-gray-400 bg-white text-gray-900 hover:bg-gray-50"}`}
+                className={`min-h-[56px] rounded-lg border-2 px-2 text-base font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-gold ${choix === e ? CHOIX_RETENU : CHOIX_LIBRE}`}
               >
                 {choix === e ? LIBELLE_ETAT_DIRECT[e] : <ValeurChamp champ="etat" valeur={e} />}
               </button>

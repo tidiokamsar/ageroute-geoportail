@@ -387,6 +387,27 @@ describe("le long du parcours", () => {
     expect(nomAffiche()).toBe("GN A · Route A");
   });
 
+  it("signal GPS perdu après un tronçon trouvé : le tronçon reste affiché comme DERNIÈRE position, mais « État » attend le retour du signal", async () => {
+    poserPack();
+    await rendre();
+    await position(9.50002, -13.505);
+    expect(screen.getByRole("button", { name: "État" })).toBeEnabled();
+    // Code 2 : position indisponible (pas un refus). La veille reste ouverte, le signal peut revenir.
+    await act(async () => { echec?.({ code: 2, message: "indisponible" } as GeolocationPositionError); });
+    expect(veillesOuvertes).toBe(1);
+    expect(screen.getByText(/Signal GPS perdu : cette position n'est plus à jour, et « État » attend le retour du signal\./)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "État" })).toBeDisabled();
+    // Une photo peut encore porter la dernière position connue, sans tronçon affirmé.
+    fireEvent.change(screen.getByLabelText("Photo"), { target: { files: [new File([new Uint8Array([1, 2])], "p.png", { type: "image/png" })] } });
+    await waitFor(() => expect(h.observations).toHaveLength(1));
+    expect((h.observations[0] as PendingObservation).payload.rattachement).toBeUndefined();
+    expect((h.observations[0] as PendingObservation).payload.tronconId).toBeUndefined();
+    // Le signal revient : tout reprend.
+    await position(9.50002, -13.5048);
+    expect(screen.getByRole("button", { name: "État" })).toBeEnabled();
+    expect(screen.queryByText(/Signal GPS perdu/)).not.toBeInTheDocument();
+  });
+
   it("au démontage, la veille GPS est fermée", async () => {
     poserPack();
     const r = await rendre();
