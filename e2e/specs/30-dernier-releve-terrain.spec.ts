@@ -486,13 +486,10 @@ test("2c. un autre responsable valide : l'officiel change, le marquage disparait
 });
 
 /**
- * DEFAUT (essai du 29/11/2026) : message faux sur la carte. Reproduction : n'importe quel compte (agent ou gestionnaire) ouvre
- * /geoportail apres un chargement de page : la session locale est verrouillee, et la rubrique « Releves terrain » affiche un cadre
- * ambre « Saisies refusees : droits modifies (0), puis « Le serveur a refuse ces saisies parce que vos droits ont change... » alors qu'aucune
- * saisie n'existe. Cause : PanneauRefusDroits (files=["misesAJour"]) se monte des qu'une erreur de lecture existe, et la file verrouillee
- * en est une. Le cadre n'offre ni bouton de deverrouillage ni action utile.
+ * Defaut D3 de l'essai du 29/11/2026, corrige par le lot G1 : apres un chargement de page, la session locale verrouillee ne fait plus
+ * afficher le cadre « Saisies refusees : droits modifies (0) » dans la rubrique « Releves terrain » quand aucune saisie n'est refusee.
  */
-test.fixme("DEFAUT : pas de « Saisies refusees : droits modifies (0) » quand aucune saisie n'est refusee", async ({ ouvrirProfil, run }) => {
+test("3. pas de « Saisies refusees : droits modifies (0) » quand aucune saisie n'est refusee (defaut D3 corrige)", async ({ ouvrirProfil, run }) => {
   const { page } = await ouvrirProfil();
   await seConnecter(page, run.comptes.agentA);
   await page.goto(CARTE);
