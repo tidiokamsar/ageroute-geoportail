@@ -168,6 +168,12 @@ export interface DepsControleur {
   /** Appele apres chaque ouverture reussie : relever le compteur de la file, relancer l'envoi. */
   readonly apresDeverrouillage?: () => void;
   readonly effacer?: (options: Parameters<typeof effacerDonneesLocales>[0]) => Promise<ResultatEffacement>;
+  /**
+   * Appele quand l'AGENT demande a se deconnecter (pas a un verrou d'inactivite ni a une expiration), avec l'empreinte du compte qui
+   * sort. Sert a retirer de l'appareil ce qui se retelecharge et n'a pas a survivre au compte : le pack geographique du « troncon en
+   * direct » (lot G1). La deconnexion, elle, n'efface toujours AUCUNE saisie.
+   */
+  readonly apresDeconnexion?: (empreinte: string) => void;
   readonly enLigneNavigateur?: () => boolean;
   /** Periode du nouvel essai de reseau tant qu'on est hors ligne. 0 : aucun. */
   readonly retourReseauMs?: number;
@@ -1215,6 +1221,17 @@ export class ControleurSession {
    * verrou local immediat et drapeau « deconnexion en attente », rejoue au retour du reseau.
    */
   async deconnecter(options: { tous?: boolean } = {}): Promise<DecisionDeconnexion> {
+    // Releve AVANT toute transition : la fin de session oublie le compte.
+    const empreinteSortante = this.empreinte;
+    try {
+      return await this.deconnecterSansNettoyage(options);
+    } finally {
+      // Demande explicite de l'agent, reseau joint ou non : les donnees de reference retelechargeables quittent l'appareil.
+      if (empreinteSortante !== null) { try { this.deps.apresDeconnexion?.(empreinteSortante); } catch { /* information seulement */ } }
+    }
+  }
+
+  private async deconnecterSansNettoyage(options: { tous?: boolean } = {}): Promise<DecisionDeconnexion> {
     let comptes: ComptesFile | undefined;
     try { comptes = await this.deps.decompteFile(); } catch { comptes = undefined; }
     const joint = await this.deps.serveur.deconnexion(options.tous === true);

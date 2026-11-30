@@ -7,7 +7,7 @@
  * REGLES
  *   1. AUCUN parametre de compte : la fonction vise `compteCourant()` et rien d'autre. Un autre compte du telephone n'est
  *      atteignable par aucune API (ses bases portent un autre nom, ses cles un autre prefixe, son coffre une autre cle).
- *      Les noms supprimes sont TOUS derives de l'empreinte du compte courant (`nomBaseOffline`, `nomBaseRoulage`,
+ *      Les noms supprimes sont TOUS derives de l'empreinte du compte courant (`nomBaseOffline`, `nomBaseRoulage`, `nomBasePack`,
  *      `prefixeLocalStorage`) ; rien n'est supprime « par motif ».
  *   2. REFUS (retour type, aucune exception) tant que `decisionSuppressionLocale(decompte)` dit non : saisie en attente,
  *      en erreur, abandonnee, en conflit, photo en file, releve non confirme, decompte illisible. Dans le doute, on garde.
@@ -21,7 +21,7 @@
  * L'indice de dernier compte (`bdri.indiceComptes`, hors prefixe : il doit etre lisible avant de savoir quel compte ouvrir)
  * vit aussi ici, car son seul autre usage est d'etre efface a la deconnexion, a la fermeture et a l'effacement.
  */
-import { cleAppartientAuCompte, nomBaseMisesAJour, nomBaseOffline, nomBaseRoulage, prefixeLocalStorage } from "../session/compteLocal";
+import { cleAppartientAuCompte, nomBaseMisesAJour, nomBaseOffline, nomBasePack, nomBaseRoulage, prefixeLocalStorage } from "../session/compteLocal";
 import { creerJournal, NOM_CLE_JOURNAL, type StockageTexte } from "../session/journalEvenementsLocaux";
 import type { ComptesFile, DecisionSuppression } from "../session/politiqueDeconnexion";
 import { decisionSuppressionLocale } from "../session/politiqueDeconnexion";
@@ -156,7 +156,8 @@ export async function supprimerStockageDuCompte(empreinte: string, port: PortSup
   const delai = port.delaiBloqueMs ?? 5000;
   const bases: string[] = [];
   if (idb !== null) {
-    for (const nom of [nomBaseOffline(empreinte), nomBaseRoulage(empreinte), nomBaseMisesAJour(empreinte)]) {
+    // Le pack geographique (lot G1) part avec le reste : des donnees de reference d'un compte ne restent pas sur un telephone efface.
+    for (const nom of [nomBaseOffline(empreinte), nomBaseRoulage(empreinte), nomBaseMisesAJour(empreinte), nomBasePack(empreinte)]) {
       await supprimerBase(idb, nom, delai);
       bases.push(nom);
     }

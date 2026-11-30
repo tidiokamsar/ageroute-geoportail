@@ -80,6 +80,16 @@ export function nomBaseMisesAJour(empreinte: string): string {
   return `bdri-maj-${exigerEmpreinte(empreinte)}`;
 }
 
+/**
+ * Base SEPAREE du pack geographique du « troncon en direct » (lot G1) : les troncons du perimetre, leur trace simplifie, les ouvrages.
+ * Donnees de REFERENCE, telechargees et non saisies : elles ne se melangent pas aux files de saisie, dont la version ne doit pas monter
+ * (meme raison que `nomBaseMisesAJour`). Effacee a la deconnexion demandee par l'agent, a l'effacement local et a la reinitialisation
+ * du PIN.
+ */
+export function nomBasePack(empreinte: string): string {
+  return `bdri-pack-${exigerEmpreinte(empreinte)}`;
+}
+
 /** Prefixe de toutes les cles localStorage d'un compte. */
 export function prefixeLocalStorage(empreinte: string): string {
   return `bdri:${exigerEmpreinte(empreinte)}:`;

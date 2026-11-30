@@ -3,7 +3,7 @@ import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { creerCoffre, listerComptesAvecCoffre, sha256WebCrypto, stockageEnMemoire, type CoffreSession, type StockageCoffre } from "../session/coffreSession";
-import { cleLocalStorage, empreinteCompte, nomBaseMisesAJour, nomBaseOffline, nomBaseRoulage } from "../session/compteLocal";
+import { cleLocalStorage, empreinteCompte, nomBaseMisesAJour, nomBaseOffline, nomBasePack, nomBaseRoulage } from "../session/compteLocal";
 import { creerJournal, NOM_CLE_JOURNAL } from "../session/journalEvenementsLocaux";
 import type { ComptesFile } from "../session/politiqueDeconnexion";
 import { compteCourant, fermerCompte, ouvrirCompte } from "./compteCourant";
@@ -74,6 +74,8 @@ async function peupler(compteId: string): Promise<{ empreinte: string; coffre: C
   await creerBase(nomBaseOffline(empreinte));
   await creerBase(nomBaseRoulage(empreinte));
   await creerBaseMisesAJour(nomBaseMisesAJour(empreinte));
+  // Pack geographique du « troncon en direct » (lot G1) : base separee, effacee avec le compte.
+  await creerBase(nomBasePack(empreinte));
   localStorage.setItem(cleLocalStorage(empreinte, "referentiels"), "ref");
   localStorage.setItem(cleLocalStorage(empreinte, "sync.device"), "dev");
   noterCompteDansIndice(compteId, `Agent ${compteId}`);
@@ -90,6 +92,7 @@ async function etatDe(compteId: string, empreinte: string) {
   const cles = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) as string).filter((k) => k.startsWith(`bdri:${empreinte}:`));
   return {
     offline: bases.includes(nomBaseOffline(empreinte)), roulage: bases.includes(nomBaseRoulage(empreinte)), misesAJour: bases.includes(nomBaseMisesAJour(empreinte)),
+    pack: bases.includes(nomBasePack(empreinte)),
     cles: cles.sort(), coffre: (await listerComptesAvecCoffre(stockageCoffre)).includes(compteId),
     indice: compteId in lireIndice().comptes,
   };
@@ -172,13 +175,13 @@ describe("revue F2, M4 : la base separee des propositions compte dans l'effaceme
 });
 
 describe("effacement accepte", () => {
-  it("file vide : supprime les trois bases (dont celle des propositions de mise a jour), les cles, le coffre et l'indice du compte courant ; garde le journal et y ajoute EFFACEMENT_LOCAL", async () => {
+  it("file vide : supprime les quatre bases (dont celle des propositions de mise a jour et le pack geographique), les cles, le coffre et l'indice du compte courant ; garde le journal et y ajoute EFFACEMENT_LOCAL", async () => {
     const { empreinte } = await peupler("agent-A");
     ouvrir("agent-A", empreinte);
     const r = await effacerDonneesLocales({ decompte: async () => VIDE });
-    expect(r).toMatchObject({ ok: true, bases: [nomBaseOffline(empreinte), nomBaseRoulage(empreinte), nomBaseMisesAJour(empreinte)] });
+    expect(r).toMatchObject({ ok: true, bases: [nomBaseOffline(empreinte), nomBaseRoulage(empreinte), nomBaseMisesAJour(empreinte), nomBasePack(empreinte)] });
     const e = await etatDe("agent-A", empreinte);
-    expect(e).toMatchObject({ offline: false, roulage: false, misesAJour: false, coffre: false, indice: false });
+    expect(e).toMatchObject({ offline: false, roulage: false, misesAJour: false, pack: false, coffre: false, indice: false });
     expect(e.cles).toEqual([cleLocalStorage(empreinte, NOM_CLE_JOURNAL)]);
     expect(creerJournal({ empreinte }).lire().map((x) => x.evenement)).toEqual(["DEVERROUILLAGE", "EFFACEMENT_LOCAL"]);
     expect(compteCourant()).toBeNull(); // plus rien a ouvrir
@@ -229,8 +232,8 @@ describe("supprimerStockageDuCompte", () => {
     const b = await peupler("agent-B");
     localStorage.setItem("bdri.appareilLocal", "installation");
     const bilan = await supprimerStockageDuCompte(a.empreinte);
-    expect(bilan.bases).toHaveLength(3);
-    expect(await noms()).toEqual([nomBaseOffline(b.empreinte), nomBaseRoulage(b.empreinte), nomBaseMisesAJour(b.empreinte)].sort());
+    expect(bilan.bases).toHaveLength(4);
+    expect(await noms()).toEqual([nomBaseOffline(b.empreinte), nomBaseRoulage(b.empreinte), nomBaseMisesAJour(b.empreinte), nomBasePack(b.empreinte)].sort());
     expect(localStorage.getItem("bdri.appareilLocal")).toBe("installation");
     await expect(supprimerStockageDuCompte("*")).rejects.toThrow();
     await expect(supprimerStockageDuCompte("")).rejects.toThrow();

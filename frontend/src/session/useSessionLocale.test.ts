@@ -85,6 +85,8 @@ interface Env {
   file: { courante: ComptesFile };
   migrer: ReturnType<typeof vi.fn>;
   apres: ReturnType<typeof vi.fn>;
+  /** Rappel de deconnexion demandee par l'agent (lot G1 : retrait du pack geographique). */
+  sortie: ReturnType<typeof vi.fn>;
   controleurs: ControleurSession[];
   nouveau(serveur: ServeurSession): ControleurSession;
 }
@@ -97,15 +99,16 @@ function creerEnv(): Env {
   const file = { courante: VIDE };
   const migrer = vi.fn(async () => undefined);
   const apres = vi.fn();
+  const sortie = vi.fn();
   const controleurs: ControleurSession[] = [];
   return {
-    h, stockageCoffre, marqueur, file, migrer, apres, controleurs,
+    h, stockageCoffre, marqueur, file, migrer, apres, sortie, controleurs,
     nouveau(serveur) {
       const c = new ControleurSession({
         serveur, stockageCoffre, stockageTexte, idAppareilLocal: () => "tel-1", maintenant: () => h.t,
         marqueur: { present: () => marqueur.present, poser: () => { marqueur.present = true; }, purger: () => { marqueur.present = false; } },
         sha256: sha256WebCrypto, optionsCoffre: { iterations: 1000, iterationsDeTest: true },
-        decompteFile: async () => file.courante, migrer, apresDeverrouillage: apres, retourReseauMs: 0,
+        decompteFile: async () => file.courante, migrer, apresDeverrouillage: apres, apresDeconnexion: sortie, retourReseauMs: 0,
       });
       controleurs.push(c);
       return c;
@@ -948,5 +951,36 @@ describe("minuteurs", () => {
     h.t += 1000; await vi.advanceTimersByTimeAsync(1000);
     expect(c.instantane().deverrouille).toBe(false);
     c.desactiver();
+  });
+});
+
+describe("deconnexion demandee par l'agent : le rappel de sortie (pack geographique du lot G1)", () => {
+  it("en ligne : appele une fois, avec l'empreinte du compte qui sort", async () => {
+    const { ctl, empreinte } = await ouvrirSession();
+    await ctl.deconnecter();
+    expect(env.sortie.mock.calls).toEqual([[empreinte]]);
+  });
+
+  it("hors ligne (verrou local, deconnexion a rejouer) : appele aussi, l'agent a demande a sortir", async () => {
+    const { ctl, e, empreinte } = await ouvrirSession();
+    e.reseau = false;
+    await ctl.deconnecter();
+    expect(env.sortie.mock.calls).toEqual([[empreinte]]);
+  });
+
+  it("un verrou d'inactivite et un deverrouillage ne l'appellent PAS : un agent hors reseau retrouve son pack", async () => {
+    const { ctl } = await ouvrirSession();
+    await ctl.reseauPerdu("EVENEMENT");
+    env.h.t += 5 * MIN; ctl.tick();
+    expect(ctl.instantane().etat).toBe("HORS_LIGNE_VERROUILLE");
+    expect(await ctl.deverrouiller(PIN)).toEqual({ ok: true });
+    expect(env.sortie).not.toHaveBeenCalled();
+  });
+
+  it("un rappel qui leve ne fait pas echouer la deconnexion", async () => {
+    const { ctl } = await ouvrirSession();
+    env.sortie.mockImplementation(() => { throw new Error("stockage indisponible"); });
+    const d = await ctl.deconnecter();
+    expect(d).toMatchObject({ fermeSession: true });
   });
 });
