@@ -137,8 +137,10 @@ de la seconde qui sépare deux positions. Non mesuré sur appareil.
 6. **Les écarts de rattachement ne sont pas conservés sur l'appareil** : montrés pendant la session d'écran. La trace durable est sur
    le serveur, lue par le validateur.
 7. **Tests existants modifiés**, tous pour la même raison (le bandeau vit maintenant dans la page) : routeur autour de deux pages,
-   compte de veilles GPS, un titre nommé au lieu d'un motif, et une course de minuteur rendue déterministe. Aucune assertion de fond
-   n'a été affaiblie ; le détail est dans les commentaires des fichiers.
+   compte de veilles GPS, un titre nommé au lieu d'un motif, et deux courses rendues déterministes (positions simulées sous `act` ;
+   le test « 403 sans code » du roulage attend maintenant les deux demandes d'appareil, soit la fin du renvoi automatique, avant de
+   lire le message : il relisait un noeud que ce renvoi venait de remplacer, et échouait dans la suite complète, section 7.1).
+   Aucune assertion de fond n'a été affaiblie ; le détail est dans les commentaires des fichiers.
 
 ## 7. Preuves
 
@@ -148,7 +150,65 @@ A_REMPLIR_SUITES
 
 ### 7.2 Preuves par mutation
 
-A_REMPLIR_MUTATIONS
+Méthode : un script hors dépôt applique UNE modification à UN fichier suivi (elle doit s'appliquer exactement une fois), lance le test
+désigné, qui DOIT échouer, puis restaure le fichier par `git checkout` dans un `trap` (même si le test plante ou si le script est
+interrompu). Avant et après chaque mutation, `git status --porcelain` doit être vide, sinon le script s'arrête. Aucune mutation n'a été
+commitée ; le dépôt était propre à la fin.
+
+**41 mutations, 41 tuées.** Chacune a été tuée par une assertion d'un test nommé (les autres tests du fichier passaient : aucune n'a
+été « tuée » par une erreur de compilation).
+
+| Mutation | Ce qui est cassé | Tests en échec |
+|---|---|---|
+| S1 | le périmètre régional n'est plus imposé (`restreintA: null`) | 4 sur 14 (`pack.noyau.test.ts`) |
+| S2 | un compte national reçoit un pack sans avoir choisi | 1 sur 14 |
+| S3 | un compte régional demande la région d'un autre | 1 sur 14 |
+| S4 | la route exige `geoportail` au lieu de `inspections` | 1 sur 30 (`field.pack.routes.test.ts`) |
+| S5 | un lecteur obtient le pack | 1 sur 30 |
+| S6 | le serveur adopte un tronçon d'une autre région | 1 sur 16 (`rattachement.test.ts`) |
+| S7 | le serveur garde un tronçon local qu'il classe second | 3 sur 16 |
+| S8 | l'arbitrage accepte une précision de 5 000 m | 1 sur 16 |
+| S9 | un bloc de rattachement incohérent avec le tronçon est accepté | 1 sur 16 |
+| S10 | le pack lit un état non validé dans la table des propositions | 1 sur 23 (`non-contamination.test.ts`) |
+| L1 | distance maximale portée à 80 m | 3 sur 37 (`identification.test.ts`) |
+| L2 | précision maximale portée à 500 m | 4 sur 37 |
+| L3 | changement de tronçon dès la première désignation | 3 sur 37 |
+| L4 | la continuité survit à un trou de GPS | 2 sur 37 |
+| L5 | plus de maintien du tronçon courant au carrefour | 6 sur 37 |
+| L6 | le choix de l'agent est oublié | 1 sur 37 |
+| L7 | la boucle oublie l'abscisse précédente | 1 sur 37 |
+| L8 | marge de la grille ramenée à 10 m | 2 sur 14 (`indexPack.test.ts`) |
+| L9 | un seuil du noyau local diffère du serveur | 2 sur 13 (`noyau.garde.test.ts`) |
+| L10 | recalcul à chaque oscillation du GPS | 3 sur 37 |
+| P1 | un pack complet est écrasé par un téléchargement partiel | 1 sur 28 (`packTroncons.test.ts`) |
+| P2 | des pages de deux empreintes sont mélangées | 1 sur 28 |
+| P3 | le pack n'est pas effacé à l'effacement local | 3 sur 45 (`effacementLocal.test.ts`, `packTroncons.test.ts`) |
+| P4 | le pack n'est pas effacé à la déconnexion | 2 sur 71 (`useSessionLocale.test.ts`) |
+| P5 | le compte change pendant le téléchargement, l'écriture continue | 1 sur 28 |
+| P6 | un pack périmé côté serveur est dit à jour | 2 sur 28 |
+| B1 | un état est présélectionné à l'ouverture du volet | 1 sur 33 (`BandeauTronconEnDirect.test.tsx`) |
+| B2 | l'état part au premier appui, sans confirmation | 3 sur 33 |
+| B3 | la saisie part avec le tronçon mais sans l'origine du rattachement | 2 sur 33 |
+| B4 | hors réseau, un tronçon est inventé | 2 sur 52 |
+| B5 | un constat non validé est affiché comme l'état officiel | 3 sur 33 |
+| B6 | la mention « déclaré » est masquée | 1 sur 33 |
+| B7 | deux veilles GPS quand l'écran fournit déjà la position | 1 sur 33 |
+| B8 | la veille GPS n'est pas fermée au démontage | 1 sur 33 |
+| B9 | le changement de tronçon n'est plus annoncé | 2 sur 33 |
+| B10 | « pack absent » est dit avant la lecture du stockage | 1 sur 33 |
+| B11 | l'inspection reprend le tronçon d'office, sans geste | 1 sur 5 (`TronconEnDirect.ecrans.test.tsx`) |
+| B12 | le défaut garde le tronçon d'une position remplacée | 1 sur 26 (`DefautTerrainPage.test.tsx`) |
+| B13 | un écran équipé sort des routes ouvertes hors ligne | 1 sur 29 (`bandeau.ecrans.test.ts`) |
+| D3 | le cadre « (0) » revient quand la session est verrouillée | 2 sur 25 (`PanneauRefusDroits.test.tsx`) |
+| D4 | la pastille « Verrouillé » n'ouvre plus la saisie du code | 1 sur 19 (`SyncStatusBadge.test.tsx`) |
+
+Deux mutations ont dû être réécrites, et c'est dit ici :
+
+- **B1, première écriture : mutant équivalent.** Elle changeait la valeur initiale de l'état (`useState("BON")`) et survivait : le
+  volet remet le choix à zéro à chaque ouverture, donc cette valeur initiale n'est jamais vue. Réécrite sur la remise à zéro
+  elle-même (`setChoix("BON")` à l'ouverture) : tuée par l'assertion `aria-pressed="false"`.
+- **S4, première écriture : non appliquée.** La chaîne cherchée commençait par un chemin d'URL que l'interpréteur de commandes du
+  poste réécrivait ; aucune modification n'était faite (le script le signale et n'écrit rien). Réancrée sur la ligne de la garde.
 
 ### 7.3 Ce qui n'a pas été fait
 
@@ -178,6 +238,11 @@ A_REMPLIR_MUTATIONS
    lisait. Ramené à la règle écrite : dans ce cas l'observation n'est pas rattachée.
 3. Le bandeau annonçait « pack absent » pendant la lecture du stockage ; « recherche du signal » sans fin après un arrêt du suivi ;
    une précision inconnue devenait 0 ou 1 m dans deux pré-remplissages. Corrigés, avec tests.
+4. **Signal GPS perdu** : le bandeau gardait le dernier tronçon comme s'il était courant, et « État » restait proposé sur une position
+   qui ne l'était plus. Corrigé : le bandeau dit que la position n'est plus à jour ; « État » attend le retour du signal ; photo et
+   constat partent avec la dernière position seule, sans tronçon.
+5. **Un module s'abonnait à la session dès son chargement** (`ecartsRattachement.ts`) : un test existant de la synchronisation ne
+   se chargeait plus. La vérification du compte se fait maintenant à l'usage. Trouvé par la suite complète, pas par mes tests.
 
 ## 10. Décisions à prendre
 
