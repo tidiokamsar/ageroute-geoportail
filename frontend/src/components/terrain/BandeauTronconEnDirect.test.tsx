@@ -30,13 +30,15 @@ const h = vi.hoisted(() => ({
   synchronisations: 0,
   ecouteursPack: new Set<() => void>(),
   abonnesFile: new Set<() => void>(),
+  /** Tant que cette promesse n'est pas tenue, le stockage local n'a pas répondu. */
+  attentePack: null as Promise<void> | null,
 }));
 
 vi.mock("../../lib/packTroncons", async (importOriginal) => {
   const reel = await importOriginal<typeof import("../../lib/packTroncons")>();
   return {
     ...reel,
-    chargerIndexPack: vi.fn(async () => (h.index ? { index: h.index, resume: h.resume } : null)),
+    chargerIndexPack: vi.fn(async () => { if (h.attentePack) await h.attentePack; return h.index ? { index: h.index, resume: h.resume } : null; }),
     etatPack: vi.fn(async () => h.resume ?? reel.RESUME_ABSENT),
     verifierFraicheurPack: vi.fn(async () => h.resume ?? reel.RESUME_ABSENT),
     surChangementPack: (r: () => void) => { h.ecouteursPack.add(r); return () => { h.ecouteursPack.delete(r); }; },
@@ -148,7 +150,7 @@ const nomAffiche = () => screen.getByTestId("troncon-en-direct-nom").textContent
 
 beforeEach(() => {
   h.index = null; h.resume = null; h.telechargements = []; h.issueTelechargement = null; h.observations = []; h.propositions = []; h.enFile = [];
-  h.echecObservation = null; h.dernierReleve = null; h.synchronisations = 0; h.ecouteursPack.clear(); h.abonnesFile.clear();
+  h.echecObservation = null; h.dernierReleve = null; h.synchronisations = 0; h.ecouteursPack.clear(); h.abonnesFile.clear(); h.attentePack = null;
   vi.clearAllMocks();
   installerGps();
   Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
@@ -183,6 +185,21 @@ describe("états du bandeau", () => {
     await rendre();
     expect(screen.getByText(/ne donne pas sa position/)).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Saisie directe" })).not.toBeInTheDocument();
+  });
+
+  it("tant que le stockage local n'a pas répondu, le bandeau ne dit PAS « pack absent » : il dit qu'il lit, puis désigne le tronçon", async () => {
+    poserPack();
+    let liberer: () => void = () => undefined;
+    h.attentePack = new Promise<void>((r) => { liberer = r; });
+    await rendre();
+    await position(9.50002, -13.505);
+    expect(screen.getByText("Lecture du pack des tronçons sur ce téléphone…")).toBeInTheDocument();
+    expect(screen.queryByText(/n'est pas sur ce téléphone/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/absent de ce téléphone/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Télécharger le pack/ })).not.toBeInTheDocument();
+    await act(async () => { liberer(); await Promise.resolve(); await Promise.resolve(); });
+    expect(await screen.findByTestId("troncon-en-direct-nom")).toHaveTextContent("GN A · Route A");
+    expect(screen.queryByText("Lecture du pack des tronçons sur ce téléphone…")).not.toBeInTheDocument();
   });
 
   it("pack absent : dit, panneau du pack ouvert avec son bouton, et le téléchargement demande les régions du compte", async () => {
