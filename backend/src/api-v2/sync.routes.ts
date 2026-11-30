@@ -10,6 +10,7 @@ import { logAuditTransactionnelle } from "../utils/audit";
 import { appliquer, creerBudgetTraces, estRefusDeDroits, refuserPourDroits, statutAppareil, TYPES_ACCEPTES, OPERATIONS_ACCEPTEES } from "../field/sync.service";
 import { refuserAppareil } from "./devices.routes";
 import { preparerPayloadObservationSync } from "../field/observation-sync-payload";
+import { sansChampsArbitres } from "../terrain-direct/rattachement";
 import { perimetreDe } from "../territoire/territoire.service";
 import { verdictOperationSync } from "../territoire/territoire.v2";
 import { et, filtreRegionDefaut, filtreRegionObservation, regionsVisibles } from "../territoire/territoire.lecture";
@@ -30,6 +31,17 @@ import { peutArbitrer, resolutionsPossibles } from "../field/conflits";
  * 100 operations, soit une mission ordinaire. Un appareil qui en a davantage decoupe,
  * ce qui lui rend la main entre deux lots et lui permet d'afficher une progression.
  */
+
+/**
+ * Le bloc `rattachement` d'une observation (lot G1) est ce que le telephone PROPOSE a la creation : ce n'est pas une colonne.
+ * DEFENSE EN PROFONDEUR : le schema refuse deja ce bloc sur une modification (`PAYLOAD_LOCAL_INVALIDE` plus haut), et seules les
+ * modifications et suppressions se resolvent par la version locale. S'il arrivait quand meme jusqu'ici, il ne doit pas atteindre la
+ * requete d'ecriture. L'arbitrage du serveur n'est pas rejoue : c'est le responsable qui tranche.
+ */
+function sansRattachement(payload: Record<string, unknown>): Record<string, unknown> {
+  const { rattachement: _bloc, ...reste } = payload;
+  return reste;
+}
 
 export const syncV2Router = Router();
 
@@ -396,9 +408,13 @@ syncV2Router.post("/resolve", requireAuth, requireModuleAccess("inspections"), a
           if (!mission) throw new ResolutionConflitConcurrente("La mission de l'observation n'est plus accessible.");
         }
 
+        // Observation ARBITREE (lot G1, revue M2) : la version locale s'applique SANS le troncon, la position, la precision ni le PK.
+        // `sync/push` refuse deja une telle modification avant tout conflit ; ceci couvre un conflit enregistre avant cette garde.
+        // Appliquer une version locale n'est pas rattacher : le troncon se change par le rattachement confirme, qui rejoue l'appariement.
+        const chargeLocale = operation.operation === "DELETE" ? {} : sansRattachement(preparationLocale!.payload);
         const donnees = operation.operation === "DELETE"
           ? { deletedAt: new Date(), version: { increment: 1 } }
-          : { ...preparationLocale!.payload, version: { increment: 1 } };
+          : { ...(actuel.rattachementOrigine !== null ? sansChampsArbitres(chargeLocale) : chargeLocale), version: { increment: 1 } };
         const maj = await tx.observation.updateMany({
           where: {
             id: actuel.id,

@@ -1,3 +1,4 @@
+import { phraseRattachementDirect } from "../lib/rattachementDirect";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Clock3, Eye, RefreshCw, Send, XCircle } from "lucide-react";
@@ -66,6 +67,9 @@ type Observation = {
   agentId: string;
   /** Tronçon auquel un responsable a rattaché l'observation ; nul tant que personne ne l'a fait. */
   tronconId?: string | null;
+  /** Lot G1 : origine du rattachement posé depuis le bandeau « Vous êtes sur... », et ce que le serveur en a fait. */
+  rattachementOrigine?: string | null;
+  rattachementDetail?: unknown;
   mission?: { id: string; code: string; intitule: string } | null;
   validations?: Historique[];
   /** Preuves photo jointes depuis le terrain (`POST /v2/observations/:id/photos`). */
@@ -354,6 +358,7 @@ export function DefautsValidationPage() {
                 <section aria-label="Rattachement à un tronçon" className="rounded-md bg-gray-50 p-3">
                   <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">Rattachement à un tronçon</h3>
                   <p className="mt-1 text-sm">{(detail as Observation).tronconId ? "Rattachée à un tronçon : elle entre dans l'historique de sa section." : "Aucun tronçon : l'observation n'entre dans l'historique d'aucune section."}</p>
+                  {phraseRattachementDirect(detail as Observation) && <p className="mt-1 text-sm text-gray-900" data-testid="rattachement-direct">{phraseRattachementDirect(detail as Observation)}</p>}
                   {(detail as Observation).lat == null || (detail as Observation).lon == null
                     ? <p className="mt-1 text-xs text-gray-600">Pas de position GPS : rien à proposer.</p>
                     : !appariement && <Button size="sm" variant="secondary" className="mt-2" disabled={proposerAppariementObs.isPending} onClick={() => proposerAppariementObs.mutate(selection!.id)}><RefreshCw className="h-4 w-4" />{proposerAppariementObs.isPending ? "Recherche locale…" : "Proposer un tronçon"}</Button>}

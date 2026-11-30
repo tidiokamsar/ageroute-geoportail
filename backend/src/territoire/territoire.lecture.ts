@@ -56,18 +56,20 @@ export async function filtreRegionDuTroncon(user: Compte): Promise<Record<string
 }
 
 /**
- * Region d'un objet rattache a des liens facultatifs, DANS L'ORDRE de `territoire.v2.regionDesLiens` :
- * troncon, puis ouvrage, puis chantier, puis mission. Chaque branche exige l'absence des precedentes :
- * c'est ce qui fait que la region d'une observation ne depend que du premier lien renseigne.
+ * Region d'un objet rattache a des liens facultatifs, DANS L'ORDRE de `territoire.v2.regionObservation` :
+ * troncon, puis REGION DE LA SAISIE (observation arbitree que le serveur n'a pas rattachee, lot G1), puis
+ * ouvrage, puis chantier, puis mission. Chaque branche exige l'absence des precedentes : c'est ce qui
+ * fait que la region d'une observation ne depend que du premier lien renseigne.
  */
 export function filtreRegionObservation(regions: readonly number[]): Record<string, unknown> {
   const dans = { in: [...regions] };
   return {
     OR: [
       { tronconId: { not: null }, troncon: { regionId: dans } },
-      { tronconId: null, ouvrageId: { not: null }, ouvrage: { regionId: dans } },
-      { tronconId: null, ouvrageId: null, chantierId: { not: null }, chantier: { regionId: dans } },
-      { tronconId: null, ouvrageId: null, chantierId: null, mission: { regionId: dans } },
+      { tronconId: null, regionSaisieId: dans },
+      { tronconId: null, regionSaisieId: null, ouvrageId: { not: null }, ouvrage: { regionId: dans } },
+      { tronconId: null, regionSaisieId: null, ouvrageId: null, chantierId: { not: null }, chantier: { regionId: dans } },
+      { tronconId: null, regionSaisieId: null, ouvrageId: null, chantierId: null, mission: { regionId: dans } },
     ],
   };
 }

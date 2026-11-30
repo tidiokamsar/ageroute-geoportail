@@ -5,6 +5,14 @@
  * troncon (sinon ouvrage, chantier, mission), comme les decisions de validation le font deja. Une
  * fiche localisee seulement par GPS a une region INCONNUE : un compte regional ne l'ecrit pas
  * (voir `territoire.noyau.ts`).
+ *
+ * REGION DE LA SAISIE (lot G1, revue M1). Une observation posee depuis le bandeau « troncon en direct »
+ * que le serveur n'a PAS rattachee n'a plus de troncon. Elle garde la region du troncon PROPOSE, celle
+ * que le controle ci-dessous a jugee a la creation (`observations.regionSaisieId`, ecrite par le seul
+ * arbitrage). Cette region vaut tant que l'observation n'a pas de troncon, et passe AVANT l'ouvrage, le
+ * chantier et la mission : `regionDesLiens` ne juge que le premier lien, ces autres liens n'ont donc
+ * jamais ete juges. Les quatre derivations doivent rester d'accord : ici, `territoire.lecture.ts`
+ * (`filtreRegionObservation`), `terrain/lecture.ts` et `teledetection/observation.perimetre.ts`.
  */
 
 import type { Request } from "express";
@@ -27,8 +35,11 @@ async function regionDesLiens(l: Liens): Promise<Region> {
 }
 
 export async function regionObservation(id: string): Promise<Region | undefined> {
-  const o = await prisma.observation.findUnique({ where: { id }, select: { tronconId: true, ouvrageId: true, chantierId: true, missionId: true } });
-  return o ? regionDesLiens(o) : undefined;
+  const o = await prisma.observation.findUnique({ where: { id }, select: { tronconId: true, ouvrageId: true, chantierId: true, missionId: true, regionSaisieId: true } });
+  if (!o) return undefined;
+  // Non rattachee par le serveur : la region de la saisie, avant tout autre lien (voir l'en-tete).
+  if (!o.tronconId && o.regionSaisieId !== null && o.regionSaisieId !== undefined) return o.regionSaisieId;
+  return regionDesLiens(o);
 }
 
 export async function regionDefaut(id: string): Promise<Region | undefined> {

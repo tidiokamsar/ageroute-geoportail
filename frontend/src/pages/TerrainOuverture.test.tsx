@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 
 /**
  * A1 : OUVERTURE DU MODE TERRAIN, parcours complet cote ecran.
@@ -14,6 +15,12 @@ import userEvent from "@testing-library/user-event";
  * est ici un double ; la fenetre d'autorisation du navigateur, la puce GPS, la perte de signal reelle,
  * la consommation de batterie et le service worker ne s'eprouvent que sur un appareil. Le statut de
  * A1 reste « jamais eprouve sur appareil ».
+ *
+ * CHANGEMENT DU LOT G1 (demande de l'utilisateur du 29/11/2026 : « des qu'un agent ouvre l'application, que le systeme identifie
+ * immediatement le troncon »). Le suivi GPS DEMARRE A L'OUVERTURE de l'ecran ; avant, rien n'etait demande a l'appareil tant que l'agent
+ * n'avait pas appuye sur « Me localiser ». Le premier test ci-dessous disait l'inverse et a ete reecrit. Le bouton reste, pour relancer
+ * apres un refus ou un arret : `localiser` ne l'actionne que s'il est a l'ecran. Le bandeau « Vous etes sur... » se sert du suivi de
+ * l'ecran : il n'ouvre jamais une seconde veille (verifie plus bas).
  */
 const h = vi.hoisted(() => ({
   get: vi.fn(),
@@ -71,17 +78,25 @@ afterEach(() => { vi.useRealTimers(); });
 
 const ouvrir = async () => {
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-  const rendu = render(<TerrainPortionsPage />);
+  const rendu = render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
   return { user, ...rendu };
 };
-const localiser = (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole("button", { name: /Me localiser/ }));
+/** Relance le suivi s'il est arrete (refus, arret volontaire). A l'ouverture il tourne deja : rien a faire. */
+const localiser = async (user: ReturnType<typeof userEvent.setup>) => {
+  const bouton = screen.queryByRole("button", { name: /Me localiser/ });
+  if (bouton) await user.click(bouton);
+};
 
-describe("A1 : l'ouverture ne demande RIEN a l'appareil tant que l'agent ne le demande pas", () => {
-  it("affiche le bandeau « proposition » et le bouton, sans ouvrir de veille GPS ni demander de contexte", async () => {
+describe("A1 (revu au lot G1) : a l'ouverture, UNE veille GPS, et rien d'autre", () => {
+  it("affiche le bandeau « proposition », ouvre UNE seule veille GPS (celle de l'ecran, que le bandeau du troncon partage), et ne demande aucun contexte avant le premier point", async () => {
     await ouvrir();
     expect(screen.getByText(/Tout ce qui est saisi ici est une proposition/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Me localiser/ })).toBeEnabled();
-    expect(h.veilles).toBe(0);                                   // la fenetre d'autorisation du navigateur ne s'ouvre pas d'elle-meme
+    // Le suivi tourne : le bouton propose de l'arreter, plus de le lancer.
+    expect(screen.getByRole("button", { name: /Arrêter le suivi/ })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: /Me localiser/ })).not.toBeInTheDocument();
+    expect(h.veilles).toBe(1);                                   // une veille, pas deux : le bandeau n'ouvre pas la sienne
+    expect(h.effacees).toEqual([]);
+    expect(screen.getByRole("region", { name: "Vous êtes sur" })).toBeInTheDocument();
     expect(appelsContexte()).toHaveLength(0);
   });
 
@@ -107,7 +122,8 @@ describe("A1 : chaque cause d'echec de position dit un geste different, et chacu
     await localiser(user);
     h.echec?.({ code: 1 });
     await waitFor(() => expect(screen.getByText(/Autorisation refusée/)).toBeInTheDocument());
-    expect(screen.getByText(/réglages du navigateur/)).toBeInTheDocument();
+    // Le geste est dit par l'ecran ET par le bandeau du troncon (lot G1) : les deux disent la meme chose.
+    expect(screen.getAllByText(/réglages du navigateur/).length).toBeGreaterThanOrEqual(1);
     // La veille est terminee par le navigateur apres un refus : proposer « Arreter le suivi » mentirait.
     expect(screen.queryByRole("button", { name: /Arrêter le suivi/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Me localiser/ })).toBeInTheDocument();
@@ -121,7 +137,7 @@ describe("A1 : chaque cause d'echec de position dit un geste different, et chacu
     await waitFor(() => expect(screen.getByText(/Autorisation refusée/)).toBeInTheDocument());
     await localiser(user);                                         // second essai, apres reglage du navigateur
     expect(h.veilles).toBe(2);
-    h.succes?.(position(9.5, -13.7));
+    await act(async () => { h.succes?.(position(9.5, -13.7)); });
     await waitFor(() => expect(screen.queryByText(/Autorisation refusée/)).not.toBeInTheDocument());
     expect(screen.getByText("9.500000")).toBeInTheDocument();
   });
@@ -131,17 +147,17 @@ describe("A1 : chaque cause d'echec de position dit un geste different, et chacu
     await localiser(user);
     h.echec?.({ code: 3 });
     await waitFor(() => expect(screen.getByText(/Signal introuvable/)).toBeInTheDocument());
-    expect(screen.getByText(/Sortez à découvert/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Sortez à découvert/).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole("button", { name: /Arrêter le suivi/ })).toBeInTheDocument();   // elle continue de chercher
-    h.succes?.(position(9.5, -13.7, 12));
+    await act(async () => { h.succes?.(position(9.5, -13.7, 12)); });
     await waitFor(() => expect(screen.queryByText(/Signal introuvable/)).not.toBeInTheDocument());
   });
 
   it("annonce « Recherche du signal » entre la demande et le premier point", async () => {
     const { user } = await ouvrir();
     await localiser(user);
-    expect(screen.getByText(/Recherche du signal/)).toBeInTheDocument();
-    h.succes?.(position(9.5, -13.7));
+    expect(screen.getAllByText(/Recherche du signal/).length).toBeGreaterThanOrEqual(1);
+    await act(async () => { h.succes?.(position(9.5, -13.7)); });
     await waitFor(() => expect(screen.queryByText(/Recherche du signal/)).not.toBeInTheDocument());
   });
 });
@@ -150,8 +166,8 @@ describe("A1 : la precision est affichee, avec son evolution", () => {
   it("montre la precision annoncee, et « s'ameliore » quand l'incertitude diminue", async () => {
     const { user } = await ouvrir();
     await localiser(user);
-    h.succes?.(position(9.5, -13.7, 60, 1_000));
-    h.succes?.(position(9.5, -13.7, 8, 2_000));
+    await act(async () => { h.succes?.(position(9.5, -13.7, 60, 1_000)); });
+    await act(async () => { h.succes?.(position(9.5, -13.7, 8, 2_000)); });
     await waitFor(() => expect(screen.getByText("8 m")).toBeInTheDocument());
     expect(screen.getByText(/s'améliore/)).toBeInTheDocument();
   });
@@ -159,8 +175,8 @@ describe("A1 : la precision est affichee, avec son evolution", () => {
   it("dit « se degrade » quand l'incertitude augmente (l'agent entre dans un batiment)", async () => {
     const { user } = await ouvrir();
     await localiser(user);
-    h.succes?.(position(9.5, -13.7, 6, 1_000));
-    h.succes?.(position(9.5, -13.7, 70, 2_000));
+    await act(async () => { h.succes?.(position(9.5, -13.7, 6, 1_000)); });
+    await act(async () => { h.succes?.(position(9.5, -13.7, 70, 2_000)); });
     await waitFor(() => expect(screen.getByText(/se dégrade/)).toBeInTheDocument());
   });
 });
@@ -169,7 +185,7 @@ describe("A1 : le contexte est demande au bon moment, avec ce que l'appareil a v
   it("interroge le serveur deux secondes apres le premier point, avec la position ET la precision", async () => {
     const { user } = await ouvrir();
     await localiser(user);
-    h.succes?.(position(9.5, -13.7, 7));
+    await act(async () => { h.succes?.(position(9.5, -13.7, 7)); });
     expect(appelsContexte()).toHaveLength(0);                      // pas de requete par point GPS
     await vi.advanceTimersByTimeAsync(2_500);
     await waitFor(() => expect(appelsContexte()).toHaveLength(1));
@@ -180,13 +196,15 @@ describe("A1 : le contexte est demande au bon moment, avec ce que l'appareil a v
   it("ne redemande PAS le contexte pour une oscillation du GPS (moins de 15 m), mais le redemande apres un vrai deplacement", async () => {
     const { user } = await ouvrir();
     await localiser(user);
-    h.succes?.(position(9.5, -13.7, 5, 1_000));
+    // Chaque position est emise sous `act` : le rendu (et le minuteur de 2 s qu'il pose) est fait AVANT que l'horloge avance. Sans cela,
+    // un rendu tardif posait le minuteur apres l'avance de l'horloge, et le test dependait de la charge du poste.
+    await act(async () => { h.succes?.(position(9.5, -13.7, 5, 1_000)); });
     await vi.advanceTimersByTimeAsync(2_500);
     await waitFor(() => expect(appelsContexte()).toHaveLength(1));
-    h.succes?.(position(9.50005, -13.7, 5, 3_000));                // ~5,5 m : bruit
+    await act(async () => { h.succes?.(position(9.50005, -13.7, 5, 3_000)); });   // ~5,5 m : bruit
     await vi.advanceTimersByTimeAsync(2_500);
     expect(appelsContexte()).toHaveLength(1);
-    h.succes?.(position(9.5005, -13.7, 5, 5_000));                 // ~55 m : l'agent a marche
+    await act(async () => { h.succes?.(position(9.5005, -13.7, 5, 5_000)); });    // ~55 m : l'agent a marche
     await vi.advanceTimersByTimeAsync(2_500);
     await waitFor(() => expect(appelsContexte()).toHaveLength(2));
   });
@@ -207,7 +225,7 @@ describe("A1 : ouvert SANS reseau, le GPS fonctionne et rien n'est perdu", () =>
     h.get.mockImplementation(async () => { throw erreurReseau(); });
     const { user } = await ouvrir();
     await localiser(user);
-    h.succes?.(position(9.5, -13.7, 9));
+    await act(async () => { h.succes?.(position(9.5, -13.7, 9)); });
     await waitFor(() => expect(screen.getByText("9.500000")).toBeInTheDocument());
     expect(screen.getByText("9 m")).toBeInTheDocument();
   });
@@ -216,7 +234,7 @@ describe("A1 : ouvert SANS reseau, le GPS fonctionne et rien n'est perdu", () =>
     h.get.mockImplementation(async (url: string) => { if (url.includes("/v2/referentiels")) return { data: REFS }; throw erreurReseau(); });
     const { user } = await ouvrir();
     await localiser(user);
-    h.succes?.(position(9.5, -13.7, 9));
+    await act(async () => { h.succes?.(position(9.5, -13.7, 9)); });
     await vi.advanceTimersByTimeAsync(2_500);
     await waitFor(() => expect(h.toasts.join()).toContain("Contexte indisponible. La position brute reste conservée."));
     expect(screen.getByText("9.500000")).toBeInTheDocument();      // la position n'a pas disparu
@@ -232,12 +250,12 @@ describe("A1 : ouvert SANS reseau, le GPS fonctionne et rien n'est perdu", () =>
     });
     const { user } = await ouvrir();
     await localiser(user);
-    h.succes?.(position(9.5, -13.7, 5, 1_000));
+    await act(async () => { h.succes?.(position(9.5, -13.7, 5, 1_000)); });
     await vi.advanceTimersByTimeAsync(2_500);
     await waitFor(() => expect(appelsContexte()).toHaveLength(1));
     expect(screen.queryByText("GN N0001 3-1216")).not.toBeInTheDocument();
     reseau = true;
-    h.succes?.(position(9.5002, -13.7, 5, 4_000));                 // le point suivant, apres un vrai deplacement
+    await act(async () => { h.succes?.(position(9.5002, -13.7, 5, 4_000)); });                 // le point suivant, apres un vrai deplacement
     await vi.advanceTimersByTimeAsync(2_500);
     await waitFor(() => expect(screen.getByText("GN N0001 3-1216")).toBeInTheDocument());
   });

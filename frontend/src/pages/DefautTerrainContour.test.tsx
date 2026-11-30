@@ -144,10 +144,15 @@ describe("poser les sommets", () => {
     rendre();
     await screen.findByRole("option", { name: /Faïençage/ });
     expect(screen.getByRole("group", { name: /Contour GPS du défaut/ })).toHaveTextContent(/aucune\s+surface|ne calcule aucune surface/);
-    fireEvent.click(bouton("Commencer le contour"));
+    // Lot G1 : a l'ouverture, le bandeau « Vous etes sur... » suit le GPS (une veille). Quand le releve du contour demarre, l'ecran ouvre
+    // SON suivi et le bandeau ferme le sien pour s'en servir : une seule veille reste ouverte, jamais deux.
     expect(g.watchPosition).toHaveBeenCalledTimes(1);
-    expect(g.watchPosition.mock.calls[0][2]).toMatchObject({ enableHighAccuracy: true, maximumAge: 0 });
-    expect(screen.getByText(/Recherche du signal/)).toBeInTheDocument();
+    expect(g.clearWatch).not.toHaveBeenCalled();
+    fireEvent.click(bouton("Commencer le contour"));
+    expect(g.watchPosition).toHaveBeenCalledTimes(2);
+    expect(g.clearWatch).toHaveBeenCalledTimes(1);
+    expect(g.watchPosition.mock.calls[1][2]).toMatchObject({ enableHighAccuracy: true, maximumAge: 0 });
+    expect(within(screen.getByRole("group", { name: /Contour GPS du défaut/ })).getByText(/Recherche du signal/)).toBeInTheDocument();
     emettre(0, 0, 4);
     expect(screen.getByText(/Position actuelle : précision ± 4 m\./)).toBeInTheDocument();
     fireEvent.click(bouton("Poser un sommet ici"));

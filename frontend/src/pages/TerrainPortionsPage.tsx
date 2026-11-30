@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { aujourdhui } from "../lib/curseur";
 import { AlertTriangle, Crosshair, MapPin, Scissors, TrendingDown, TrendingUp } from "lucide-react";
 import { api } from "../lib/api";
@@ -11,6 +11,7 @@ import { refreshPendingCount, syncPendingOfflineData } from "../lib/offlineSync"
 import { useOfflineSync } from "../hooks/useOfflineSync";
 import { AlerteStockageLocal, messageStockageLocal } from "../components/AlerteStockageLocal";
 import { PanneauRefusDroits } from "../components/session/PanneauRefusDroits";
+import { BandeauTronconEnDirect, type InfoTronconEnDirect } from "../components/terrain/BandeauTronconEnDirect";
 
 /**
  * Mode terrain : qualifier la portion où je me trouve.
@@ -121,6 +122,14 @@ export function TerrainPortionsPage() {
   // Mise en file refusee par le stockage local : le releve n'est PAS conserve, le formulaire reste rempli.
   const [erreurFile, setErreurFile] = useState<string | null>(null);
   const derniereInterrogee = useRef<{ lat: number; lon: number } | null>(null);
+
+  /**
+   * LE SUIVI DÉMARRE À L'OUVERTURE (lot G1, demande de l'utilisateur du 29/11/2026 : « dès qu'un agent ouvre l'application, que le
+   * système identifie immédiatement le tronçon »). Avant, rien n'était demandé à l'appareil tant que l'agent n'avait pas appuyé sur
+   * « Me localiser ». Le bouton reste : il relance après un refus d'autorisation ou un arrêt du suivi.
+   */
+  const demarrerGps = gps.demarrer;
+  useEffect(() => { demarrerGps(); }, [demarrerGps]);
 
   useEffect(() => {
     api.get("/v2/referentiels")
@@ -247,12 +256,36 @@ export function TerrainPortionsPage() {
   const t = contexte?.troncon;
   const peutQualifier = Boolean(t) && !chargement;
 
+  // Tronçon en direct (lot G1). Le bandeau se sert du suivi GPS de CET écran (une seule veille GPS, jamais deux).
+  // L'identification locale est PROVISOIRE : elle est confrontée ici au tronçon que le serveur désigne.
+  const [localId, setLocalId] = useState<{ tronconId: string; code: string } | null>(null);
+  const surTronconEnDirect = useCallback((info: InfoTronconEnDirect) => {
+    const l = info.lieu.troncon;
+    setLocalId((avant) => (l ? (avant?.tronconId === l.tronconId ? avant : { tronconId: l.tronconId, code: l.code }) : (avant === null ? avant : null)));
+  }, []);
+  // Objet STABLE entre deux positions : le bandeau ne doit pas croire a une nouvelle position a chaque rendu de cet ecran.
+  const positionGps = gps.actif ? gps.position : null;
+  const positionBandeau = useMemo(() => (positionGps
+    ? { lat: positionGps.lat, lon: positionGps.lon, precisionM: positionGps.precisionM, capDeg: positionGps.capDeg ?? null, vitesseKmH: positionGps.vitesseKmH ?? null, tMs: positionGps.releveeLe }
+    : null), [positionGps]);
+  const gpsBandeau = gps.erreur === "REFUSEE" ? "REFUSE" as const : gps.erreur === "INDISPONIBLE" ? "INDISPONIBLE" as const
+    : gps.erreur === "INDETERMINEE" ? "SIGNAL_PERDU" as const : !gps.actif ? "ARRETE" as const : gps.position ? "ACTIF" as const : "RECHERCHE" as const;
+  const ecartServeur = t && localId && t.tronconId !== localId.tronconId ? { serveur: t.code, local: localId.code } : null;
+
   return (
     <div className="space-y-4 pb-24">
       <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
         <strong>Tout ce qui est saisi ici est une proposition.</strong> Une portion n'entre
         dans le référentiel officiel qu'après validation par un tiers habilité.
       </div>
+
+      <BandeauTronconEnDirect userId={user?.id} positionExterne={positionBandeau} gpsExterne={gpsBandeau} surChangement={surTronconEnDirect} />
+      {ecartServeur && (
+        <p role="alert" className="rounded-lg border border-amber-400 bg-amber-50 p-3 text-sm text-amber-950">
+          Le serveur désigne <strong>{ecartServeur.serveur}</strong>, l'identification faite sur ce téléphone <strong>{ecartServeur.local}</strong>.
+          Le serveur fait foi : la portion sera proposée sur {ecartServeur.serveur}. Vérifiez avant de qualifier.
+        </p>
+      )}
 
       {panneauRefusDroits && <PanneauRefusDroits compteId={user?.id} files={["portions"]} />}
 

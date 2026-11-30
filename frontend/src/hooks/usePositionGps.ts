@@ -36,6 +36,10 @@ export interface PositionGps {
   precisionM: number;
   /** Horodatage du relevé, pour qu'un écran puisse dire « il y a 40 s ». */
   releveeLe: number;
+  /** Cap de déplacement en degrés (0 = nord), quand l'appareil le donne. Sert au « tronçon en direct » (lot G1). */
+  capDeg?: number | null;
+  /** Vitesse en km/h, quand l'appareil la donne. */
+  vitesseKmH?: number | null;
 }
 
 /** Comment la précision évolue, sur les derniers relevés. */
@@ -121,6 +125,8 @@ export function usePositionGps(): EtatGps {
           lon: r.coords.longitude,
           precisionM,
           releveeLe: r.timestamp,
+          capDeg: typeof r.coords.heading === "number" && Number.isFinite(r.coords.heading) && r.coords.heading >= 0 && r.coords.heading <= 360 ? r.coords.heading : null,
+          vitesseKmH: typeof r.coords.speed === "number" && Number.isFinite(r.coords.speed) && r.coords.speed >= 0 ? r.coords.speed * 3.6 : null,
         });
         setHistorique((h) => [...h, precisionM].slice(-HISTORIQUE_MAX));
         setEnAttente(false);

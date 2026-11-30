@@ -130,6 +130,9 @@ export function depsReelles(): DepsControleur {
     },
     sha256: sha256WebCrypto,
     decompteFile: decompteFileLocale,
+    // Deconnexion demandee par l'agent : le pack geographique (donnees de reference, retelechargeables) quitte l'appareil.
+    // Import a la demande : le pack et son noyau ne pesent pas sur le chargement des pages qui ne s'en servent pas.
+    apresDeconnexion: (empreinte) => { void import("./packTroncons").then((m) => m.supprimerPackDuCompte(empreinte)).catch(() => undefined); },
     migrer: migrerHeritage,
     apresDeverrouillage: () => { void refreshPendingCount().then(() => syncPendingOfflineData()).catch(() => undefined); },
     enLigneNavigateur: () => (typeof navigator === "undefined" ? true : navigator.onLine),

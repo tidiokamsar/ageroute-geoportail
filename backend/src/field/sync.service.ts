@@ -4,7 +4,8 @@ import { appliquerPortionSync, refusDefinitif } from "./portions.sync";
 import { deriveGeomFromTroncon, deriveGeomFromTronconAbscisse, setPointGeom, synchroniserGeomObservation } from "../lib/geo";
 import { logAuditTransactionnelle } from "../utils/audit";
 import { preparerDefautSync, type PreparationDefautSync } from "./defauts.sync";
-import { preparerPayloadObservationSync } from "./observation-sync-payload";
+import { preparerPayloadObservationSync, schemaRattachement } from "./observation-sync-payload";
+import { arbitrageEnregistre, arbitrerRattachement, champsArbitresModifies, type Arbitrage } from "../terrain-direct/rattachement";
 import { ecrireEmprise } from "./defauts.emprise";
 import { decider, delaiAvantReessai, type Decision, type OperationEntrante } from "./sync";
 import { ecrireSessionRoulage, preparerSessionRoulage, type PreparationSession } from "../roulage/session.service";
@@ -62,6 +63,11 @@ export interface ResultatOperation {
    * tout seul ; il le met en quarantaine et ne le renvoie que sur action explicite apres un changement de droits.
    */
   definitif?: boolean;
+  /**
+   * Present a la CREATION d'une observation qui portait un rattachement local (lot G1) : ce que le serveur a decide. `tronconId` est
+   * le troncon ENREGISTRE (`null` : non rattachee) ; `ecart` dit qu'il differe de celui que le telephone proposait.
+   */
+  rattachement?: { decision: string; tronconId: string | null; ecart: boolean; motif: string | null };
 }
 
 /**
@@ -200,7 +206,7 @@ export function rejetRetentable(entityType: string, motif: string | null): boole
  */
 async function resultatPrecedent(
   operationId: string,
-  trace: { entityId: string; entityType: string; statut: string; derniereErreur: string | null },
+  trace: { entityId: string; entityType: string; statut: string; derniereErreur: string | null; operation: string; userId: string },
 ): Promise<ResultatOperation | null> {
   switch (trace.statut) {
     case "CONFLIT": {
@@ -210,8 +216,20 @@ async function resultatPrecedent(
     case "REJETE":
       if (rejetRetentable(trace.entityType, trace.derniereErreur)) return null;
       return { operationId, statut: "REJETE", motif: trace.derniereErreur ?? "REJET_ANTERIEUR" };
-    default:
-      return { operationId, statut: "REJOUEE", entityId: trace.entityId };
+    default: {
+      const resultat: ResultatOperation = { operationId, statut: "REJOUEE", entityId: trace.entityId };
+      /**
+       * LE REJEU REND L'ARBITRAGE (lot G1, revue m2). La reponse d'une creation peut se perdre en zone blanche : au renvoi, l'appareil
+       * recevait `REJOUEE` sans la decision du serveur, et l'ecart n'etait jamais montre a l'agent. On relit ce qui a ete ENREGISTRE a
+       * la creation (rien n'est rejoue), pour la seule creation d'une observation, et seulement si elle est bien celle de ce compte.
+       */
+      if (trace.entityType === "Observation" && trace.operation === "CREATE" && trace.statut === "SYNCHRONISE") {
+        const o = await prisma.observation.findUnique({ where: { id: trace.entityId }, select: { agentId: true, rattachementOrigine: true, rattachementDetail: true } });
+        const rattachement = o && o.agentId === trace.userId && o.rattachementOrigine !== null ? arbitrageEnregistre(o.rattachementDetail) : null;
+        if (rattachement) resultat.rattachement = rattachement;
+      }
+      return resultat;
+    }
   }
 }
 
@@ -326,7 +344,7 @@ export async function refuserPourDroits(
   const faire = async (): Promise<ResultatOperation> => {
     const dejaTraitee = await prisma.operationSync.findUnique({
       where: { operationId: op.operationId },
-      select: { entityId: true, entityType: true, statut: true, userId: true, derniereErreur: true },
+      select: { entityId: true, entityType: true, statut: true, userId: true, derniereErreur: true, operation: true },
     });
     if (dejaTraitee) {
       if (dejaTraitee.userId !== contexte.userId) {
@@ -370,7 +388,7 @@ async function appliquerUneFois(
 
   const dejaTraitee = await prisma.operationSync.findUnique({
     where: { operationId: op.operationId },
-    select: { entityId: true, entityType: true, statut: true, userId: true, derniereErreur: true },
+    select: { entityId: true, entityType: true, statut: true, userId: true, derniereErreur: true, operation: true },
   });
 
   // Rejeu : on ne touche a rien et on rend ce qui avait ete decide la premiere fois.
@@ -533,7 +551,7 @@ async function appliquerUneFois(
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${op.operationId}))`;
     const concurrente = await tx.operationSync.findUnique({
       where: { operationId: op.operationId },
-      select: { entityId: true, entityType: true, statut: true, userId: true, derniereErreur: true },
+      select: { entityId: true, entityType: true, statut: true, userId: true, derniereErreur: true, operation: true },
     });
     if (concurrente && concurrente.userId === contexte.userId) {
       const precedent = await resultatPrecedent(op.operationId, concurrente);
@@ -591,6 +609,27 @@ async function appliquerUneFois(
       };
     }
 
+    /**
+     * L'APPAREIL NE DEFAIT PAS L'ARBITRAGE DU SERVEUR (lot G1, revue M2). Sur une observation ARBITREE, une modification venue de son
+     * auteur ne change ni le troncon, ni la position, ni la precision, ni le PK (`CHAMPS_ARBITRES`). Le refus tombe ICI, AVANT les
+     * deux branches de conflit : une version perimee creerait sinon un conflit dont la « version locale » porterait le troncon refuse
+     * jusqu'a l'arbitrage d'un responsable. Refus DEFINITIF (rejouer la meme charge donnerait le meme verdict), trace sans contenu.
+     * Une observation qui n'est pas de ce compte, ou supprimee, suit les regles d'avant (elles la refusent plus bas, sans rien dire
+     * de son rattachement). Le rattachement par un responsable (`/observations/:id/appariement/confirmation`) reste la voie.
+     */
+    if (op.entityType === "Observation" && op.operation === "UPDATE" && (decision.action === "APPLIQUER" || decision.action === "CONFLIT")) {
+      const arbitree = await tx.observation.findUnique({
+        where: { id: op.entityId },
+        select: { agentId: true, deletedAt: true, rattachementOrigine: true, tronconId: true, lat: true, lon: true, pk: true, precisionM: true },
+      });
+      if (arbitree && !arbitree.deletedAt && arbitree.agentId === contexte.userId && arbitree.rattachementOrigine !== null
+        && champsArbitresModifies(arbitree, op.payload).length > 0) {
+        const motif = "RATTACHEMENT_ARBITRE";
+        await trace("REJETE", { derniereErreur: motif }, { redacted: true });
+        return { operationId: op.operationId, statut: "REJETE" as const, motif };
+      }
+    }
+
     if (decision.action === "CONFLIT" && op.entityType === "MiseAJourTerrain") {
       /**
        * PAS DE CONFLIT POUR UNE PROPOSITION (revue F1, M6). Une proposition ne se modifie pas et `sync/resolve` ne sait pas arbitrer ce
@@ -644,9 +683,33 @@ async function appliquerUneFois(
             return { operationId: op.operationId, statut: "REJETE" as const, motif };
           }
         }
-        const observationPayload = { ...op.payload };
+        // `rattachement` (lot G1) n'est pas une colonne : c'est ce que le telephone PROPOSE. Il sort de la charge avant l'ecriture.
+        const { rattachement: rattachementBrut, ...observationPayload } = op.payload as Record<string, unknown>;
         if (typeof observationPayload.observeA === "string") {
           observationPayload.observeA = new Date(observationPayload.observeA);
+        }
+        /**
+         * TRONCON IDENTIFIE SUR LE TELEPHONE : LE SERVEUR FAIT FOI (contrat du lot G1, section 6). Le rattachement local est provisoire
+         * (trace simplifie, pack qui peut dater) : le serveur rejoue le noyau d'appariement sur sa geometrie et decide du troncon
+         * enregistre. Ce que le telephone proposait et l'ecart sont conserves avec l'observation. Sans le bloc `rattachement`, rien ne
+         * change : le `tronconId` saisi dans un formulaire est enregistre tel quel, comme avant.
+         */
+        let arbitrage: Arbitrage | null = null;
+        const local = rattachementBrut === undefined ? null : schemaRattachement.safeParse(rattachementBrut);
+        if (local?.success && typeof observationPayload.lat === "number" && typeof observationPayload.lon === "number") {
+          arbitrage = await arbitrerRattachement(tx, local.data, {
+            lat: observationPayload.lat, lon: observationPayload.lon,
+            precisionM: typeof observationPayload.precisionM === "number" ? observationPayload.precisionM : null,
+          });
+          observationPayload.tronconId = arbitrage.tronconId;
+          observationPayload.confianceAppariement = arbitrage.confiance;
+          // Le PK est celui du serveur ; non rattachee, l'observation n'en porte pas (un PK sans troncon ne designe rien).
+          observationPayload.pk = arbitrage.pk;
+          observationPayload.rattachementOrigine = local.data.origine;
+          observationPayload.rattachementDetail = arbitrage.detail;
+          // NON rattachee : l'observation garde la region du troncon propose, celle que le controle territorial a jugee (revue M1).
+          // Sans elle, un compte regional ecrirait une fiche de region inconnue (interdit, A10) et ne la reverrait jamais.
+          observationPayload.regionSaisieId = arbitrage.regionSaisieId;
         }
         const cree = await tx.observation.create({
           data: {
@@ -664,7 +727,10 @@ async function appliquerUneFois(
           userId: contexte.userId, action: "CREATE", entityType: "Observation",
           entityId: cree.id, after: cree,
         });
-        return { operationId: op.operationId, statut: "SYNCHRONISE" as const, entityId: cree.id, version: cree.version };
+        return {
+          operationId: op.operationId, statut: "SYNCHRONISE" as const, entityId: cree.id, version: cree.version,
+          ...(arbitrage ? { rattachement: { decision: arbitrage.decision, tronconId: arbitrage.tronconId, ecart: arbitrage.ecart, motif: arbitrage.motif } } : {}),
+        };
       }
 
       if (op.entityType === "SessionRoulage") {

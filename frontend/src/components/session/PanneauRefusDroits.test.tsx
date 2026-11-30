@@ -58,6 +58,7 @@ function rendre(props: Partial<React.ComponentProps<typeof PanneauRefusDroits>> 
 
 beforeEach(() => {
   h.defauts = []; h.portions = []; h.observations = [];
+  h.compteurs = { pendingCount: 0, refusDroitsCount: 0, syncing: false };
   h.lireEchec = null;
   h.relancer.mockReset().mockResolvedValue("ENVOYEE");
   h.arret = null;
@@ -137,10 +138,37 @@ describe("liste des saisies en quarantaine", () => {
   });
 
   it("la file illisible est dite par l'alerte du stockage (coffre verrouille), sans faux « rien a renvoyer »", async () => {
+    // Le compteur, lisible sans cle, dit qu'une saisie est en quarantaine : le panneau reste, avec le geste a faire.
+    h.compteurs = { pendingCount: 1, refusDroitsCount: 1, syncing: false };
     h.lireEchec = new ErreurStockageLocal("COFFRE_VERROUILLE");
     rendre();
     const alerte = await screen.findByRole("alert");
     expect(alerte).toHaveTextContent(/session locale est verrouillée/);
+    // Le titre n'annonce pas « (0) » : la liste n'a pas pu etre lue, ce n'est pas qu'elle est vide.
+    expect(screen.getByRole("heading", { name: "Saisies refusées : droits modifiés" })).toBeInTheDocument();
+  });
+
+  it("D3 : session verrouillee et AUCUNE saisie en quarantaine (compteur a zero) : rien n'est affiche, ni cadre « (0) » ni alerte", async () => {
+    h.lireEchec = new ErreurStockageLocal("COFFRE_VERROUILLE");
+    const { container } = rendre();
+    await waitFor(() => expect(h.lectures.observations).toBeGreaterThan(0));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(container).toBeEmptyDOMElement();
+    expect(screen.queryByText(/Saisies refusées/)).not.toBeInTheDocument();
+  });
+
+  it("D3 : aucun compte ouvert et compteur a zero : rien non plus", async () => {
+    h.lireEchec = new ErreurStockageLocal("AUCUN_COMPTE");
+    const { container } = rendre();
+    await waitFor(() => expect(h.lectures.observations).toBeGreaterThan(0));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("une VRAIE erreur de lecture (pas un verrou) reste dite, meme avec un compteur a zero", async () => {
+    h.lireEchec = new ErreurStockageLocal("LECTURE_ECHOUEE");
+    rendre();
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
   });
 });
 
@@ -250,6 +278,7 @@ describe("accessibilite (axe-core, WCAG 2.1 A et AA, contraste exclu)", () => {
   });
 
   it("0 violation : file illisible (alerte seule)", async () => {
+    h.compteurs = { pendingCount: 1, refusDroitsCount: 1, syncing: false };
     h.lireEchec = new ErreurStockageLocal("COFFRE_VERROUILLE");
     const { container } = rendre();
     await screen.findByRole("alert");

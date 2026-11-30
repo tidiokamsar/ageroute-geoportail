@@ -5,6 +5,7 @@ import { Select } from "../components/ui/Input";
 import { toast } from "../lib/toast";
 import { AlerteStockageLocal, messageStockageLocal } from "../components/AlerteStockageLocal";
 import { PanneauRefusDroits } from "../components/session/PanneauRefusDroits";
+import { BandeauTronconEnDirect } from "../components/terrain/BandeauTronconEnDirect";
 import { useAuth } from "../lib/auth";
 import { usePositionGps } from "../hooks/usePositionGps";
 import { useOfflineSync } from "../hooks/useOfflineSync";
@@ -108,6 +109,9 @@ export function ObservationsTerrainPage() {
         <strong>Tout ce qui est saisi ici est une proposition.</strong> Une observation n'est pas une donnée
         officielle tant qu'un responsable ne l'a pas retenue.
       </div>
+
+      {/* Tronçon en direct (lot G1) : le tronçon où se trouve l'agent, et la saisie directe (état, photo, constat, défaut). */}
+      <BandeauTronconEnDirect userId={user?.id} />
 
       {conflitCount > 0 && (
         <div role="alert" className="flex items-start gap-2 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900">

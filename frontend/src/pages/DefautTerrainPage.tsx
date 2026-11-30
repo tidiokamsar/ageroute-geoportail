@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { AlertTriangle, ArrowLeft, CheckCircle2, CloudOff, MapPin, Pencil, RefreshCw, Trash2 } from "lucide-react";
 import { Button } from "../components/ui/Button";
 import { TronconPickerGeo } from "../components/TronconPickerGeo";
@@ -25,6 +25,8 @@ import { toast } from "../lib/toast";
 import { useAuth } from "../lib/auth";
 import { AlerteStockageLocal, messageStockageLocal } from "../components/AlerteStockageLocal";
 import { PanneauRefusDroits } from "../components/session/PanneauRefusDroits";
+import { BandeauTronconEnDirect, type InfoTronconEnDirect } from "../components/terrain/BandeauTronconEnDirect";
+import { CLE_PRE_REMPLISSAGE_DEFAUT, type PreRemplissageDefaut } from "../components/terrain/SaisieDirecteTroncon";
 
 const MESURES: Record<MesureDefaut, { key: keyof NonNullable<PendingDefaut["payload"]["mesures"]>; label: string; unite: string }> = {
   NOMBRE: { key: "nombre", label: "Nombre", unite: "unités" },
@@ -100,6 +102,7 @@ function mesureDansForm(item: PendingDefaut, key: keyof NonNullable<PendingDefau
 
 export function DefautTerrainPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { online, syncing, refusDroitsCount = 0, enregistrementSuspendu = false } = useOfflineSync();
   const { user } = useAuth();
   // Le panneau des saisies refusees pour droits se monte des qu'il y en a, et RESTE monte : le compte rendu d'un renvoi reussi ne doit
@@ -197,7 +200,49 @@ export function DefautTerrainPage() {
     rafraichirQueue();
   }, [syncing]);
 
+  /**
+   * TRONÇON EN DIRECT (lot G1). Le défaut peut arriver pré-rempli depuis le bandeau « Vous êtes sur... » d'un autre écran (état de
+   * navigation, jamais l'URL), ou être rattaché ici d'un geste. Le tronçon désigné va TOUJOURS avec la position qui l'a désigné : dès
+   * que l'agent capture une autre position ou change de mode, le rattachement tombe. Ce rattachement est provisoire (identification
+   * faite sur le téléphone) ; le contrat des défauts ne porte pas son origine, et n'a pas été modifié.
+   */
+  const [tronconDirect, setTronconDirect] = useState<{ id: string; libelle: string } | null>(null);
+  const [lieuDirect, setLieuDirect] = useState<PreRemplissageDefaut | null>(null);
+  function appliquerLieuDirect(pre: PreRemplissageDefaut) {
+    // Une précision que l'appareil n'a pas annoncée n'est pas inventée : sans elle, rien n'est repris et l'agent capture sa position.
+    if (pre.precisionM === null) return;
+    setModeLocalisation("gps");
+    setPosition({ lat: pre.lat, lon: pre.lon, precisionM: Math.max(1, Math.round(pre.precisionM)) });
+    setTronconDirect(pre.tronconId ? { id: pre.tronconId, libelle: pre.tronconLibelle ?? pre.tronconId } : null);
+    setErreurGps("");
+  }
+  const preRempli = useRef(false);
+  useEffect(() => {
+    if (preRempli.current) return;
+    preRempli.current = true;
+    const pre = (location.state as Record<string, unknown> | null)?.[CLE_PRE_REMPLISSAGE_DEFAUT] as PreRemplissageDefaut | undefined;
+    if (pre && typeof pre.lat === "number" && typeof pre.lon === "number" && (pre.precisionM === null || typeof pre.precisionM === "number")) appliquerLieuDirect(pre);
+  }, [location.state]);
+  const surTronconEnDirect = useCallback((info: InfoTronconEnDirect) => {
+    const p = info.lieu.position;
+    const t = info.lieu.troncon;
+    setLieuDirect((avant) => {
+      if (!p) return avant === null ? avant : null;
+      if (avant && avant.lat === p.lat && avant.lon === p.lon && avant.tronconId === (t?.tronconId ?? null)) return avant;
+      return { tronconId: t?.tronconId ?? null, tronconLibelle: t ? `${t.code}${t.nom ? ` ${t.nom}` : ""}` : null, lat: p.lat, lon: p.lon, precisionM: p.precisionM };
+    });
+  }, []);
+
+  // Objet STABLE entre deux positions du suivi du contour (`undefined` : le suivi ne tourne pas, le bandeau suit le GPS lui-meme).
+  const suiviContour = gpsContour.actif;
+  const pointContour = gpsContour.position;
+  const positionContour = useMemo(() => (!suiviContour ? undefined : pointContour
+    ? { lat: pointContour.lat, lon: pointContour.lon, precisionM: pointContour.precisionM, capDeg: pointContour.capDeg ?? null, vitesseKmH: pointContour.vitesseKmH ?? null, tMs: pointContour.releveeLe }
+    : null), [suiviContour, pointContour]);
+
   function capturePosition() {
+    // Une nouvelle position : le tronçon désigné pour l'ancienne ne vaut plus.
+    setTronconDirect(null);
     if (!navigator.geolocation) {
       setErreurGps("La géolocalisation n'est pas disponible sur cet appareil.");
       return;
@@ -285,7 +330,11 @@ export function DefautTerrainPage() {
       setRepere("");
       setConfiance("0.8");
       setErreurGps("");
+      // Une saisie posee avec sa position ET son troncon (lot G1) garde les deux a la reprise.
+      const idDirect = item.payload.tronconId;
+      setTronconDirect(idDirect ? { id: idDirect, libelle: troncons.find((x) => x.id === idDirect)?.code ?? "le tronçon désigné" } : null);
     } else {
+      setTronconDirect(null);
       setModeLocalisation("troncon");
       setTronconId(item.payload.tronconId ?? "");
       const utiliseAbscisse = item.payload.abscisseM !== undefined;
@@ -445,6 +494,8 @@ export function DefautTerrainPage() {
         return;
       }
       Object.assign(localisation, position);
+      // Tronçon désigné par l'identification locale, AVEC la position qui l'a désigné (jamais l'un sans l'autre).
+      if (tronconDirect) localisation.tronconId = tronconDirect.id;
     } else {
       const valeurRepere = Number(repere);
       if (!tronconId || !repere.trim() || !Number.isFinite(valeurRepere) || valeurRepere < 0) {
@@ -549,6 +600,13 @@ export function DefautTerrainPage() {
         </div>
       )}
 
+      {/* Pendant le relevé d'un contour, le suivi GPS de l'écran tourne déjà : le bandeau s'en sert au lieu d'ouvrir une seconde veille. */}
+      <BandeauTronconEnDirect
+        userId={user?.id} sansDefaut surChangement={surTronconEnDirect}
+        positionExterne={positionContour}
+        gpsExterne={gpsContour.actif ? (gpsContour.position ? "ACTIF" : "RECHERCHE") : undefined}
+      />
+
       <form onSubmit={handleSubmit} className="space-y-4 rounded-xl border border-gray-200 bg-white p-4 shadow-sm md:p-6">
         <div>
           <label htmlFor="defaut-catalogue" className="mb-1.5 block text-sm font-medium text-gray-700">Type de défaut</label>
@@ -578,6 +636,17 @@ export function DefautTerrainPage() {
               </Button>
               {erreurGps && <p role="alert" className="mt-2 text-xs text-red-600">{erreurGps}</p>}
               {position && <p className="mt-1 text-xs text-gray-500">{position.lat.toFixed(6)}, {position.lon.toFixed(6)}</p>}
+              {tronconDirect && position && (
+                <p role="status" className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-gray-300 bg-gray-50 p-2 text-sm text-gray-900">
+                  Rattaché à <strong>{tronconDirect.libelle}</strong>, proposé par l'identification faite sur ce téléphone. En enregistrant, vous le confirmez : pour un défaut, le serveur ne le revérifie pas.
+                  <button type="button" onClick={() => setTronconDirect(null)} className="min-h-[44px] rounded-md border border-gray-400 bg-white px-3 text-sm font-medium hover:bg-gray-100">Retirer le tronçon</button>
+                </p>
+              )}
+              {lieuDirect && lieuDirect.precisionM !== null && (!position || position.lat !== lieuDirect.lat || position.lon !== lieuDirect.lon || (tronconDirect?.id ?? null) !== lieuDirect.tronconId) && (
+                <Button type="button" variant="outline" onClick={() => appliquerLieuDirect(lieuDirect)} className="mt-2 min-h-[44px] w-full justify-center">
+                  <MapPin className="h-4 w-4" /> {lieuDirect.tronconLibelle ? `Utiliser ma position et ${lieuDirect.tronconLibelle}` : "Utiliser ma position actuelle"}
+                </Button>
+              )}
             </div>
           ) : (
             <div className="space-y-3">
