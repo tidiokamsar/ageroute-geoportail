@@ -64,6 +64,12 @@ async function main() {
     WHERE r."projetId" = $1 AND r.statut = 'PROPOSEE' AND substring(s.nom from 9) = substring(c.nom from 7)`, pid);
   verifier(`VOLUME : chaque circuit est propose pour LA gaine de meme rang (${NB} sur ${NB}, aucune gaine voisine)`, Number(exacts[0].n) === NB, Number(exacts[0].n));
 
+  // Depuis le correctif D4 du pilote, le comptage refuse au-dela du plafond d'objets (defaut 5 000) : ${2 * NB} objets le depassent.
+  const refus = await envoyer("get", `/${pid}/reseau/comptage`);
+  verifier(`VOLUME : au plafond par defaut, le comptage de ${2 * NB} objets est refuse tout de suite (422 ANALYSE_TROP_VOLUMINEUSE)`,
+    refus.status === 422 && JSON.stringify(refus.body).includes("ANALYSE_TROP_VOLUMINEUSE"), [refus.status, refus.body]);
+  // La mesure de volume se fait plafond releve (variable lue a chaque appel), comme un exploitant le ferait apres mesure.
+  process.env.PROJETS_VOIRIE_ANALYSE_OBJETS_MAX = String(4 * NB);
   t0 = performance.now();
   const cv = await envoyer("get", `/${pid}/reseau/comptage`);
   const dureeComptage = Math.round(performance.now() - t0);
