@@ -68,7 +68,7 @@ export function ReleveEnvoyesPage() {
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="text-2xl font-semibold">Relevés envoyés</h1>
+        <h1 className="text-2xl font-semibold">{user?.role === "INSPECTEUR" ? "Mes envois" : "Relevés reçus"}</h1>
         <p className="mt-1 text-sm text-gray-700">
           Les relevés en roulant que le serveur a reçus. Ouvrir un relevé montre sa trace, ses repères et ses segments.
           Un relevé enregistré mais pas encore envoyé reste sur le téléphone et n'apparaît pas ici.

@@ -1,17 +1,21 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { violationsAccessibilite } from "../../test/accessibilite";
 
 vi.mock("../../lib/auth", () => ({
   useAuth: () => ({ user: { id: "u", nomComplet: "Utilisateur Synthétique", role: "ADMIN" }, logout: vi.fn(), logoutAll: vi.fn() }),
 }));
+vi.mock("../../lib/api", () => ({ api: { get: vi.fn(async () => ({ data: { ouvragesCritiques: [], chantiersEnRetard: [], tronconsCritiquesNonInspectes: [], tronconsJamaisInspectes: [] } })) } }));
 vi.mock("./GlobalSearch", () => ({ GlobalSearch: () => <div data-testid="recherche" /> }));
 vi.mock("./SyncStatusBadge", () => ({ SyncStatusBadge: () => <span>Synchronisé</span> }));
 
 import { Header } from "./Header";
 
-const rendre = (title = "Aide à la décision") => render(<MemoryRouter><Header title={title} onMenuClick={() => {}} /></MemoryRouter>);
+// La cloche des alertes interroge le serveur (requete partagee avec la page Alertes) : il lui faut un client de requetes.
+const rendre = (title = "Aide à la décision") =>
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><Header title={title} onMenuClick={() => {}} /></MemoryRouter></QueryClientProvider>);
 
 /**
  * Cahier AD paragraphe 4.2 : « Le titre ne doit jamais être tronqué ». Mesure d'origine : « Aide à la dé... » a

@@ -48,7 +48,7 @@ export function MoteurProgrammationPage() {
   return (
     <div className="space-y-4">
       <div className="rounded-xl bg-gradient-to-r from-navy via-navy2 to-[#1e3a5f] p-5 text-white">
-        <h2 className="flex items-center gap-2 text-xl font-bold"><Calculator className="h-5 w-5 text-gold" aria-hidden="true" />Moteur de programmation</h2>
+        <h2 className="flex items-center gap-2 text-xl font-bold"><Calculator className="h-5 w-5 text-gold" aria-hidden="true" />Scénarios budgétaires</h2>
         <p className="mt-1 text-sm text-white/70">
           Calcul d'un scénario annuel ou d'un plan pluriannuel sous enveloppe, ligne par ligne, avec sa justification. Aucun marché, ordre de travaux ni engagement n'est créé d'ici.
         </p>

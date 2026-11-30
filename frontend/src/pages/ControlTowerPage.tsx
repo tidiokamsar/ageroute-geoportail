@@ -78,11 +78,11 @@ export function ControlTowerPage() {
     retry: false,
   });
 
-  if (isLoading) return <div role="status" className="p-6 text-gray-500">Chargement de la Control Tower…</div>;
+  if (isLoading) return <div role="status" className="p-6 text-gray-500">Chargement de la synthèse d'exploitation…</div>;
   if (isError || !data) {
     return (
       <div role="alert" className="p-6 text-red-700">
-        La Control Tower n'a pas pu être chargée. {messageErreur(error, "Réessayez dans un instant.")}
+        La synthèse d'exploitation n'a pas pu être chargée. {messageErreur(error, "Réessayez dans un instant.")}
       </div>
     );
   }
@@ -90,7 +90,7 @@ export function ControlTowerPage() {
   return (
     <div className="space-y-4" data-testid="control-tower">
       <div>
-        <h1 className="text-lg font-semibold text-gray-900">Control Tower</h1>
+        <h1 className="text-lg font-semibold text-gray-900">Synthèse d'exploitation</h1>
         <p className="text-sm text-gray-700">{textePortee(data.portee)}</p>
         <p className="text-xs text-gray-600">Mis à jour à {new Date(dataUpdatedAt).toLocaleTimeString("fr-FR")}, puis toutes les minutes.</p>
       </div>

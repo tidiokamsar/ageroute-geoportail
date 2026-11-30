@@ -45,7 +45,7 @@ export function AControlerPage() {
   return (
     <div className="space-y-4">
       <header>
-        <h1 className="text-2xl font-semibold">Points à contrôler</h1>
+        <h1 className="text-2xl font-semibold">Tronçons à vérifier</h1>
         <p className="mt-1 text-sm text-gray-700">
           Les tronçons à regarder en premier, d'après les constats de terrain. <strong>C'est une aide au contrôle, pas une décision :</strong> un
           responsable vérifie, puis décide.

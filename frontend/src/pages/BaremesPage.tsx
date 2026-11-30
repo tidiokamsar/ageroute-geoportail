@@ -108,7 +108,7 @@ export function BaremesPage() {
       <div className="bg-gradient-to-r from-navy via-navy2 to-[#1e3a5f] rounded-xl p-5 text-white">
         <h2 className="text-xl font-bold flex items-center gap-2">
           <Scale className="h-5 w-5 text-gold" />
-          Barèmes de coût d&apos;intervention
+          Prix unitaires (barèmes de coût d&apos;intervention)
         </h2>
         <p className="text-white/80 text-sm mt-1">
           {lignes.length} lignes · {nbApprouvees} approuvée(s) — le moteur de coût n&apos;estime qu&apos;avec des lignes approuvées, millésimées et largeurées.

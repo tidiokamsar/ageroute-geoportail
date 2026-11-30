@@ -6,6 +6,7 @@ import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { GlobalSearch } from "./GlobalSearch";
 import { SyncStatusBadge } from "./SyncStatusBadge";
+import { ClocheAlertes } from "./ClocheAlertes";
 import { useSessionLocaleOptionnelle } from "../../session/useSessionLocale";
 import { DialogueDeconnexion } from "../session/DialogueDeconnexion";
 import { PanneauSessionLocale } from "../session/PanneauSessionLocale";
@@ -45,6 +46,7 @@ export function Header({ title, onMenuClick }: { title: string; onMenuClick?: ()
       )}
       {user && (
         <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 md:gap-3">
+          <ClocheAlertes />
           <SyncStatusBadge />
           {sessionLocale && (
             <button

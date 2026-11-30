@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { screen } from "@testing-library/react";
+import { adresses, rendreA } from "../../test/rendreMenu";
 
 /**
- * Le menu : « Conflits de synchronisation » est reserve aux responsables (ADMIN, GESTIONNAIRE), « Observations
- * terrain » est ouvert a tout agent du module Inspections. Le serveur impose le meme partage (la liste des
- * conflits rend 403 a un agent) ; le menu ne fait que ne pas proposer ce qui serait refuse.
+ * Le menu : « Envois à réconcilier » (ex-« Conflits de synchronisation ») est reserve aux responsables (ADMIN, GESTIONNAIRE),
+ * « Observations terrain » est ouvert a tout agent du module Inspections (par le mode terrain). Le serveur impose le meme partage
+ * (la liste des conflits rend 403 a un agent) ; le menu ne fait que ne pas proposer ce qui serait refuse. Le detail par onglet
+ * est garde par src/lib/navigation.test.ts et EspaceOnglets.test.tsx.
  */
 
 const h = vi.hoisted(() => ({ user: { id: "u", role: "GESTIONNAIRE", modulesAutorises: [] as string[] } }));
@@ -21,31 +21,26 @@ const TOUS_MODULES: string[] = MODULES.map((m) => m.key);
 
 function menu(role: string, modulesAutorises: string[] = TOUS_MODULES) {
   h.user = { id: "u", role, modulesAutorises };
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={client}><MemoryRouter><Sidebar /></MemoryRouter></QueryClientProvider>);
+  rendreA(<Sidebar open />);
 }
 
-describe("Menu : conflits de synchronisation et observations terrain", () => {
-  it("un gestionnaire voit les deux entrees, avec les bonnes cibles", () => {
+describe("Menu : envois a reconcilier et observations terrain", () => {
+  it("un gestionnaire a « À valider » (dont les envois a reconcilier) et le mode terrain", () => {
     menu("GESTIONNAIRE");
-    expect(screen.getByRole("link", { name: "Conflits de synchronisation" })).toHaveAttribute("href", "/inspections/conflits");
-    expect(screen.getByRole("link", { name: "Observations terrain" })).toHaveAttribute("href", "/inspections/terrain/observations");
+    expect(screen.getByRole("link", { name: "À valider" })).toHaveAttribute("href", "/inspections/defauts/validation");
+    expect(screen.getByRole("link", { name: "Passer en mode terrain" })).toHaveAttribute("href", "/terrain");
   });
 
-  it("un administrateur voit les conflits", () => {
-    menu("ADMIN");
-    expect(screen.getByRole("link", { name: "Conflits de synchronisation" })).toBeInTheDocument();
-  });
-
-  it("un inspecteur ne voit PAS les conflits, mais saisit ses observations", () => {
+  it("un inspecteur a le mode terrain (ses observations) ; aucun lien vers les conflits ni la validation des releves", () => {
     menu("INSPECTEUR");
-    expect(screen.queryByRole("link", { name: "Conflits de synchronisation" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Observations terrain" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Passer en mode terrain" })).toBeInTheDocument();
+    expect(adresses()).not.toContain("/inspections/conflits");
+    expect(adresses()).not.toContain("/inspections/defauts/validation");
   });
 
-  it("sans acces au module Inspections, aucune des deux entrees n'est proposee", () => {
+  it("sans acces au module Inspections, ni le mode terrain ni les ecrans de releve ne sont proposes", () => {
     menu("GESTIONNAIRE", ["dashboard"]);
-    expect(screen.queryByRole("link", { name: "Conflits de synchronisation" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Observations terrain" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Passer en mode terrain" })).toBeNull();
+    expect(screen.getByRole("link", { name: "À valider" })).toHaveAttribute("href", "/portions/validation");
   });
 });

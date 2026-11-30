@@ -103,9 +103,9 @@ describe("ControlTowerPage", () => {
   it("chargement puis erreur avec le message du serveur", async () => {
     h.erreur = { response: { data: { error: "Accès à ce module non autorisé pour votre compte" } } };
     rendre();
-    expect(screen.getByRole("status")).toHaveTextContent("Chargement de la Control Tower");
+    expect(screen.getByRole("status")).toHaveTextContent("Chargement de la synthèse d'exploitation");
     const alerte = await screen.findByRole("alert");
-    expect(alerte).toHaveTextContent("La Control Tower n'a pas pu être chargée.");
+    expect(alerte).toHaveTextContent("La synthèse d'exploitation n'a pas pu être chargée.");
     expect(alerte).toHaveTextContent("Accès à ce module non autorisé pour votre compte");
   });
 });

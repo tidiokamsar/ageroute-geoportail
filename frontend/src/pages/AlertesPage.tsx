@@ -2,8 +2,8 @@ import { useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { Clock, Map, ClipboardList, Download, ChevronDown, AlertCircle, Tag } from "lucide-react";
-import { api } from "../lib/api";
-import type { AlertesData, EtatPatrimoine } from "../types";
+import { requeteAlertes } from "../lib/requetesNavigation";
+import type { EtatPatrimoine } from "../types";
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -74,10 +74,8 @@ export function AlertesPage() {
   const navigate = useNavigate();
   const tronconsSectionRef = useRef<HTMLDivElement>(null);
 
-  const { data, isLoading } = useQuery({
-    queryKey: ["dashboard", "alertes"],
-    queryFn: async () => (await api.get<AlertesData>("/dashboard/alertes")).data,
-  });
+  // Meme requete que la cloche de l'en-tete (cache partage, meme chiffre).
+  const { data, isLoading } = useQuery(requeteAlertes);
 
   const [regionFilter, setRegionFilter]   = useState("");
   const [severiteFilter, setSeveriteFilter] = useState("");   // "" | "CRITIQUE" | "MAUVAIS"
