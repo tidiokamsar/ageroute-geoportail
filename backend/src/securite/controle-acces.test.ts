@@ -251,13 +251,15 @@ describe("equivalence filtre de lecture / derivation de region des ecritures", (
       // Une relation n'existe que si son cle etrangere est renseignee (comme en base) ; les regions de ces objets sont tirees a part.
       const regTr = region(), regOu = region(), regCh = region(), regMi = region();
       const obs: Ligne = { tronconId: lien(), ouvrageId: lien(), chantierId: lien(), missionId: lien() };
+      // Region de la saisie (lot G1, revue M1) : une observation arbitree et non rattachee en porte une ; une sur trois ici.
+      obs.regionSaisieId = hasard() < 0.34 ? [R1, R2][Math.floor(hasard() * 2)] : null;
       obs.troncon = obs.tronconId ? ({ regionId: regTr } as Rel) : null; obs.ouvrage = obs.ouvrageId ? ({ regionId: regOu } as Rel) : null;
       obs.chantier = obs.chantierId ? ({ regionId: regCh } as Rel) : null; obs.mission = obs.missionId ? ({ regionId: regMi } as Rel) : null;
       const defaut: Ligne = { tronconId: lien(), ouvrageId: lien(), missionId: lien(), observation: obs };
       defaut.troncon = defaut.tronconId ? ({ regionId: regTr } as Rel) : null; defaut.ouvrage = defaut.ouvrageId ? ({ regionId: regOu } as Rel) : null; defaut.mission = defaut.missionId ? ({ regionId: regMi } as Rel) : null;
       // Faux Prisma de la derivation : memes lignes, lues par identifiant.
       const rp = (await import("../lib/prisma")).prisma as unknown as Ligne;
-      rp.observation = { findUnique: async () => ({ tronconId: obs.tronconId && "o-t", ouvrageId: obs.ouvrageId && "o-o", chantierId: obs.chantierId && "o-c", missionId: obs.missionId && "o-m" }) };
+      rp.observation = { findUnique: async () => ({ tronconId: obs.tronconId && "o-t", ouvrageId: obs.ouvrageId && "o-o", chantierId: obs.chantierId && "o-c", missionId: obs.missionId && "o-m", regionSaisieId: obs.regionSaisieId }) };
       rp.defaut = { findUnique: async () => ({ tronconId: defaut.tronconId && "o-t", ouvrageId: defaut.ouvrageId && "o-o", missionId: defaut.missionId && "o-m", observationId: "obs-1" }) };
       w.troncons = { "o-t": regTr };
       rp.troncon.findUnique = async ({ where }: Ligne) => (where.id in w.troncons ? { regionId: w.troncons[where.id] } : null);
@@ -280,6 +282,59 @@ describe("equivalence filtre de lecture / derivation de region des ecritures", (
     }
     expect(comparees).toBe(2400);
     expect(retenues).toBeGreaterThan(100); // le tirage couvre bien le cas « retenue »
+  });
+
+  /**
+   * REGION DE LA SAISIE (lot G1, revue M1). Une observation que le serveur n'a pas rattachee n'a pas de troncon : sa region est celle
+   * de sa saisie (`regionSaisieId`, la region du troncon propose, jugee par le controle territorial). Elle passe AVANT l'ouvrage, le
+   * chantier et la mission : le controle territorial ne juge que le premier lien, et ces autres liens n'ont donc jamais ete juges.
+   * Des que l'observation porte un troncon (rattachee par un responsable), c'est le troncon qui donne la region.
+   */
+  it("region de la saisie : elle vaut tant qu'il n'y a pas de troncon, avant ouvrage, chantier et mission ; ecriture et lecture d'accord", async () => {
+    const rp = (await import("../lib/prisma")).prisma as unknown as Ligne;
+    const sauve = { observation: rp.observation, ouvrage: rp.ouvrage, chantier: rp.chantier, troncon: rp.troncon.findUnique, mission: rp.mission.findUnique };
+    const cas: Array<{ nom: string; obs: Ligne; attendu: number | null }> = [
+      { nom: "non rattachee, aucun autre lien", obs: { tronconId: null, ouvrageId: null, chantierId: null, missionId: null, regionSaisieId: R1 }, attendu: R1 },
+      { nom: "non rattachee, ouvrage d'une autre region", obs: { tronconId: null, ouvrageId: "x", chantierId: null, missionId: null, regionSaisieId: R1, ouvrage: { regionId: R2 } }, attendu: R1 },
+      { nom: "non rattachee, chantier et mission d'une autre region", obs: { tronconId: null, ouvrageId: null, chantierId: "x", missionId: "x", regionSaisieId: R1, chantier: { regionId: R2 }, mission: { regionId: R2 } }, attendu: R1 },
+      { nom: "non rattachee, mission sans region", obs: { tronconId: null, ouvrageId: null, chantierId: null, missionId: "x", regionSaisieId: R1, mission: { regionId: null } }, attendu: R1 },
+      { nom: "rattachee depuis par un responsable : le troncon l'emporte", obs: { tronconId: "x", ouvrageId: null, chantierId: null, missionId: null, regionSaisieId: R1, troncon: { regionId: R2 } }, attendu: R2 },
+      { nom: "sans region de saisie : la derivation d'avant", obs: { tronconId: null, ouvrageId: "x", chantierId: null, missionId: null, regionSaisieId: null, ouvrage: { regionId: R2 } }, attendu: R2 },
+      { nom: "sans aucun lien ni region de saisie : inconnue", obs: { tronconId: null, ouvrageId: null, chantierId: null, missionId: null, regionSaisieId: null }, attendu: null },
+    ];
+    try {
+      for (const c of cas) {
+        const o = c.obs;
+        rp.observation = { findUnique: async () => ({ tronconId: o.tronconId && "o-t", ouvrageId: o.ouvrageId && "o-o", chantierId: o.chantierId && "o-c", missionId: o.missionId && "o-m", regionSaisieId: o.regionSaisieId }) };
+        w.troncons = { "o-t": o.troncon?.regionId ?? null };
+        rp.troncon.findUnique = async ({ where }: Ligne) => (where.id in w.troncons ? { regionId: w.troncons[where.id] } : null);
+        rp.ouvrage = { findUnique: async () => ({ regionId: o.ouvrage?.regionId ?? null }) };
+        rp.chantier = { findUnique: async () => ({ regionId: o.chantier?.regionId ?? null }) };
+        rp.mission.findUnique = async () => ({ regionId: o.mission?.regionId ?? null });
+        const ligne: Ligne = { troncon: null, ouvrage: null, chantier: null, mission: null, ...o };
+        expect(await regionObservation("obs-1"), c.nom).toBe(c.attendu);
+        expect(evaluer(filtreRegionObservation([R1]), ligne), `${c.nom} / lecture {R1}`).toBe(c.attendu === R1);
+        expect(evaluer(filtreRegionObservation([R2]), ligne), `${c.nom} / lecture {R2}`).toBe(c.attendu === R2);
+      }
+    } finally {
+      rp.observation = sauve.observation; rp.ouvrage = sauve.ouvrage; rp.chantier = sauve.chantier;
+      rp.troncon.findUnique = sauve.troncon; rp.mission.findUnique = sauve.mission;
+    }
+  });
+
+  it("region de la saisie : les fragments SQL de la carte, du dernier releve et de l'observation de la Terre la placent au meme rang", async () => {
+    const { filtreRegionObservationSql, filtreRegionDefautSql } = await import("../terrain/lecture");
+    const { regionObservationSql } = await import("../teledetection/observation.perimetre");
+    const texte = (q: { sql?: string; strings?: readonly string[] }) => (q.sql ?? (q.strings ?? []).join("?")).replace(/\s+/g, " ");
+    const portee = { gestion: true, userId: "u", regions: [R1] } as never;
+    // Dans chaque derivation : le troncon d'abord, PUIS la region de la saisie, AVANT l'ouvrage.
+    const rang = (sql: string, alias: string) => {
+      const t = sql.indexOf(`${alias}."tronconId"`), s2 = sql.indexOf(`${alias}."regionSaisieId"`), o = sql.indexOf(`${alias}."ouvrageId"`);
+      return t >= 0 && s2 > t && o > s2;
+    };
+    expect(rang(texte(filtreRegionObservationSql(portee) as never), "o")).toBe(true);
+    expect(rang(texte(filtreRegionDefautSql(portee) as never), "ob")).toBe(true);
+    expect(rang(texte(regionObservationSql("o") as never), "o")).toBe(true);
   });
 });
 

@@ -8,6 +8,10 @@
  *
  * Fragments SQL purs (aucune base ici) : le service d'ecriture et la lecture du detail les posent dans leurs requetes, pour que le
  * perimetre soit dans la requete et non applique apres coup.
+ *
+ * REGION DE LA SAISIE (lot G1) : une observation arbitree que le serveur n'a pas rattachee porte la region du troncon propose
+ * (`regionSaisieId`). Elle vaut tant qu'il n'y a pas de troncon, avant l'ouvrage, le chantier et la mission : meme ordre que
+ * `regionObservation`.
  */
 
 import { Prisma } from "@prisma/client";
@@ -21,6 +25,7 @@ export function regionObservationSql(alias: string): Prisma.Sql {
   const o = (colonne: string) => `${alias}."${colonne}"`;
   return Prisma.raw(`CASE
     WHEN ${o("tronconId")} IS NOT NULL THEN (SELECT x."regionId" FROM "troncons" x WHERE x."id" = ${o("tronconId")})
+    WHEN ${o("regionSaisieId")} IS NOT NULL THEN ${o("regionSaisieId")}
     WHEN ${o("ouvrageId")} IS NOT NULL THEN (SELECT x."regionId" FROM "ouvrages" x WHERE x."id" = ${o("ouvrageId")})
     WHEN ${o("chantierId")} IS NOT NULL THEN (SELECT x."regionId" FROM "chantiers" x WHERE x."id" = ${o("chantierId")})
     ELSE (SELECT x."regionId" FROM "missions" x WHERE x."id" = ${o("missionId")})

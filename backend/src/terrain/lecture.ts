@@ -41,10 +41,13 @@ export function visibiliteReleve(p: Portee, colAuteur: Prisma.Sql, colMission: P
 /** Les regions en TEXTE puis converties cote SQL : Prisma type un tableau de nombres d'apres son premier element (voir roulage). */
 const listeRegions = (regions: readonly number[]) => Prisma.sql`ANY(${regions.map(String)}::text[]::int[])`;
 
-/** Region derivee de l'ordre troncon, ouvrage, chantier, mission. Alias attendus : `t`, `ou`, `ch`, `mi`. */
+/**
+ * Region derivee de l'ordre troncon, REGION DE LA SAISIE (observation arbitree non rattachee, lot G1), ouvrage, chantier, mission :
+ * le meme ordre que `territoire.v2.regionObservation`. Alias attendus : `t`, `ou`, `ch`, `mi`.
+ */
 export function filtreRegionObservationSql(p: Portee): Prisma.Sql {
   if (p.regions === null) return Prisma.sql`TRUE`;
-  return Prisma.sql`(CASE WHEN o."tronconId" IS NOT NULL THEN t."regionId" WHEN o."ouvrageId" IS NOT NULL THEN ou."regionId" WHEN o."chantierId" IS NOT NULL THEN ch."regionId" ELSE mi."regionId" END) = ${listeRegions(p.regions)}`;
+  return Prisma.sql`(CASE WHEN o."tronconId" IS NOT NULL THEN t."regionId" WHEN o."regionSaisieId" IS NOT NULL THEN o."regionSaisieId" WHEN o."ouvrageId" IS NOT NULL THEN ou."regionId" WHEN o."chantierId" IS NOT NULL THEN ch."regionId" ELSE mi."regionId" END) = ${listeRegions(p.regions)}`;
 }
 
 /** Idem pour un defaut : troncon, ouvrage, mission, puis l'observation qui le contient. Alias : `t`, `ou`, `mi`, `ob`, `obt`, `obou`, `obch`, `obmi`. */
@@ -55,6 +58,7 @@ export function filtreRegionDefautSql(p: Portee): Prisma.Sql {
       WHEN d."ouvrageId" IS NOT NULL THEN ou."regionId"
       WHEN d."missionId" IS NOT NULL THEN mi."regionId"
       WHEN ob."tronconId" IS NOT NULL THEN obt."regionId"
+      WHEN ob."regionSaisieId" IS NOT NULL THEN ob."regionSaisieId"
       WHEN ob."ouvrageId" IS NOT NULL THEN obou."regionId"
       WHEN ob."chantierId" IS NOT NULL THEN obch."regionId"
       ELSE obmi."regionId" END) = ${listeRegions(p.regions)}`;

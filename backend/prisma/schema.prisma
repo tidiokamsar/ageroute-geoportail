@@ -457,6 +457,8 @@ model Region {
 
   delegationsValidation DelegationValidation[]
   perimetresComptes     PerimetreCompte[]
+  /// Observations non rattachees dont la region de saisie est celle-ci (lot G1, `observations.regionSaisieId`).
+  observationsSaisies   Observation[] @relation("ObservationRegionSaisie")
   programmesPatrouille  ProgrammePatrouille[]
 
   astreintes Astreinte[]
@@ -1708,6 +1710,10 @@ model Observation {
   /// serveur a vu, sa decision et l'ecart. Voir docs/terrain/CONTRAT-TRONCON-EN-DIRECT.md, section 6.
   rattachementOrigine String?
   rattachementDetail  Json?
+  /// Region de la saisie d'une observation ARBITREE que le serveur n'a PAS rattachee (revue du lot G1, M1) : celle du troncon
+  /// propose, que le controle territorial a jugee. Elle ne vaut que tant que `tronconId` est nul. Jamais ecrite par un client.
+  regionSaisieId      Int?
+  regionSaisie        Region? @relation("ObservationRegionSaisie", fields: [regionSaisieId], references: [id])
 
   observeA     DateTime
   valideeA     DateTime?
@@ -1733,6 +1739,7 @@ model Observation {
   @@index([tronconId])
   @@index([statut])
   @@index([deletedAt])
+  @@index([regionSaisieId])
   @@map("observations")
 }
 

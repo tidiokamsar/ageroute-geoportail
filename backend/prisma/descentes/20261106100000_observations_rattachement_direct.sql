@@ -3,6 +3,9 @@
 -- CE QUI EST PERDU : pour chaque observation posee depuis le bandeau « troncon en direct », l'origine du rattachement
 -- (identification locale ou choix de l'agent) et le detail de l'arbitrage du serveur (troncon propose par le telephone, ce que le
 -- serveur a vu, ecart). Le lien `tronconId` de l'observation, lui, RESTE : seule la trace de sa provenance disparait.
+-- Est perdue aussi la REGION DE LA SAISIE des observations que le serveur n'a pas rattachees (`regionSaisieId`) : apres la descente,
+-- ces observations sans troncon redeviennent des fiches de region inconnue, invisibles de tout compte regional, leur auteur compris.
+-- La garde ci-dessous les couvre : une region de saisie n'existe pas sans origine de rattachement (contrainte de la migration).
 --
 -- GARDE : la descente REFUSE de s'executer si au moins une observation porte une origine de rattachement. Pour passer outre, apres
 -- sauvegarde verifiee et autorisation explicite (paragraphe A.5.2) :
@@ -25,6 +28,10 @@ BEGIN
 END
 $garde$;
 
+ALTER TABLE "observations" DROP CONSTRAINT IF EXISTS "observations_regionSaisieId_check";
+DROP INDEX IF EXISTS "observations_regionSaisieId_idx";
+ALTER TABLE "observations" DROP CONSTRAINT IF EXISTS "observations_regionSaisieId_fkey";
+ALTER TABLE "observations" DROP COLUMN IF EXISTS "regionSaisieId";
 ALTER TABLE "observations" DROP CONSTRAINT IF EXISTS "observations_rattachementDetail_check";
 ALTER TABLE "observations" DROP CONSTRAINT IF EXISTS "observations_rattachementOrigine_check";
 ALTER TABLE "observations" DROP COLUMN IF EXISTS "rattachementDetail";

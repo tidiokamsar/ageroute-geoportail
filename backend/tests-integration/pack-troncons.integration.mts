@@ -13,7 +13,10 @@
 //      longueur du trace d'origine, abscisse des ouvrages, pagination sans doublon, empreinte stable ;
 //   D. NON-CONTAMINATION : une proposition de mise a jour en attente (constat non valide) ne change NI le contenu NI l'empreinte du
 //      pack ; la validation, elle, les change (la comparaison n'est donc pas vide) ;
-//   E. rattachement : le serveur rejoue l'appariement sur sa geometrie et fait foi ; l'ecart est conserve ; rien n'est invente.
+//   E. rattachement : le serveur rejoue l'appariement sur sa geometrie et fait foi ; l'ecart est conserve ; rien n'est invente ;
+//   F. revue du lot (M1, M2, M3, m2) : une observation NON rattachee garde la region de sa saisie (elle reste visible de son auteur et
+//      des responsables de cette region, jamais d'une autre) ; l'appareil ne peut pas defaire l'arbitrage par une modification ; un
+//      choix de l'agent ne tient pas contre une designation franche ; un rejeu rend l'arbitrage enregistre.
 // CE QU'IL NE PROUVE PAS : les volumes (voir tests-integration/perf/pack-troncons-volume.mts), ni un telephone.
 import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
@@ -298,12 +301,15 @@ async function main() {
     !!cT1 && !!cT1c && Math.abs(cT1.distanceM - 3.3) < 0.5 && Math.abs(cT1.capTronconDeg - 90) < 1 && Math.abs(cT1c.capTronconDeg % 180) < 1, { cT1, cT1c });
 
   const appareil = await prisma.appareil.create({ data: { userId: agentR1.id, nom: "tel G1", plateforme: "android" } });
+  const lireLigne = async (id: string) => (await sql<{ tronconId: string | null; o: string | null; d: any; g: boolean; c: number | null; pk: number | null; rs: number | null; version: number; lat: number | null; description: string | null }>( // eslint-disable-line @typescript-eslint/no-explicit-any
+    `SELECT "tronconId", "rattachementOrigine" AS o, "rattachementDetail" AS d, geom IS NOT NULL AS g, "confianceAppariement" AS c, pk, "regionSaisieId" AS rs, version, lat, description FROM observations WHERE id = $1`, id))[0];
   const pousser = async (payload: Record<string, unknown>) => {
     const id = randomUUID();
-    const r = await post(T.agentR1, "/api/v2/sync/push", { appareilId: appareil.id, operations: [{ operationId: id, entityType: "Observation", entityId: id, operation: "CREATE", baseVersion: null, payload: { type: "CHAUSSEE", observeA: new Date().toISOString(), precisionM: 8, ...payload } }] });
-    const ligne = (await sql<{ tronconId: string | null; o: string | null; d: any; g: boolean; c: number | null; pk: number | null }>( // eslint-disable-line @typescript-eslint/no-explicit-any
-      `SELECT "tronconId", "rattachementOrigine" AS o, "rattachementDetail" AS d, geom IS NOT NULL AS g, "confianceAppariement" AS c, pk FROM observations WHERE id = $1`, id))[0];
-    return { id, resultat: r.body.resultats?.[0], ligne };
+    const charge = { type: "CHAUSSEE", observeA: new Date().toISOString(), precisionM: 8, ...payload };
+    const r = await post(T.agentR1, "/api/v2/sync/push", { appareilId: appareil.id, operations: [{ operationId: id, entityType: "Observation", entityId: id, operation: "CREATE", baseVersion: null, payload: charge }] });
+    const ligne = await lireLigne(id);
+    const operation = { operationId: id, entityType: "Observation", entityId: id, operation: "CREATE", baseVersion: null, payload: charge };
+    return { id, resultat: r.body.resultats?.[0], ligne, operation };
   };
   const bloc = (tronconId: string, p: Record<string, unknown> = {}) => ({ origine: "LOCAL_PROVISOIRE", tronconId, abscisseM: 550, distanceM: 3, confiance: 0.95, capDeg: 90, vitesseKmH: 40, tronconPrecedentId: null, pack: { version: 1, empreinte: r1.empreinte }, ...p });
 
@@ -348,10 +354,134 @@ async function main() {
   verifier("E10 au meme endroit, l'agent a CHOISI T1 parmi les candidats : son choix est garde (CHOIX_AGENT_RETENU), sans ecart",
     e10.resultat?.rattachement?.decision === "CHOIX_AGENT_RETENU" && e10.ligne.tronconId === T1 && e10.ligne.o === "CHOISI_PAR_L_AGENT" && e10.resultat.rattachement.ecart === false, e10);
 
+  // ================================================================ F. Corrections demandees par la revue du lot
+  console.log("\n== F. revue du lot : region de la saisie (M1), arbitrage non contournable (M2), choix de l'agent (M3), rejeu (m2) ==");
+  const chefR2 = await mkUser("chefr2@g1.invalid", "GESTIONNAIRE");
+  await sql(`INSERT INTO perimetres_comptes ("userId", "regionId", "accordeParId") VALUES ($1, $2, $3)`, chefR2.id, R2, admin.id);
+  const tChefR2 = jeton(chefR2 as never);
+  /** Pousse UNE operation brute et rend son resultat. Par defaut : l'agent regional R1 et son appareil. */
+  const operer = async (operation: Record<string, unknown>, token = T.agentR1, appareilId: string = appareil.id) =>
+    (await post(token, "/api/v2/sync/push", { appareilId, operations: [operation] })).body.resultats?.[0];
+  const modifier = (entityId: string, baseVersion: number | null, payload: Record<string, unknown>) =>
+    operer({ operationId: randomUUID(), entityType: "Observation", entityId, operation: "UPDATE", baseVersion, payload });
+  const idsObs = (r: Rep) => (r.body.observations ?? []).map((o: { id: string }) => o.id) as string[];
+  const tire = async (token: string) => idsObs(await post(token, "/api/v2/sync/pull", { entityType: "Observation" }));
+  const liste = async (token: string) => idsObs(await get(token, "/api/v2/observations?limite=200"));
+  const BBOX = "-13.70,9.60,-13.50,9.70";
+  const surLaCarte = async (token: string, id: string) => JSON.stringify((await get(token, `/api/v2/terrain/carte?bbox=${BBOX}`)).body.epingles ?? []).includes(id);
+
+  // ---- M1 : l'observation E4 (agent regional R1, SANS mission, non rattachee par le serveur)
+  verifier("F1 (M1) l'observation non rattachee porte la REGION DE SA SAISIE (R1, celle du troncon propose) et aucun troncon ; une observation rattachee n'en porte pas",
+    e4.ligne.tronconId === null && e4.ligne.rs === R1 && e1.ligne.rs === null && e2.ligne.rs === null && e9.ligne.rs === R1 && e5.ligne.rs === R1 && e6.ligne.rs === null,
+    { e4: e4.ligne.rs, e1: e1.ligne.rs, e2: e2.ligne.rs, e9: e9.ligne.rs, e5: e5.ligne.rs, e6: e6.ligne.rs, R1 });
+  verifier("F2 (M1) son AUTEUR regional la retrouve : au pull de l'appareil, dans la liste et en detail", (await tire(T.agentR1)).includes(e4.id) && (await liste(T.agentR1)).includes(e4.id)
+    && (await get(T.agentR1, `/api/v2/observations/${e4.id}`)).status === 200);
+  verifier("F3 (M1) le RESPONSABLE de la region R1 la voit (liste, detail, pull) et peut lancer son rattachement (suggestion : 200)",
+    (await liste(T.chefR1)).includes(e4.id) && (await get(T.chefR1, `/api/v2/observations/${e4.id}`)).status === 200 && (await tire(T.chefR1)).includes(e4.id)
+    && (await post(T.chefR1, `/api/v2/observations/${e4.id}/appariement/suggestion`, {})).status === 200);
+  const suggestionR2 = await post(tChefR2, `/api/v2/observations/${e4.id}/appariement/suggestion`, {});
+  verifier("F4 (M1) le responsable d'une AUTRE region (R2) ne la voit pas et ne peut pas la rattacher : la region n'est pas devenue « toutes »",
+    !(await liste(tChefR2)).includes(e4.id) && !(await tire(tChefR2)).includes(e4.id) && [403, 404].includes((await get(tChefR2, `/api/v2/observations/${e4.id}`)).status) && suggestionR2.status === 403,
+    { suggestionR2: suggestionR2.status });
+  verifier("F5 (M1) elle est SUR LA CARTE des releves pour son auteur, pour le responsable R1 et pour l'administrateur ; pas pour le responsable R2",
+    (await surLaCarte(T.agentR1, e4.id)) && (await surLaCarte(T.chefR1, e4.id)) && !(await surLaCarte(tChefR2, e4.id)) && (await surLaCarte(T.admin, e4.id)));
+  const f6 = await modifier(e4.id, e4.ligne.version, { description: "Precision ajoutee par l'auteur" });
+  verifier("F6 (M1) une modification ulterieure par l'auteur n'est plus refusee REGION_INCONNUE : elle est appliquee, et la region de la saisie reste",
+    f6?.statut === "SYNCHRONISE" && (await lireLigne(e4.id)).description === "Precision ajoutee par l'auteur" && (await lireLigne(e4.id)).rs === R1, f6);
+  // Le piege de l'ordre des liens : le controle territorial ne juge que le PREMIER lien (le troncon, R1). Si la region de la saisie
+  // passait APRES l'ouvrage ou la mission, l'observation non rattachee heriterait d'une region (R2) que personne n'a jugee.
+  const f7 = await pousser({ lat: 9.6427, lon: -13.595, tronconId: T1, ouvrageId: O2, rattachement: bloc(T1) });
+  verifier("F7 (M1) troncon propose en R1 ET ouvrage en R2, non rattachee : la region reste R1 (celle qui a ete jugee), jamais R2",
+    f7.resultat?.rattachement?.decision === "NON_RATTACHE" && f7.ligne.tronconId === null && f7.ligne.rs === R1
+    && (await liste(T.chefR1)).includes(f7.id) && !(await liste(tChefR2)).includes(f7.id) && (await tire(T.agentR1)).includes(f7.id)
+    && (await surLaCarte(T.chefR1, f7.id)) && !(await surLaCarte(tChefR2, f7.id)), f7);
+  // Les deux derivations en SQL (carte et observation de la Terre) rendent la meme region que les ecritures, sur la vraie base.
+  const { regionObservationSql } = await banc.imp("teledetection/observation.perimetre");
+  const { regionObservation } = await banc.imp("territoire/territoire.v2");
+  const { Prisma } = await import("@prisma/client");
+  const regionsSql = await prisma.$queryRaw<{ id: string; r: number | null }[]>(Prisma.sql`SELECT o."id", (${regionObservationSql("o")}) AS r FROM "observations" o WHERE o."id" IN (${e4.id}, ${f7.id}, ${e1.id})`);
+  const regionSql = (id: string) => { const l = regionsSql.find((x: { id: string }) => x.id === id); return l && l.r !== null ? Number(l.r) : null; };
+  verifier("F7b (M1) les derivations sont d'accord sur la base reelle : ecritures (`regionObservation`) et SQL de l'observation de la Terre rendent R1 pour E4 et F7, et la region du troncon pour E1",
+    regionSql(e4.id) === R1 && regionSql(f7.id) === R1 && regionSql(e1.id) === R1 && (await regionObservation(e4.id)) === R1 && (await regionObservation(f7.id)) === R1 && (await regionObservation(e1.id)) === R1,
+    { sql: regionsSql, R1 });
+  const sansOrigine = await prisma.$executeRawUnsafe(`UPDATE observations SET "regionSaisieId" = $2 WHERE id = $1`, e6.id, R1).then(() => false, () => true);
+  verifier("F8 (M1) la base refuse une region de saisie sur une observation qui n'a pas ete arbitree (aucune autre ecriture ne peut en poser une)", sansOrigine);
+  const sansBloc = await pousser({ lat: 9.6427, lon: -13.595 });
+  verifier("F9 (m1, regle inchangee) SANS troncon ni mission, un compte regional reste refuse : REGION_INCONNUE, rien n'est ecrit, aucune region n'est inventee",
+    sansBloc.resultat?.statut === "REJETE" && sansBloc.resultat.motif === "DROITS_MODIFIES" && sansBloc.resultat.cause === "REGION_INCONNUE" && sansBloc.ligne === undefined, sansBloc.resultat);
+
+  // ---- M2 : l'appareil ne defait pas l'arbitrage. E2 : le telephone proposait T1C, le serveur a enregistre T1.
+  const v2 = (await lireLigne(e2.id)).version;
+  const m2a = await modifier(e2.id, v2, { tronconId: T1c });
+  const apresM2a = await lireLigne(e2.id);
+  verifier("F10 (M2) UPDATE { tronconId: T1C } a la bonne version : REJETE RATTACHEMENT_ARBITRE ; la ligne garde T1, sa version, et un detail qui dit vrai",
+    m2a?.statut === "REJETE" && m2a.motif === "RATTACHEMENT_ARBITRE" && apresM2a.tronconId === T1 && apresM2a.version === v2 && apresM2a.d.tronconId === T1 && apresM2a.d.local.tronconId === T1c, { m2a, apresM2a });
+  const compterConflits = async (id: string) => Number((await sql<{ n: bigint }>(`SELECT count(*) AS n FROM conflits_sync WHERE "entityId" = $1`, id))[0].n);
+  const conflitsAvant = await compterConflits(e2.id);
+  const m2b = await modifier(e2.id, v2 + 7, { tronconId: T1c });
+  const conflitsApres = await compterConflits(e2.id);
+  verifier("F11 (M2) le meme UPDATE avec une version PERIMEE : REJETE aussi, AUCUN conflit n'est cree (un conflit aurait porte T1C jusqu'a l'arbitrage d'un responsable)",
+    m2b?.statut === "REJETE" && m2b.motif === "RATTACHEMENT_ARBITRE" && conflitsAvant === 0 && conflitsApres === 0 && (await lireLigne(e2.id)).tronconId === T1, { m2b, conflitsAvant, conflitsApres });
+  const m2c = await modifier(e2.id, v2, { lat: 9.63, lon: -13.59 });
+  const m2d = await modifier(e2.id, v2, { pk: 1.9 });
+  const m2e = await modifier(e2.id, v2, { precisionM: 2 });
+  verifier("F12 (M2) la position, le PK et la precision qui ont servi a l'arbitrage ne se modifient pas non plus : trois REJETE, ligne intacte",
+    [m2c, m2d, m2e].every((r) => r?.statut === "REJETE" && r.motif === "RATTACHEMENT_ARBITRE") && (await lireLigne(e2.id)).version === v2 && Math.abs(((await lireLigne(e2.id)).lat ?? 0) - 9.64003) < 1e-9, { m2c, m2d, m2e });
+  const propApres = await post(T.agentR1, "/api/v2/terrain/mises-a-jour", { clientOperationId: randomUUID(), cible: { type: "TRONCON", id: T1c }, champ: "etat", valeur: "MAUVAIS", releve: { type: "OBSERVATION", id: e2.id } });
+  verifier("F13 (M2) RELEVE_NON_RATTACHE ne se contourne plus : apres ces tentatives, la proposition sur le troncon du telephone (T1C) est toujours refusee 422",
+    propApres.status === 422 && propApres.body.code === "RELEVE_NON_RATTACHE", propApres.body);
+  const m2f = await modifier(e2.id, v2, { description: "Texte corrige", tronconId: T1, lat: 9.64003, lon: -13.595 });
+  const apresM2f = await lireLigne(e2.id);
+  verifier("F14 (M2) ce qui ne touche pas a l'arbitrage reste modifiable par l'auteur (description), y compris en renvoyant les valeurs enregistrees a l'identique",
+    m2f?.statut === "SYNCHRONISE" && apresM2f.description === "Texte corrige" && apresM2f.tronconId === T1 && apresM2f.version === v2 + 1 && apresM2f.o === "LOCAL_PROVISOIRE" && apresM2f.d.tronconId === T1, { m2f, apresM2f });
+  const v4 = (await lireLigne(e4.id)).version;
+  const m2g = await modifier(e4.id, v4, { tronconId: T1 });
+  verifier("F15 (M2) une observation NON rattachee ne se rattache pas elle-meme : UPDATE { tronconId } par l'auteur REJETE, le rattachement reste au responsable",
+    m2g?.statut === "REJETE" && m2g.motif === "RATTACHEMENT_ARBITRE" && (await lireLigne(e4.id)).tronconId === null, m2g);
+  const v6 = (await lireLigne(e6.id)).version;
+  const m2h = await modifier(e6.id, v6, { tronconId: T1 });
+  verifier("F16 (M2) une observation SANS arbitrage (saisie par formulaire) garde le comportement d'avant : son troncon reste modifiable par l'auteur",
+    m2h?.statut === "SYNCHRONISE" && (await lireLigne(e6.id)).tronconId === T1, m2h);
+  // Defense en profondeur : un conflit qui porterait un troncon (enregistre avant cette garde) ne doit pas l'ecrire a l'arbitrage.
+  const vF = (await lireLigne(e2.id)).version;
+  const opConflit = randomUUID();
+  await prisma.operationSync.create({ data: { operationId: opConflit, appareilId: appareil.id, userId: agentR1.id, entityType: "Observation", entityId: e2.id, operation: "UPDATE", payload: { tronconId: T1c, description: "Version locale" }, baseVersion: 1, statut: "CONFLIT", derniereErreur: "VERSION_PERIMEE", traiteeA: new Date() } as never });
+  const conflit = await prisma.conflitSync.create({ data: { operationId: opConflit, entityType: "Observation", entityId: e2.id, payloadLocal: { tronconId: T1c, lat: 9.63, description: "Version locale" }, payloadServeur: { version: vF } } });
+  const resolu = await post(T.chefR1, "/api/v2/sync/resolve", { conflitId: conflit.id, resolution: "LOCAL" });
+  const apresResolu = await lireLigne(e2.id);
+  verifier("F17 (M2) arbitrage d'un conflit ANCIEN qui porte un troncon : la version locale est appliquee SANS les champs arbitres (T1 et la position restent, la description passe)",
+    resolu.status === 200 && apresResolu.tronconId === T1 && Math.abs((apresResolu.lat ?? 0) - 9.64003) < 1e-9 && apresResolu.description === "Version locale" && apresResolu.d.tronconId === T1, { statut: resolu.status, corps: resolu.body, apresResolu });
+
+  // ---- M3 : a la limite de region. T2 (R2) prolonge T1 (R1) a -13.58 ; la position est 220 m a l'interieur de T2, a 3 m de son trace.
+  const f18 = await pousser({ lat: 9.64003, lon: -13.578, tronconId: T1, rattachement: bloc(T1, { origine: "CHOISI_PAR_L_AGENT" }) });
+  verifier("F18 (M3) le serveur designe franchement T2 (autre region) contre un « choix de l'agent » T1 : NON rattachee, ecart VRAI, motif TRONCON_SERVEUR_AUTRE_REGION, region de la saisie R1",
+    f18.resultat?.rattachement?.decision === "NON_RATTACHE" && f18.resultat.rattachement.ecart === true && f18.resultat.rattachement.motif === "TRONCON_SERVEUR_AUTRE_REGION"
+    && f18.ligne.tronconId === null && f18.ligne.rs === R1 && f18.ligne.d?.serveur.issue === "PRESELECTION" && f18.ligne.d.serveur.premier.tronconId === T2 && f18.ligne.d.ecart === true, f18);
+  // T1E (R1) longe T2 a 33 m au nord : la position est a 3 m de T2 et a 30 m de T1E, que l'appareil declare « choisi par l'agent ».
+  const T1e = await mkTroncon("G1-T1E", R1, "LINESTRING(-13.5795 9.6403, -13.5765 9.6403)");
+  const f19 = await pousser({ lat: 9.64003, lon: -13.578, tronconId: T1e, rattachement: bloc(T1e, { origine: "CHOISI_PAR_L_AGENT" }) });
+  verifier("F19 (M3) la sonde de la revue, par l'application entiere : choix declare T1E A PORTEE (30 m), serveur franc sur T2 (3 m, autre region) : jamais « ecart: false », rien n'est rattache",
+    f19.resultat?.rattachement?.decision === "NON_RATTACHE" && f19.resultat.rattachement.ecart === true && f19.ligne.tronconId === null && f19.ligne.rs === R1
+    && f19.ligne.d?.serveur.issue === "PRESELECTION" && f19.ligne.d.serveur.premier.tronconId === T2 && f19.ligne.d.serveur.local.rang === 2, f19);
+
+  // ---- m2 : un rejeu (reponse perdue en zone blanche) rend l'arbitrage enregistre
+  const rejeu = await operer(e2.operation);
+  verifier("F20 (m2) le REJEU de la creation E2 rend REJOUEE AVEC l'arbitrage enregistre (decision SERVEUR, T1, ecart vrai) : l'appareil peut montrer l'ecart",
+    rejeu?.statut === "REJOUEE" && rejeu.entityId === e2.id && rejeu.rattachement?.decision === "SERVEUR" && rejeu.rattachement.tronconId === T1 && rejeu.rattachement.ecart === true, rejeu);
+  const rejeu4 = await operer(e4.operation);
+  const rejeu6 = await operer(e6.operation);
+  verifier("F21 (m2) rejeu d'une non rattachee : decision NON_RATTACHE et son motif ; rejeu d'une creation SANS bloc : aucun arbitrage rendu",
+    rejeu4?.statut === "REJOUEE" && rejeu4.rattachement?.decision === "NON_RATTACHE" && rejeu4.rattachement.tronconId === null && rejeu4.rattachement.ecart === true && typeof rejeu4.rattachement.motif === "string"
+    && rejeu6?.statut === "REJOUEE" && rejeu6.rattachement === undefined, { rejeu4, rejeu6 });
+  const appareilAutre = await prisma.appareil.create({ data: { userId: agentR1b.id, nom: "tel G1 bis", plateforme: "android" } });
+  const rejeuAutre = await operer(e2.operation, T.agentR1b, appareilAutre.id);
+  verifier("F22 (m2) la meme operation rejouee par un AUTRE compte : refusee, sans arbitrage ni identifiant (une cle connue n'est pas un oracle)",
+    rejeuAutre?.statut === "REJETE" && rejeuAutre.rattachement === undefined && rejeuAutre.entityId === undefined, rejeuAutre);
+
   const contrainte = await prisma.$executeRawUnsafe(`UPDATE observations SET "rattachementOrigine" = 'AUTRE' WHERE id = $1`, e1.id).then(() => false, () => true);
   const paire = await prisma.$executeRawUnsafe(`UPDATE observations SET "rattachementDetail" = NULL WHERE id = $1`, e1.id).then(() => false, () => true);
   verifier("E8 la base refuse une origine hors liste, et un detail sans origine (ou l'inverse)", contrainte && paire);
-  void T1del; void T1nogeom; void T1v; void T2far;
+  void T1del; void T1nogeom; void T1v; void T2far; void T1e;
 }
 
 try {
