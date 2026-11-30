@@ -98,28 +98,52 @@ BEGIN
 END;
 $fn$;
 
+-- Version d'avant : celle de 20261025120000_teledetection_coherence_complements (produit retire refuse, distance au troncon mesuree).
 CREATE OR REPLACE FUNCTION propositions_teledetection_coherence() RETURNS trigger
 LANGUAGE plpgsql AS $fn$
 DECLARE
-  p_emprise geometry; p_date timestamp(3);
-  r_emprise geometry; r_date timestamp(3);
+  p_emprise geometry; p_date timestamp(3); p_retire timestamp(3);
+  r_emprise geometry; r_date timestamp(3); r_retire timestamp(3);
+  d double precision;
 BEGIN
-  SELECT "emprise", "dateAcquisition" INTO p_emprise, p_date
+  SELECT "emprise", "dateAcquisition", "deletedAt" INTO p_emprise, p_date, p_retire
     FROM "earth_observation_products" WHERE "id" = NEW."produitId";
   -- Produit inexistant : la cle etrangere le refuse ensuite, avec son propre message.
+  IF p_retire IS NOT NULL THEN
+    RAISE EXCEPTION 'propositions_teledetection : le produit % est retire du registre', NEW."produitId"
+      USING ERRCODE = 'check_violation';
+  END IF;
   IF p_emprise IS NOT NULL AND NOT ST_Intersects(p_emprise, NEW."geom") THEN
     RAISE EXCEPTION 'propositions_teledetection : la detection est hors de l''emprise du produit %', NEW."produitId"
       USING ERRCODE = 'check_violation';
   END IF;
   IF NEW."produitReferenceId" IS NOT NULL THEN
-    SELECT "emprise", "dateAcquisition" INTO r_emprise, r_date
+    SELECT "emprise", "dateAcquisition", "deletedAt" INTO r_emprise, r_date, r_retire
       FROM "earth_observation_products" WHERE "id" = NEW."produitReferenceId";
+    IF r_retire IS NOT NULL THEN
+      RAISE EXCEPTION 'propositions_teledetection : le produit de reference % est retire du registre', NEW."produitReferenceId"
+        USING ERRCODE = 'check_violation';
+    END IF;
     IF r_date IS NOT NULL AND r_date >= p_date THEN
       RAISE EXCEPTION 'propositions_teledetection : le produit de reference (%) doit etre acquis avant le produit analyse (%)', r_date, p_date
         USING ERRCODE = 'check_violation';
     END IF;
     IF r_emprise IS NOT NULL AND NOT ST_Intersects(r_emprise, NEW."geom") THEN
       RAISE EXCEPTION 'propositions_teledetection : la detection est hors de l''emprise du produit de reference %', NEW."produitReferenceId"
+        USING ERRCODE = 'check_violation';
+    END IF;
+  END IF;
+  -- Un rattachement se MESURE : troncon vivant, distance egale au centimetre a la distance reelle.
+  -- La contrainte `pt_rattachement` exige deja les deux colonnes ensemble.
+  IF NEW."tronconId" IS NOT NULL AND NEW."distanceTronconM" IS NOT NULL THEN
+    SELECT ST_Distance(t."geom"::geography, NEW."geom"::geography) INTO d
+      FROM "troncons" t WHERE t."id" = NEW."tronconId" AND t."deletedAt" IS NULL AND t."geom" IS NOT NULL;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'propositions_teledetection : troncon % absent, retire ou sans geometrie', NEW."tronconId"
+        USING ERRCODE = 'check_violation';
+    END IF;
+    IF abs(d - NEW."distanceTronconM") > 0.01 THEN
+      RAISE EXCEPTION 'propositions_teledetection : distance au troncon declaree % m, mesuree % m', NEW."distanceTronconM", round(d::numeric, 2)
         USING ERRCODE = 'check_violation';
     END IF;
   END IF;
