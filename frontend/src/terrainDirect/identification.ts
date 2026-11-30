@@ -75,7 +75,11 @@ export interface CandidatAffiche {
 export interface DernierConnu { tronconId: string; code: string; nom: string | null; tMs: number }
 
 export type Identification =
-  | { issue: "TROUVE"; motif: MotifTrouve; troncon: TronconIdentifie; candidats: CandidatAffiche[] }
+  | {
+    issue: "TROUVE"; motif: MotifTrouve; troncon: TronconIdentifie; candidats: CandidatAffiche[];
+    /** Le troncon courant AVANT cette position (celui que le noyau a recu comme precedent), ou `null`. Transmis au serveur avec la saisie. */
+    precedentId: string | null;
+  }
   | { issue: "AMBIGU"; candidats: CandidatAffiche[]; dernier: DernierConnu | null }
   | { issue: "PRECISION_INSUFFISANTE"; precisionM: number; dernier: DernierConnu | null }
   | { issue: "HORS_RESEAU"; plusProcheM: number | null; dernier: DernierConnu | null }
@@ -175,7 +179,7 @@ export function identifier(index: IndexPack | null, position: PositionDirecte, s
     }
     const troncon = identifie(pack, c, confiance, sens);
     return {
-      resultat: { issue: "TROUVE" as const, motif, troncon, candidats: aPortee },
+      resultat: { issue: "TROUVE" as const, motif, troncon, candidats: aPortee, precedentId: courant?.tronconId ?? null },
       suivi: {
         courant: { tronconId: pack.id, abscisseM: c.abscisseM, origine, sens, abscisseSensM },
         rival: nouveauRival, derniere,

@@ -420,7 +420,7 @@ describe("sobriete : quand recalculer", () => {
 
 describe("troncons parcourus", () => {
   const trouve = (id: string): Identification => ({
-    issue: "TROUVE", motif: "FRANC", candidats: [],
+    issue: "TROUVE", motif: "FRANC", candidats: [], precedentId: null,
     troncon: { tronconId: id, code: `GN ${id}`, nom: null, classe: "RN", revetement: "BITUME", etat: "BON", etatDeclare: false, longueurM: 1, regionId: 1, evalueLe: null, abscisseM: 0, distanceM: 0, confiance: 1, pk: null, sens: 0 },
   });
 

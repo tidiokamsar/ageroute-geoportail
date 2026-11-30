@@ -252,6 +252,22 @@ export type TypeObservation = (typeof TYPES_OBSERVATION)[number];
 export const GRAVITES_OBSERVATION = ["FAIBLE", "MOYENNE", "FORTE"] as const;
 export type GraviteObservation = (typeof GRAVITES_OBSERVATION)[number];
 
+/** Origine d'un rattachement posé depuis le bandeau « Vous êtes sur... » : identification locale, ou choix de l'agent parmi des candidats. */
+export type OrigineRattachement = "LOCAL_PROVISOIRE" | "CHOISI_PAR_L_AGENT";
+
+/** Ce que le téléphone propose au serveur (schéma `schemaRattachement` de `backend/src/field/observation-sync-payload.ts`, strict). */
+export interface RattachementLocal {
+  origine: OrigineRattachement;
+  tronconId: string;
+  abscisseM?: number;
+  distanceM?: number;
+  confiance?: number;
+  capDeg?: number | null;
+  vitesseKmH?: number | null;
+  tronconPrecedentId?: string | null;
+  pack?: { version: number; empreinte: string };
+}
+
 /**
  * Observation saisie hors ligne, en attente de remontée par `POST /v2/sync/push` (CREATE).
  *
@@ -283,6 +299,12 @@ export interface PendingObservation {
     precisionM?: number | null;
     /** Date du CONSTAT (ISO 8601), pas de l'envoi. */
     observeA: string;
+    /**
+     * Lot G1 (« tronçon en direct ») : le tronçon que le TÉLÉPHONE a identifié (ou que l'agent a choisi) et l'origine de ce
+     * rattachement. Extension ADDITIVE du contrat serveur (docs/terrain/CONTRAT-TRONCON-EN-DIRECT.md, section 6) : absente, la charge
+     * est celle d'avant. Le serveur rejoue l'appariement sur sa géométrie et fait foi ; `tronconId` doit être celui du bloc.
+     */
+    rattachement?: RattachementLocal;
   };
   /**
    * Photos de l'observation, conservées comme Blob et envoyées APRÈS son acceptation par `POST /v2/observations/:id/photos`

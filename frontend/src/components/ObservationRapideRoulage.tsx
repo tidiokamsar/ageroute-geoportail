@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { Camera, MapPinned, X } from "lucide-react";
-import { GRAVITES_OBSERVATION, TYPES_OBSERVATION, type TypeObservation } from "../lib/offlineDb";
+import { GRAVITES_OBSERVATION, TYPES_OBSERVATION, type RattachementLocal, type TypeObservation } from "../lib/offlineDb";
 import { LIBELLES_GRAVITE, LIBELLES_TYPE, PHOTOS_MAX_PAR_OBSERVATION, enregistrerObservation, motifRefusPhoto, type PhotoSaisie } from "../lib/observationsTerrain";
 import { toast } from "../lib/toast";
 import { AlerteStockageLocal, messageStockageLocal } from "./AlerteStockageLocal";
@@ -21,6 +21,11 @@ import { AlerteStockageLocal, messageStockageLocal } from "./AlerteStockageLocal
  * Ce que ça enregistre : une PROPOSITION, pas un défaut confirmé. La session est rappelée dans la description (huit premiers
  * caractères de son identifiant) pour retrouver d'où vient l'observation ; le contrat serveur d'une observation n'a pas de champ
  * « session » et n'a pas été modifié.
+ *
+ * TRONÇON EN DIRECT (lot G1). Quand le bandeau « Vous êtes sur... » a désigné un tronçon, l'observation le porte, AVEC la position et
+ * l'origine du rattachement (`rattachement`). Ce rattachement est provisoire : le serveur rejoue l'appariement et fait foi. Sans
+ * tronçon désigné, rien ne change : la position seule, comme avant. Le composant sert aussi hors d'une session de roulage
+ * (`sessionId` absent), depuis le bandeau des autres écrans de terrain.
  */
 
 export interface PositionObservation { lat: number; lon: number; precisionM: number | null; ageMs: number }
@@ -28,8 +33,13 @@ export interface PositionObservation { lat: number; lon: number; precisionM: num
 interface Props {
   position: PositionObservation | null;
   userId: string;
-  sessionId: string;
+  /** Session de roulage en cours ; absente quand le constat est posé depuis un autre écran de terrain. */
+  sessionId?: string;
   missionId: string | null;
+  /** Tronçon désigné par le bandeau, avec l'origine du rattachement. `null` ou absent : la position seule. */
+  rattachement?: RattachementLocal | null;
+  /** Code du tronçon désigné, pour le dire à l'écran. */
+  tronconLibelle?: string | null;
   /** Observations rapides déjà enregistrées pendant cette session (compteur d'écran). */
   onEnregistree?: () => void;
 }
@@ -37,7 +47,7 @@ interface Props {
 /** Au-delà, la position est dite ancienne dans la description. */
 export const AGE_POSITION_ANCIENNE_MS = 15_000;
 
-export function ObservationRapideRoulage({ position, userId, sessionId, missionId, onEnregistree }: Props) {
+export function ObservationRapideRoulage({ position, userId, sessionId, missionId, rattachement, tronconLibelle, onEnregistree }: Props) {
   const [type, setType] = useState<TypeObservation | null>(null);
   const [enCours, setEnCours] = useState(false);
   const [nombre, setNombre] = useState(0);
@@ -70,9 +80,14 @@ export function ObservationRapideRoulage({ position, userId, sessionId, missionI
     setErreurStockage(null);
     try {
       const age = Math.round(position.ageMs / 1000);
-      const description = `Relevé en roulant, session ${sessionId.slice(0, 8)}${position.ageMs > AGE_POSITION_ANCIENNE_MS ? ` (position de ${age} s avant l'observation)` : ""}`;
+      const origine = sessionId ? `Relevé en roulant, session ${sessionId.slice(0, 8)}` : "Constat en direct";
+      const description = `${origine}${position.ageMs > AGE_POSITION_ANCIENNE_MS ? ` (position de ${age} s avant l'observation)` : ""}`;
       const r = await enregistrerObservation(
-        { type, gravite, description, lat: position.lat, lon: position.lon, precisionM: position.precisionM, missionId: missionId ?? undefined, photos },
+        {
+          type, gravite, description, lat: position.lat, lon: position.lon, precisionM: position.precisionM, missionId: missionId ?? undefined, photos,
+          // Le tronçon désigné ne part JAMAIS sans la position qui a servi à l'identifier (elle est juste au-dessus).
+          ...(rattachement ? { rattachement } : {}),
+        },
         userId,
       );
       if (!r.ok) { toast.error(r.erreurs.join(" ")); return; }
@@ -98,7 +113,10 @@ export function ObservationRapideRoulage({ position, userId, sessionId, missionI
         <p role="status" className="text-sm text-amber-900">Pas encore de position valide : attendre le premier signal GPS. Rien n'est posé sans position.</p>
       ) : !type ? (
         <>
-          <p className="text-xs text-gray-600">Appui 1 : le type. Appui 2 : la gravité. La position est celle du GPS à cet instant.</p>
+          <p className="text-xs text-gray-700">
+            Appui 1 : le type. Appui 2 : la gravité. La position est celle du GPS à cet instant.
+            {rattachement ? ` Rattachée à ${tronconLibelle ?? "ce tronçon"} (provisoire : le serveur confirme à l'envoi).` : ""}
+          </p>
           <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
             {TYPES_OBSERVATION.map((t) => (
               <button

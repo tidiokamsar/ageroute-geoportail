@@ -4,6 +4,7 @@ import {
   addPendingObservation,
   type GraviteObservation,
   type PendingObservation,
+  type RattachementLocal,
   type TypeObservation,
 } from "./offlineDb";
 import { refreshPendingCount, syncPendingOfflineData } from "./offlineSync";
@@ -75,6 +76,11 @@ export interface SaisieObservation {
   tronconId?: string;
   missionId?: string;
   photos?: PhotoSaisie[];
+  /**
+   * Lot G1 : rattachement posé depuis le bandeau « Vous êtes sur... ». Le tronçon du bloc DEVIENT celui de l'observation (les deux ne
+   * peuvent pas diverger) et la position est alors obligatoire : le serveur rejoue l'appariement sur elle.
+   */
+  rattachement?: RattachementLocal | null;
 }
 
 export type ResultatConstruction =
@@ -102,6 +108,27 @@ export function nouvelIdentifiant(): string {
 
 export function estUuid(valeur: string): boolean {
   return UUID.test(valeur);
+}
+
+const fini = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+/**
+ * Le bloc `rattachement` tel que le serveur l'accepte : son schéma est STRICT et borné. Une valeur hors bornes ou non finie est OMISE
+ * plutôt qu'envoyée (elle ferait refuser toute l'observation, définitivement) ; l'origine et le tronçon, eux, sont toujours présents.
+ */
+export function nettoyerRattachement(r: RattachementLocal): RattachementLocal {
+  const sortie: RattachementLocal = { origine: r.origine, tronconId: r.tronconId };
+  if (fini(r.abscisseM) && r.abscisseM >= 0) sortie.abscisseM = Math.round(r.abscisseM * 10) / 10;
+  if (fini(r.distanceM) && r.distanceM >= 0) sortie.distanceM = Math.round(r.distanceM * 10) / 10;
+  if (fini(r.confiance) && r.confiance >= 0 && r.confiance <= 1) sortie.confiance = r.confiance;
+  if (r.capDeg === null || (fini(r.capDeg) && r.capDeg >= 0 && r.capDeg <= 360)) sortie.capDeg = r.capDeg;
+  if (r.vitesseKmH === null) sortie.vitesseKmH = null;
+  else if (fini(r.vitesseKmH) && r.vitesseKmH >= 0 && r.vitesseKmH <= 1000) sortie.vitesseKmH = Math.round(r.vitesseKmH * 10) / 10;
+  if (r.tronconPrecedentId === null || (typeof r.tronconPrecedentId === "string" && r.tronconPrecedentId.length > 0 && r.tronconPrecedentId.length <= 128)) sortie.tronconPrecedentId = r.tronconPrecedentId;
+  if (r.pack && Number.isInteger(r.pack.version) && r.pack.version >= 1 && typeof r.pack.empreinte === "string" && r.pack.empreinte.length > 0 && r.pack.empreinte.length <= 128) {
+    sortie.pack = { version: r.pack.version, empreinte: r.pack.empreinte };
+  }
+  return sortie;
 }
 
 /**
@@ -136,6 +163,12 @@ export function construireObservation(
     erreurs.push("La précision doit être un nombre de mètres positif.");
   }
   if (saisie.tronconId && saisie.tronconId.length > 128) erreurs.push("L'identifiant du tronçon est trop long.");
+  const rattachement = saisie.rattachement ?? null;
+  if (rattachement) {
+    if (saisie.tronconId && saisie.tronconId !== rattachement.tronconId) erreurs.push("Le tronçon de l'observation et celui du rattachement diffèrent.");
+    // Jamais le tronçon sans la position quand le rattachement vient du GPS : le serveur n'aurait rien à vérifier.
+    if (!aLat || !aLon) erreurs.push("Un rattachement fait par le téléphone exige la position GPS.");
+  }
   if (saisie.missionId && !estUuid(saisie.missionId)) erreurs.push("L'identifiant de mission n'est pas valide.");
 
   const photos = saisie.photos ?? [];
@@ -146,7 +179,7 @@ export function construireObservation(
     if ((p.lat === undefined) !== (p.lon === undefined)) erreurs.push(`${p.name} : la position d'une photo va par paire (latitude et longitude).`);
   }
 
-  if (!description && !aLat && !saisie.tronconId) {
+  if (!description && !aLat && !saisie.tronconId && !rattachement) {
     erreurs.push("Décrivez l'observation, ou localisez-la (position GPS ou tronçon) : une observation sans rien ne se retrouve pas.");
   }
   if (erreurs.length > 0 || !type) return { ok: false, erreurs };
@@ -161,6 +194,10 @@ export function construireObservation(
   if (aLat && aLon) { payload.lat = lat; payload.lon = lon; }
   if (precisionM !== undefined && precisionM !== null) payload.precisionM = precisionM;
   if (saisie.tronconId) payload.tronconId = saisie.tronconId;
+  if (rattachement) {
+    payload.tronconId = rattachement.tronconId;
+    payload.rattachement = nettoyerRattachement(rattachement);
+  }
   if (saisie.missionId) payload.missionId = saisie.missionId;
 
   return {

@@ -3,6 +3,7 @@
 // module-level (pattern identique a toast.ts) pour que le badge de header et la page
 // terrain restent en phase sans prop drilling.
 import axios from "axios";
+import { noterArbitrage, type ArbitrageServeur } from "./ecartsRattachement";
 import { api } from "./api";
 import {
   compterFile,
@@ -618,6 +619,11 @@ interface ResultatPush {
   /** `DROITS_MODIFIES` : pourquoi (voir `CauseRefusDroits`). */
   cause?: string;
   definitif?: boolean;
+  /**
+   * Lot G1 : presente a la creation d'une observation qui portait un rattachement local. Ce que le serveur a DECIDE : le troncon
+   * enregistre (`null` : aucun) et s'il differe de celui que le telephone proposait. Le serveur fait foi.
+   */
+  rattachement?: ArbitrageServeur;
 }
 
 export const MOTIF_CONFLIT_TRANCHE_SERVEUR = "CONFLIT_RESOLU_VERSION_SERVEUR";
@@ -1021,6 +1027,9 @@ async function syncOneObservation(item: PendingObservation, userId: string): Pro
       // le serveur l'a confirmee. Une coupure en route reprend a la photo suivante ; l'observation ne quitte la file
       // qu'avec sa derniere photo (une photo de terrain perdue ne se refait pas). L'identifiant serveur est celui de la saisie.
       etat = { ...item, serverId: resultat.entityId ?? item.localId };
+      // Le serveur a pu rattacher l'observation a un AUTRE troncon que celui du telephone, ou a aucun : l'ecart est note pour que le
+      // bandeau le montre (la trace durable est sur le serveur). Jamais bloquant : l'observation est bien enregistree.
+      try { noterArbitrage({ localId: item.localId, tronconLocalId: item.payload.rattachement?.tronconId, observeA: item.payload.observeA }, resultat.rattachement); } catch { /* information seulement */ }
       if (etat.photos?.length) await updatePendingObservation(etat);
       while (etat.photos?.length) {
         if (utilisateurSyncId !== userId) return false;
