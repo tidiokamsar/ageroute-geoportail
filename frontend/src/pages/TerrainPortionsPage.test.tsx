@@ -1,6 +1,6 @@
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 /**
@@ -141,8 +141,11 @@ async function localiser(precision = 5) {
   // Depuis le lot G1 le suivi demarre a l'ouverture de l'ecran : le bouton n'est a actionner que si le suivi est arrete.
   const bouton = screen.queryByRole("button", { name: /Me localiser/ });
   if (bouton) await user.click(bouton);
-  h.succes?.({ coords: { latitude: 9.5, longitude: -13.7, accuracy: precision }, timestamp: 1_000 });
-  await vi.advanceTimersByTimeAsync(2_500);
+  // Sous `act`, en deux temps : la position est rendue (et ses effets poses), PUIS le temps avance et la reponse du serveur est
+  // rendue. Hors `act`, React rendait ces mises a jour sur de vraies taches de fond que l'horloge simulee n'attend pas : sur un poste
+  // sature, le bouton « Proposer cette portion » n'etait pas encore la quand le test le cherchait (suite complete du 30/11/2026).
+  await act(async () => { h.succes?.({ coords: { latitude: 9.5, longitude: -13.7, accuracy: precision }, timestamp: 1_000 }); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(2_500); });
   return user;
 }
 
