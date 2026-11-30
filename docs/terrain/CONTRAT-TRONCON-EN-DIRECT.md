@@ -408,5 +408,6 @@ capturer une autre position le fait tomber.
 
 Points laissés ouverts, consignés dans `docs/reports/LOT-G1-RAPPORT.md` (section 12.3) : la saisie « position seule » d'un compte
 régional sans mission (m1), l'écriture d'observations par un compte LECTEUR doté du module `inspections` (P1, décision D-C1-6), le
-coût de l'empreinte du pack à chaque page (m4), la règle de région appliquée aussi au compte national, et le rattachement confirmé par
-un responsable, qui ne juge que la région actuelle de l'observation et ne réécrit pas `rattachementDetail`.
+coût de l'empreinte du pack à chaque page (m4), la règle de région appliquée aussi au compte national, le rattachement confirmé par
+un responsable, qui ne juge que la région actuelle de l'observation et ne réécrit pas `rattachementDetail`, et la région lue par les
+délégations de validation (tronçon, sinon mission), qui ne connaît pas la région de la saisie.

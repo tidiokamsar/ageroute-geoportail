@@ -146,6 +146,10 @@ de la seconde qui sépare deux positions. Non mesuré sur appareil.
 
 ### 7.1 Suites et compilations (30/11/2026)
 
+**Ces chiffres sont ceux d'AVANT la revue indépendante.** Les corrections qui l'ont suivie ont changé le code du serveur, la migration
+et sa descente : les chiffres d'après sont en section 12.2, et ce qui est dit ci-dessous du banc des descentes (« non relancé ») et du
+serveur (« inchangé depuis a7ffaa1 ») ne vaut que pour l'état d'avant.
+
 Tout est mesuré sur le poste de développement, le 30/11/2026. Ce poste était partagé avec d'autres sessions de travail pendant les
 passes (processeur relevé à 100 % puis 32 %, 8 coeurs logiques, 52 à 64 processus Node) : cela pèse sur la suite frontend, voir 7.1.1.
 
@@ -403,7 +407,11 @@ Tests écrits avant la correction, et leur résultat avant puis après :
 | `frontend/src/lib/rattachementDirect.test.ts` (phrases des deux motifs) | 2 échecs sur 21 | 21 sur 21 |
 
 À dire sur ces chiffres : au passage « avant » du banc, la correction de M3 était déjà dans le code (son test unitaire venait
-d'échouer puis de passer) ; le cas F19 n'y échouait donc que sur la région de la saisie. Le cas F17 (arbitrage d'un conflit ancien)
+d'échouer puis de passer) ; les cas F18 et F19 n'y échouaient donc que sur la région de la saisie. Le cas F9 (règle inchangée) y
+échouait pour une mauvaise raison : mon assertion lisait le motif au mauvais endroit de la réponse ; elle a été corrigée, pas le code.
+Trois choses n'ont PAS été vues échouer avant de passer : le cas F7b du banc (ajouté après la correction), et les quatre tests
+unitaires de M2 et de m2 (écrits en même temps que leurs fonctions) ; pour M2 et m2, la preuve « avant / après » est celle du banc
+(cas F10 à F17, F20 et F21). Le cas F17 (arbitrage d'un conflit ancien)
 fabrique son conflit directement en base : par l'API, un tel conflit ne peut plus être créé. L'équivalence existante entre le filtre
 de lecture et la dérivation des écritures (600 combinaisons tirées au hasard) tire maintenant aussi des régions de saisie.
 
@@ -450,6 +458,13 @@ pas été muté), la mesure de volume du pack (le pack n'est pas touché).
    cette route.
 6. **Une observation non rattachée dont le tronçon proposé est inconnu du serveur** n'a aucune région : seul un compte national
    l'atteint (un compte régional est refusé avant), et seul un compte national la voit.
+7. **La décision de validation d'une observation ne connaît pas la région de la saisie.** `POST /observations/:id/validate` laisse
+   passer le responsable de la région de la saisie (garde territoriale, alignée), mais calcule la région des DÉLÉGATIONS à sa façon,
+   antérieure au lot : tronçon, sinon mission (`observations.routes.ts`, même écriture pour les défauts). Pour une observation non
+   rattachée et sans mission, cette région est inconnue : si des délégations existent pour le domaine, un validateur désigné pour
+   la seule région concernée est refusé `HORS_DELEGATION`, et seul un validateur désigné au niveau national passe. Le refus est par
+   excès de prudence (rien n'est validé à tort). Lu dans le code, non éprouvé par un test, non corrigé : c'est une cinquième
+   dérivation de région, que la revue n'avait pas relevée et que je n'ai vue qu'en fin de correction.
 
 ### 12.4 Un défaut de mes propres tests, trouvé pendant ces vérifications
 
