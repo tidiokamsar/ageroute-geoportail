@@ -33,6 +33,7 @@ const { inspectionsService } = await imp("modules/inspections/inspections.servic
 const require = createRequire(import.meta.url);
 const pg = require("pg");
 const MIGRATION = join(ICI, "../prisma/migrations/20261027120000_inspection_terrain_complements/migration.sql");
+const DESCENTE = join(ICI, "../prisma/descentes/20261027120000_inspection_terrain_complements.sql");
 async function sqlMulti(texte: string) {
   const c = new pg.Client({ connectionString: URL_CLONE });
   await c.connect();
@@ -45,6 +46,10 @@ async function erreur(f: () => Promise<unknown>): Promise<string> {
 }
 
 async function main() {
+  // `replay` porte toute la chaine : la migration y est deja. Pour eprouver ce qu'elle fait a une inspection ANTERIEURE,
+  // le clone est d'abord ramene a l'etat d'avant par sa propre descente (clone vide : la garde de perte ne se declenche pas).
+  const dejaAppliquee = (await lire<{ n: number }>(`SELECT count(*)::int AS n FROM pg_constraint WHERE conname = 'inspection_constat_connu'`))[0].n > 0;
+  if (dejaAppliquee) await sqlMulti("BEGIN;\n" + readFileSync(DESCENTE, "utf8") + "\nCOMMIT;");
   await sql(`INSERT INTO users (id, email, "nomComplet", "passwordHash", role, "updatedAt") VALUES ('u-agent','a@local.invalid','Agent','x','INSPECTEUR',now()), ('u-autre','o@local.invalid','Autre','x','INSPECTEUR',now())`);
   await sql(`INSERT INTO regions (nom) VALUES ('Region integ inspection')`);
   const r = (await lire<{ id: number }>(`SELECT id FROM regions WHERE nom = 'Region integ inspection'`))[0].id;
