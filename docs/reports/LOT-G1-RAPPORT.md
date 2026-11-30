@@ -146,7 +146,68 @@ de la seconde qui sépare deux positions. Non mesuré sur appareil.
 
 ### 7.1 Suites et compilations (30/11/2026)
 
-A_REMPLIR_SUITES
+Tout est mesuré sur le poste de développement, le 30/11/2026. Ce poste était partagé avec d'autres sessions de travail pendant les
+passes (processeur relevé à 100 % puis 32 %, 8 coeurs logiques, 52 à 64 processus Node) : cela pèse sur la suite frontend, voir 7.1.1.
+
+| Vérification | Résultat |
+|---|---|
+| `tsc` backend (`tsc -p tsconfig.json --noEmit`) | 0 erreur |
+| Suite backend complète (`vitest run`) | 311 fichiers, 6 581 tests, tous passés (227 s) |
+| Build backend (`npm run build`) | réussi |
+| `tsc` frontend (`tsc --noEmit -p tsconfig.json`) | 0 erreur |
+| Build frontend (`npm run build`) | réussi (précache du service worker : 196 fichiers, 7 090 ko) |
+| Suite frontend complète (`vitest run`) | 274 fichiers, 5 898 tests ; **trois passes, détail et lecture en 7.1.1** |
+| Banc PostGIS `pack-troncons` | 51 sur 51 |
+| Mesure de volume du pack (`perf/pack-troncons-volume.mts`) | 11 sur 11 |
+| Bancs `sync`, `conflits-sync`, `mises-a-jour-terrain` | 67 sur 67, 43 sur 43, 199 sur 199 |
+| Bancs `photos-observation`, `territoire`, `roulage` | 8 sur 8, 97 sur 97, 50 sur 50 |
+| Banc des descentes (`verifier.sh --seulement`, migration 20261106100000) | 4 vérifications réussies |
+
+Précisions :
+
+- La suite backend, `tsc` et le build backend ont tourné sur le commit a7ffaa1. Les commits suivants ne touchent que des tests du
+  frontend et ce rapport (`git diff a7ffaa1..HEAD -- backend/` est vide).
+- Les huit bancs PostGIS ont été relancés en fin de lot (commit 4b0abf2), sur un conteneur PostGIS 17 jetable et une base `replay` à
+  102 migrations fabriquée par le script du dépôt. Aucune donnée réelle.
+- Le banc des descentes a été lancé à l'écriture de la migration ; ses deux fichiers n'ont pas changé depuis. Il n'a pas été relancé.
+- **Banc `inspection-terrain` : en échec sur ce `replay`, et ce n'est pas ce lot.** Il applique lui-même la migration 20261027120000,
+  que le `replay` complet porte déjà (`MergeWithExistingConstraint`). Constaté, non corrigé, non lié aux fichiers du lot.
+- Les autres bancs du dépôt n'ont pas été relancés : le lot ne touche pas leurs modules.
+
+#### 7.1.1 Suite frontend complète : trois passes, et ce qu'elles valent
+
+| Passe | Commit | Fichiers passés | Tests passés | Échecs |
+|---|---|---|---|---|
+| 1 | e09fecb | 272 sur 274 | 5 895 (1 sauté) | 2 : roulage « un 403 SANS code (autre refus) » ; `ProjetsVoirie.nonStockage` |
+| 2 | ab36ece | 271 sur 274 | 5 894 (1 sauté) | 3 : `TerrainPortionsPage` « met en file quand la requête n'aboutit PAS » ; `InspectionTerrainPage` « une inspection ecrite est annoncee » ; `ProjetsVoirie.nonStockage` |
+| 3 | 4b0abf2 | 273 sur 274 | 5 896 (1 sauté) | 1 : `ProjetVoirieConflits` « filtre axe différé comme la recherche : une requête par pause » |
+
+Le test sauté est une mesure de débit facultative, déjà sautée avant le lot.
+
+Lecture, échec par échec :
+
+- **Roulage, « 403 sans code »** (passe 1). Cause trouvée : après un échec retentable, la page renvoie une fois, sans geste ; le
+  message disparaît le temps du renvoi. Le test relisait le noeud trouvé avant ce renvoi. Corrigé dans le test (ab36ece) : il attend
+  les deux demandes d'appareil, puis lit le message. Passé à la passe 2 et seul (94 sur 94). Le code de la page n'est pas en cause.
+- **Portions, « met en file »** (passe 2). Cause trouvée : la position simulée et l'avance de l'horloge se faisaient hors `act` ;
+  React rendait alors sur de vraies tâches de fond que l'horloge simulée n'attend pas, et le bouton n'était pas encore là sur un
+  poste saturé. Cette écriture existait avant le lot ; le bandeau alourdit l'écran et la rend plus fragile. Corrigé dans l'aide du
+  test (4b0abf2). Seul : 34 sur 34.
+- **Inspection, « une inspection écrite »** (passe 2). Une option de liste attendue une seconde au plus n'était pas encore rendue ;
+  c'est le premier test du fichier. Le fichier de test n'est pas modifié par le lot ; la page, si (elle porte le bandeau, donc plus
+  de rendu). Seul : 17 sur 17. Non corrigé : je n'ai pas trouvé de défaut, seulement un délai d'une seconde dépassé.
+- **`ProjetsVoirie.nonStockage`** (passes 1 et 2). Le lot ne touche aucun fichier de ce module (`git diff` vide). Ce test est déjà
+  consigné « échec sous charge qui passe isolé » dans `docs/reports/ETAT-GLOBAL-PROJET.md`. Le 30/11, lancé seul deux fois de suite :
+  un échec puis un succès (délai d'une seconde sur l'ouverture d'un dialogue). Non modifié.
+- **`ProjetVoirieConflits`, « une requête par pause »** (passe 3). Le lot ne touche aucun fichier de ce module. Le test mesure une
+  pause de frappe en temps réel ; sur un poste saturé, une frappe a dépassé la pause et une requête de plus est partie. Seul : 60 sur
+  60. Non modifié.
+
+**Ce que cela vaut.** Aucune passe n'est entièrement verte, et je ne l'écris pas autrement. Les trois passes n'ont aucun échec en
+commun sur les fichiers du lot ; les deux échecs dont la cause tenait à l'écriture d'un test sont corrigés et ne se sont pas reproduits ;
+à la passe 3, tous les tests des écrans touchés par le lot passent, et le seul échec est dans un module que le lot ne touche pas.
+Ce qui reste vrai : la suite frontend complète est sensible à la charge du poste (délais d'une seconde, pauses mesurées en temps
+réel), et le bandeau alourdit cinq écrans. Une passe sur un poste au repos, ou en intégration continue, reste à faire.
 
 ### 7.2 Preuves par mutation
 
@@ -207,14 +268,18 @@ Deux mutations ont dû être réécrites, et c'est dit ici :
 - **B1, première écriture : mutant équivalent.** Elle changeait la valeur initiale de l'état (`useState("BON")`) et survivait : le
   volet remet le choix à zéro à chaque ouverture, donc cette valeur initiale n'est jamais vue. Réécrite sur la remise à zéro
   elle-même (`setChoix("BON")` à l'ouverture) : tuée par l'assertion `aria-pressed="false"`.
-- **S4, première écriture : non appliquée.** La chaîne cherchée commençait par un chemin d'URL que l'interpréteur de commandes du
-  poste réécrivait ; aucune modification n'était faite (le script le signale et n'écrit rien). Réancrée sur la ligne de la garde.
+- **S4, première écriture : non appliquée.** La chaîne cherchée commençait par `"/pack-troncons"`, que l'interpréteur de commandes
+  du poste (Git Bash) transmettait réécrite en chemin Windows (vérifié en affichant l'argument reçu) ; aucune modification n'était
+  faite (le script le signale et n'écrit rien). Réancrée sur la ligne de la garde.
+
+Le script des mutations et ses journaux sont dans un dossier temporaire de la session, hors dépôt ; ils ne sont pas livrés.
 
 ### 7.3 Ce qui n'a pas été fait
 
 - Aucun essai dans un navigateur réel, aucun essai sur téléphone, aucun lecteur d'écran, aucun essai de la carte embarquée (Leaflet ne
   se teste pas sous jsdom : le composant est remplacé par un témoin qui expose ce qu'il reçoit).
 - Aucune mesure sur le réseau réel ; aucune mesure de batterie.
+- Aucune passe entièrement verte de la suite frontend complète sur ce poste (section 7.1.1) : à refaire sur un poste au repos.
 - Le scénario de bout en bout « constat hors ligne, retour du réseau, écart du serveur, proposition en attente, confirmation par un
   responsable » est couvert par morceaux (banc PostGIS d'un côté, composants de l'autre), pas d'un seul tenant.
 
