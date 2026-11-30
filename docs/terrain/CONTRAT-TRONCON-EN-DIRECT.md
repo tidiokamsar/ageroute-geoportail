@@ -6,6 +6,10 @@ Lot G1. Contrat commité AVANT le code. Si le code diverge de ce document, c'est
 **Révision du 30/11/2026, en fin de lot : la section 9 liste ce qui a été précisé depuis la première version.** La règle d'arbitrage
 de la section 6.2 n'a pas changé ; le code, qui s'en était écarté, a été ramené à elle.
 
+**Révision du 30/11/2026, après la revue indépendante du lot (`REVUE-LOT-G1`) : la section 10 liste les règles ajoutées ou précisées**
+(région de la saisie d'une observation non rattachée, arbitrage qui ne se défait pas par une modification, désignation franche que le
+serveur ne peut pas adopter, rejeu). La migration `20261106100000` porte une troisième colonne.
+
 ## 1. Ce que ce lot fait, en une page
 
 Dès qu'un agent ouvre un écran de terrain, l'application dit sur quel tronçon il se trouve, avec ses attributs, et le suit le long
@@ -242,6 +246,8 @@ Nouveau champ FACULTATIF `rattachement` (absent : comportement d'avant, à l'oct
 - `origine` : `LOCAL_PROVISOIRE` ou `CHOISI_PAR_L_AGENT`. `rattachement.tronconId` doit être égal à `tronconId` (sinon
   `PAYLOAD_INVALIDE:Observation`). `lat` et `lon` sont alors obligatoires.
 - Le champ est refusé sur `UPDATE`.
+- `origine` est DÉCLARÉE par l'appareil : le serveur ne s'y fie pas. Elle ne change l'issue que lorsque le serveur ne tranche pas seul
+  (6.2), jamais contre une désignation franche.
 
 ### 6.2 Ce que le serveur en fait (il fait foi)
 
@@ -250,10 +256,14 @@ précédent transmis :
 
 | Décision du serveur | `tronconId` enregistré | `ecart` |
 |---|---|---|
-| Il désigne franchement un tronçon (`decision: "SERVEUR"`) | celui du serveur | vrai s'il diffère du tronçon local |
+| Il désigne franchement un tronçon qu'il peut adopter : le tronçon local, ou un autre de la MÊME région (`decision: "SERVEUR"`) | celui du serveur | vrai s'il diffère du tronçon local |
+| Il désigne franchement un tronçon qu'il ne peut PAS adopter : autre région (`decision: "NON_RATTACHE"`, `motif: "TRONCON_SERVEUR_AUTRE_REGION"`), quelle que soit l'origine déclarée | `null` | vrai |
 | Il ne tranche pas seul entre des candidats à portée, et l'agent a choisi (`CHOISI_PAR_L_AGENT`) l'un d'eux (`decision: "CHOIX_AGENT_RETENU"`) | celui de l'agent | faux |
 | Il ne tranche pas seul, origine `LOCAL_PROVISOIRE`, et le tronçon local est son PREMIER candidat, à portée, de qualité au moins 0,35 (`decision: "LOCAL_RETENU"`) | le tronçon local | faux |
 | Tout autre cas : précision au-delà de 50 m, rien à 50 m, tronçon local absent ou devancé (`decision: "NON_RATTACHE"`, avec `motif`) | `null` (observation à rattacher par un responsable) | vrai |
+
+`ecart` est faux dans un seul cas : le tronçon enregistré est celui que le téléphone proposait. Une observation non rattachée porte
+toujours `ecart: true`. `CHOIX_AGENT_RETENU` et `LOCAL_RETENU` n'existent que si le noyau n'a RIEN présélectionné.
 
 « Ne tranche pas seul » : le noyau rend `CHOIX_AGENT`, ou `NON_RATTACHE` pour confiance insuffisante alors que des candidats sont à
 portée (cas du carrefour : le tracé suivi est le meilleur, mais un tracé qui le croise est aussi proche). C'est le pendant, côté
@@ -265,23 +275,60 @@ Sont enregistrés sur l'observation : `rattachementOrigine`, et `rattachementDet
 synchronisation porte `rattachement: { decision, tronconId, ecart, motif }` pour que l'appareil l'affiche.
 
 `motif` d'un `NON_RATTACHE` : `PRECISION_INSUFFISANTE`, `TRONCON_LOCAL_HORS_PORTEE` (à plus de 50 m sur la géométrie du serveur, ou
-tronçon inconnu), `TRONCON_LOCAL_DEVANCE` (à portée, mais un autre tronçon est mieux classé), `QUALITE_INSUFFISANTE` (premier candidat,
-mais sa qualité est sous 0,35 : position ou cap ne concordent pas), `TRONCON_SERVEUR_AUTRE_REGION`.
+tronçon inconnu du serveur, y compris quand le serveur désigne franchement un autre tronçon), `TRONCON_LOCAL_DEVANCE` (à portée, mais
+un autre tronçon est mieux classé), `QUALITE_INSUFFISANTE` (premier candidat, mais sa qualité est sous 0,35 : position ou cap ne
+concordent pas), `TRONCON_SERVEUR_AUTRE_REGION` (le serveur désigne franchement un tronçon d'une autre région que le tronçon proposé).
 
-**Région.** Le serveur n'adopte un tronçon différent de celui du téléphone que dans la MÊME région : le contrôle territorial de
-`sync/push` a jugé la région du tronçon proposé, et un compte régional ne doit pas écrire hors de son périmètre par ce détour.
+**Région, et limite de région.** Le serveur n'adopte un tronçon différent de celui du téléphone que dans la MÊME région : le contrôle
+territorial de `sync/push` a jugé la région du tronçon proposé, et un compte régional ne doit pas écrire hors de son périmètre par ce
+détour. À une limite de région, quand le serveur désigne franchement le tronçon de l'autre côté, il ne l'adopte pas ET il ne garde pas
+le tronçon du téléphone, qu'il vient de contredire : l'observation n'est pas rattachée. La règle est la même pour un compte national
+(point ouvert : rien n'oblige à la lui appliquer).
 
-**Le serveur désigne aussi contre un choix de l'agent.** `CHOISI_PAR_L_AGENT` ne protège que d'une hésitation du serveur : s'il désigne
-franchement un autre tronçon, c'est le sien qui est enregistré, avec l'écart.
+**Le serveur désigne aussi contre un choix de l'agent.** `CHOISI_PAR_L_AGENT` ne protège que d'une hésitation du serveur. S'il désigne
+franchement un autre tronçon : dans la même région, c'est le sien qui est enregistré, avec l'écart ; dans une autre région, rien n'est
+rattaché, avec l'écart. Jamais `CHOIX_AGENT_RETENU`, jamais `ecart: false`.
+
+**Région de la saisie d'une observation non rattachée (règle A10).** Une observation hérite sa région de son tronçon. Non rattachée,
+elle n'en aurait plus : un compte régional aurait écrit une fiche de région inconnue, ce que la règle A10 lui interdit, et ni lui ni
+les responsables de sa région ne la reverraient. Le serveur conserve donc, sur l'observation, la région du tronçon PROPOSÉ
+(`regionSaisieId`), celle que le contrôle territorial a jugée avant l'écriture, sans conserver le tronçon contredit :
+
+- elle n'est écrite que par l'arbitrage, pour une décision `NON_RATTACHE` ; une observation rattachée n'en porte pas (son tronçon donne
+  la région) ; un tronçon proposé inconnu du serveur donne une région nulle (seul un compte national arrive là). Aucune région n'est
+  déduite de la position, et jamais celle du tronçon que le serveur voit mais que le contrôle territorial n'a pas jugée ;
+- elle vaut tant que l'observation n'a pas de tronçon, et passe AVANT l'ouvrage, le chantier et la mission (le contrôle territorial ne
+  juge que le premier lien : ces autres liens n'ont pas été jugés). Ordre de la région d'une observation, partout (écritures, liste,
+  détail, pull, carte, dernier relevé, observation de la Terre) : tronçon, région de la saisie, ouvrage, chantier, mission ;
+- conséquence : l'auteur la retrouve (pull, liste, carte) et peut encore la modifier ; un responsable de CETTE région la voit et peut
+  la rattacher (`/observations/:id/appariement/...`) ; un compte d'une autre région ne la voit pas ;
+- ce qui ne change pas : une observation envoyée SANS tronçon ni mission par un compte régional (position seule) reste refusée
+  `DROITS_MODIFIES` / `REGION_INCONNUE`. Aucun contrôle territorial n'a jugé de région pour elle.
+
+**L'arbitrage ne se défait pas par une modification.** Sur une observation arbitrée (`rattachementOrigine` non nul), une opération
+`UPDATE` de `sync/push` qui CHANGE `tronconId`, `lat`, `lon`, `precisionM` ou `pk` est refusée : `REJETE`, motif
+`RATTACHEMENT_ARBITRE`, définitif, sans contenu conservé, et AVANT tout enregistrement de conflit (une version périmée ne crée pas de
+conflit qui porterait le tronçon refusé). Renvoyer ces champs à l'identique n'est pas un changement ; description, type et gravité
+restent modifiables. À l'arbitrage d'un conflit (`sync/resolve`, version locale), ces cinq champs ne sont pas appliqués sur une
+observation arbitrée. Le tronçon d'une telle observation se change par une seule voie : le rattachement confirmé par un responsable,
+qui rejoue l'appariement du serveur. `MISE_A_JOUR_REFUSEE:RELEVE_NON_RATTACHE` ne se contourne donc pas depuis l'appareil.
+
+**Rejeu.** Une création rejouée (réponse perdue, puis renvoi de la même opération) rend `REJOUEE` AVEC le bloc
+`rattachement: { decision, tronconId, ecart, motif }` relu dans ce qui a été enregistré à la création (rien n'est rejoué), pour le
+seul compte auteur. Une création sans bloc n'en rend pas.
 
 Conséquence voulue : une proposition de mise à jour fondée sur une observation que le serveur a rattachée AILLEURS est refusée par
 la règle existante (`MISE_A_JOUR_REFUSEE:RELEVE_NON_RATTACHE`, retentable) ; elle reste visible sur l'appareil.
 
 ### 6.3 Migration
 
-`20261106100000_observations_rattachement_direct` : deux colonnes NULLABLES sur `observations` (`rattachementOrigine` texte
-contraint, `rattachementDetail` jsonb). Descente : `backend/prisma/descentes/20261106100000_observations_rattachement_direct.sql`,
+`20261106100000_observations_rattachement_direct` : trois colonnes NULLABLES sur `observations` (`rattachementOrigine` texte
+contraint, `rattachementDetail` jsonb, `regionSaisieId` entier, clé étrangère vers `regions`, indexé, contraint : pas de région de
+saisie sans origine de rattachement). Descente : `backend/prisma/descentes/20261106100000_observations_rattachement_direct.sql`,
 avec garde. Aucune ligne existante n'est modifiée. Une application antérieure ignore ces colonnes.
+
+La troisième colonne a été ajoutée au MÊME fichier de migration après la revue du lot : la migration n'était appliquée nulle part
+hors des bases d'essai jetables. Une base d'essai qui portait la première version doit être refabriquée.
 
 ## 7. Bandeau
 
@@ -348,3 +395,18 @@ capturer une autre position le fait tomber.
 | 7.3 | le rattachement d'un défaut pré-rempli n'est pas arbitré par le serveur |
 | 3 | lire l'état du pack ne crée pas la base ; tant que le stockage n'a pas répondu, le bandeau dit « lecture du pack », pas « pack absent » |
 | 4.3 | suivi arrêté par l'agent (« Portions terrain ») : le bandeau ne désigne plus rien et n'offre plus de saisie |
+
+## 10. Règles ajoutées ou précisées après la revue indépendante (30/11/2026)
+
+| Constat | Où | Règle |
+|---|---|---|
+| M1 | 6.2, 6.3 | une observation non rattachée garde la région de sa saisie (`regionSaisieId`), qui passe avant l'ouvrage, le chantier et la mission |
+| M2 | 6.2 | sur une observation arbitrée, l'appareil ne change ni le tronçon, ni la position, ni la précision, ni le PK (`RATTACHEMENT_ARBITRE`), y compris par un conflit |
+| M3 | 6.1, 6.2 | une désignation franche que le serveur ne peut pas adopter donne `NON_RATTACHE` avec l'écart, quelle que soit l'origine déclarée |
+| m2 | 6.2 | un rejeu rend l'arbitrage enregistré |
+| m3 | 6.2 | tronçon proposé inconnu du serveur : motif `TRONCON_LOCAL_HORS_PORTEE`, même si le serveur désigne franchement un autre tronçon |
+
+Points laissés ouverts, consignés dans `docs/reports/LOT-G1-RAPPORT.md` (section 12.3) : la saisie « position seule » d'un compte
+régional sans mission (m1), l'écriture d'observations par un compte LECTEUR doté du module `inspections` (P1, décision D-C1-6), le
+coût de l'empreinte du pack à chaque page (m4), la règle de région appliquée aussi au compte national, et le rattachement confirmé par
+un responsable, qui ne juge que la région actuelle de l'observation et ne réécrit pas `rattachementDetail`.

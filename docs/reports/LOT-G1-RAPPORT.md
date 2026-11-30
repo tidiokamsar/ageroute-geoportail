@@ -23,7 +23,7 @@ Branche `feat/troncon-en-direct`, partie de `feat/dernier-releve-terrain-ui` (8b
 |---|---|---|
 | Pack géographique (serveur) | `backend/src/terrain-direct/pack.noyau.ts`, `pack.service.ts`, `backend/src/api-v2/field.routes.ts` | `GET /api/v2/field/pack-troncons` : périmètre, tracé simplifié, ouvrages, empreinte, pagination, délai de base |
 | Arbitrage du rattachement (serveur) | `backend/src/terrain-direct/rattachement.ts`, `backend/src/field/observation-sync-payload.ts`, `sync.service.ts` | le serveur rejoue le noyau d'appariement à la création d'une observation qui porte un rattachement local |
-| Migration | `20261106100000_observations_rattachement_direct` et sa descente | deux colonnes nullables sur `observations` |
+| Migration | `20261106100000_observations_rattachement_direct` et sa descente | trois colonnes nullables sur `observations` (la troisième après la revue, section 12) |
 | Noyau local, pur | `frontend/src/terrainDirect/` (5 fichiers) | noyau d'appariement du serveur recopié à l'identique, polyligne, grille, suivi |
 | Pack sur l'appareil | `frontend/src/lib/packTroncons.ts`, `session/compteLocal.ts`, `lib/effacementLocal.ts`, `session/useSessionLocale.tsx`, `lib/auth.tsx` | base IndexedDB séparée, état, téléchargement, effacement |
 | Bandeau et saisie | `components/terrain/BandeauTronconEnDirect.tsx`, `SaisieDirecteTroncon.tsx`, `PackTronconsPanneau.tsx`, `hooks/useTronconEnDirect.ts`, `lib/saisieDirecte.ts`, `lib/ecartsRattachement.ts` | bandeau partagé, quatre gestes, écarts rendus |
@@ -129,7 +129,7 @@ de la seconde qui sépare deux positions. Non mesuré sur appareil.
    le tronçon et la position sur un geste (jamais d'office).
 3. **Le rattachement d'un défaut pré-rempli n'est pas arbitré par le serveur** et ne porte pas son origine : le contrat des défauts n'a
    pas été étendu. L'écran le dit (« en enregistrant, vous le confirmez »). Seules les observations (état, photo, constat) sont arbitrées.
-4. **Une migration a été nécessaire** (`20261106100000`, deux colonnes nullables, descente vérifiée par le banc des descentes : schéma
+4. **Une migration a été nécessaire** (`20261106100000`, trois colonnes nullables depuis la revue, descente vérifiée par le banc des descentes : schéma
    identique après aller-retour, garde éprouvée). Sans elle, l'origine du rattachement et l'écart auraient disparu dès la réponse de
    synchronisation ; le journal d'audit ne se lit pas avec l'observation.
 5. **Le pack n'est pas chiffré.** Données de référence officielles, sans saisie d'agent ; cela permet au bandeau de fonctionner pendant
@@ -300,7 +300,9 @@ Le script des mutations et ses journaux sont dans un dossier temporaire de la se
    recherche exhaustive tirait ses positions autour des sommets, là où le défaut ne peut pas se produire. Corrigé (chaque morceau est
    rangé par son rectangle élargi) ; le balayage est devenu un test.
 2. **L'arbitrage s'était écarté du contrat** : il gardait un tronçon que le serveur classait second, avec un drapeau que personne ne
-   lisait. Ramené à la règle écrite : dans ce cas l'observation n'est pas rattachée.
+   lisait. Ramené à la règle écrite : dans ce cas l'observation n'est pas rattachée. **La revue indépendante a montré que ce n'était
+   vrai qu'en partie** : un tronçon déclaré « choisi par l'agent » restait gardé, sans écart, contre une désignation franche du serveur
+   dans une autre région (section 12, M3).
 3. Le bandeau annonçait « pack absent » pendant la lecture du stockage ; « recherche du signal » sans fin après un arrêt du suivi ;
    une précision inconnue devenait 0 ou 1 m dans deux pré-remplissages. Corrigés, avec tests.
 4. **Signal GPS perdu** : le bandeau gardait le dernier tronçon comme s'il était courant, et « État » restait proposé sur une position
@@ -315,9 +317,9 @@ Le script des mutations et ses journaux sont dans un dossier temporaire de la se
 2. **Voirie dans le pack** : aujourd'hui une option, refusée au-delà de 80 000 tronçons. Faut-il la servir par corridor seulement ?
 3. **Mission qui déborde de la région du compte** : aujourd'hui le pack s'arrête à la limite de région (périmètre strict). Une mission
    assignée par un responsable devrait-elle ouvrir son corridor dans la région voisine ?
-4. **Observation non rattachée par le serveur** : elle n'a plus de tronçon, donc plus de région, sauf par sa mission. Un compte
-   régional (agent ou responsable) peut alors ne plus la voir ; seul un compte national la rattache. Faut-il lui garder une région
-   (celle du tronçon proposé) ?
+4. ~~Observation non rattachée par le serveur : faut-il lui garder une région ?~~ **Tranché après la revue (section 12, M1)** : elle
+   garde la région du tronçon proposé. J'avais présenté ce point comme une question ouverte ; c'était un contournement de la règle A10
+   (un compte régional écrivait une fiche de région inconnue), et la revue a eu raison de le dire.
 5. **Erreur du tracé dans le noyau** (section 5, point 3) : faut-il un plancher d'incertitude (par exemple 10 m) pour les régionales ?
    Cela touche la règle du serveur, pas seulement le téléphone.
 6. **Arbitrage des défauts et des portions** : étendre leur contrat comme celui des observations ?
@@ -330,4 +332,134 @@ Le script des mutations et ses journaux sont dans un dossier temporaire de la se
 
 Rien n'est déployé et rien ne doit l'être sans validation humaine. Le lot ajoute une migration (`20261106100000`) : le script de
 déploiement devra en tenir compte dans son compte de migrations en attente. La route du pack et le bandeau n'exigent aucun changement
-de `docker-compose.yml` ni de `nginx.conf`. Une application antérieure ignore les deux colonnes et la base locale du pack.
+de `docker-compose.yml` ni de `nginx.conf`. Une application antérieure ignore les trois colonnes et la base locale du pack.
+
+**La migration `20261106100000` a changé après la revue** (troisième colonne, section 12) : elle n'était appliquée nulle part hors des
+bases d'essai jetables. Toute base d'essai qui portait sa première version (branche d'essai de fusion comprise) doit être refabriquée.
+
+## 12. Corrections après la revue indépendante (30/11/2026)
+
+Revue : `REVUE-LOT-G1.md`, verdict « à corriger avant livraison », trois constats majeurs sur « le serveur fait foi ». Les trois sont
+corrigés, avec les deux mineurs simples. Chaque correction a un test écrit AVANT elle, vu échouer, puis vu passer.
+
+### 12.1 Ce qui est corrigé
+
+**M1. Une observation non rattachée sortait du périmètre de son auteur régional.** Elle n'avait plus de tronçon, donc plus de
+région : un compte régional écrivait une fiche de région inconnue (interdit par la règle A10), ne la retrouvait ni au pull, ni dans
+la liste, ni sur la carte, et ne pouvait plus la modifier ; aucun responsable régional ne pouvait la rattacher.
+
+- Règle retenue : l'observation garde la région du tronçon PROPOSÉ, celle que le contrôle territorial a jugée avant l'écriture
+  (`observations.regionSaisieId`), sans garder le tronçon contredit. Elle n'est écrite que par l'arbitrage, pour une décision
+  `NON_RATTACHE`. Aucune région n'est déduite de la position ; un tronçon proposé inconnu donne une région nulle.
+- Ordre : tronçon, région de la saisie, ouvrage, chantier, mission. La région de la saisie passe avant l'ouvrage et la mission parce
+  que le contrôle territorial ne juge que le premier lien : sans cela, une observation envoyée avec un tronçon de la région 1 et un
+  ouvrage de la région 2 aurait hérité, non rattachée, d'une région que personne n'avait jugée (cas F7 du banc).
+- Les quatre dérivations de la région d'une observation sont alignées : écritures (`territoire.v2.regionObservation`), lectures
+  Prisma (`territoire.lecture.filtreRegionObservation` : liste, détail, pull, et les défauts qui en héritent), SQL de la carte et du
+  dernier relevé (`terrain/lecture.ts`), SQL de l'observation de la Terre (`teledetection/observation.perimetre.ts`).
+- La migration `20261106100000` porte la colonne, sa clé étrangère, son index et une contrainte (pas de région de saisie sans origine
+  de rattachement). Sa descente les retire ; la garde existante les couvre.
+- Ce qui ne change PAS : une observation envoyée sans tronçon ni mission par un compte régional reste refusée `REGION_INCONNUE`
+  (m1, point ouvert).
+
+**M2. L'auteur pouvait défaire l'arbitrage par une simple modification.** Un `UPDATE { tronconId }` remettait le tronçon que le
+serveur avait refusé ; le détail lu par le validateur mentait, et la proposition d'état jusque-là refusée passait. Le banc l'a montré
+avant correction : la proposition sur le tronçon du téléphone répondait 201.
+
+- Règle retenue : REFUS, pas de nouvel arbitrage. Sur une observation arbitrée, une modification venue de l'appareil ne change ni le
+  tronçon, ni la position, ni la précision, ni le PK : `REJETE`, motif `RATTACHEMENT_ARBITRE`. Le reste (description, type, gravité)
+  reste modifiable, y compris en renvoyant les champs arbitrés à l'identique. Le tronçon se change par la voie qui existait : le
+  rattachement confirmé par un responsable, qui rejoue l'appariement.
+- Le refus tombe AVANT les branches de conflit : une version périmée ne crée plus de conflit qui porterait le tronçon refusé jusqu'à
+  l'arbitrage d'un responsable. En défense, `sync/resolve` n'applique pas ces champs sur une observation arbitrée.
+- Pourquoi le refus plutôt que le nouvel arbitrage : l'appareil n'envoie aucune modification d'observation de lui-même, le bloc
+  `rattachement` est refusé sur `UPDATE`, et un second arbitrage aurait demandé de réécrire un détail daté de la création.
+
+**M3. Un « choix de l'agent » tenait contre une désignation franche du serveur, sans écart.** À une limite de région, le serveur
+désignait franchement le tronçon de l'autre région, ne pouvait pas l'adopter, et retombait dans « je ne tranche pas » : un tronçon
+déclaré `CHOISI_PAR_L_AGENT` était alors gardé avec `ecart: false`. Mon rapport disait l'arbitrage « ramené à la règle écrite » : ce
+n'était pas vrai pour ce cas, et aucun de mes tests ne le couvrait.
+
+- Règle retenue, celle du contrat 6.2 : une désignation franche que le serveur ne peut pas adopter donne `NON_RATTACHE`, motif
+  `TRONCON_SERVEUR_AUTRE_REGION`, `ecart: true`, quelle que soit l'origine déclarée. `CHOIX_AGENT_RETENU` et `LOCAL_RETENU`
+  n'existent plus que si le noyau n'a rien présélectionné. `ecart` n'est faux que si le tronçon enregistré est celui du téléphone.
+- La sonde de la revue est devenue un test unitaire, et un cas du banc par l'application entière (F19).
+
+**m2. Un rejeu ne rendait pas l'arbitrage.** Corrigé : une création rejouée rend `REJOUEE` avec la décision enregistrée à la
+création, pour le seul compte auteur. L'appareil la lisait déjà sur `REJOUEE` : aucun changement côté téléphone.
+
+**m3. Motif inexact pour un tronçon proposé inconnu du serveur.** Corrigé : `TRONCON_LOCAL_HORS_PORTEE`, même quand le serveur
+désigne franchement un autre tronçon. La phrase lue par le validateur le dit (« ou ce tronçon n'y existe plus »).
+
+### 12.2 Preuves
+
+Tests écrits avant la correction, et leur résultat avant puis après :
+
+| Test | Avant | Après |
+|---|---|---|
+| `backend/src/terrain-direct/rattachement.test.ts` (M3, m3, région de la saisie, puis M2 et m2) | 5 échecs sur 23 | 27 sur 27 |
+| `backend/src/securite/controle-acces.test.ts` (accord écriture / lecture / SQL sur la région de la saisie) | 2 échecs sur 35 | 35 sur 35 |
+| Banc PostGIS `pack-troncons` (section F : 23 cas, par l'application entière) | 55 sur 73, 18 échecs | 74 sur 74 |
+| `frontend/src/lib/rattachementDirect.test.ts` (phrases des deux motifs) | 2 échecs sur 21 | 21 sur 21 |
+
+À dire sur ces chiffres : au passage « avant » du banc, la correction de M3 était déjà dans le code (son test unitaire venait
+d'échouer puis de passer) ; le cas F19 n'y échouait donc que sur la région de la saisie. Le cas F17 (arbitrage d'un conflit ancien)
+fabrique son conflit directement en base : par l'API, un tel conflit ne peut plus être créé. L'équivalence existante entre le filtre
+de lecture et la dérivation des écritures (600 combinaisons tirées au hasard) tire maintenant aussi des régions de saisie.
+
+Vérifications d'ensemble après correction (poste de développement, conteneur PostGIS jetable, `replay` à 102 migrations refabriqué
+avec la migration modifiée, aucune donnée réelle) :
+
+| Vérification | Résultat |
+|---|---|
+| `tsc` backend, `tsc` frontend | 0 erreur, 0 erreur |
+| Suite backend complète | 310 fichiers sur 311 ; 6 592 tests passés sur 6 594 (249 s) ; 2 échecs de mesure de durée hors du lot, détail sous le tableau |
+| Tests frontend des fichiers touchés et de leurs voisins | 22 fichiers, 595 tests, tous passés (voir 12.4) |
+| Bancs `pack-troncons`, `sync`, `conflits-sync` | 74 sur 74, 67 sur 67, 43 sur 43 |
+| Bancs `mises-a-jour-terrain`, `territoire`, `controle-acces` | 199 sur 199, 97 sur 97, 82 sur 82 |
+| Bancs `photos-observation`, `roulage`, `eo-api` (SQL de l'observation de la Terre) | 8 sur 8, 50 sur 50, 93 sur 93 |
+| Banc des descentes, migration `20261106100000` modifiée | 4 vérifications réussies (schéma identique après descente, aller-retour, garde refusée puis autorisée) |
+
+Les deux échecs de la suite backend sont deux mesures de DURÉE du même fichier, `src/projets-voirie/lecture.charge.test.ts` (lecture
+de 50 000 objets « en moins de deux secondes ») : 6,3 s et 9,8 s mesurées pour des seuils de 5,8 s et 8,7 s. Le lot ne touche pas ce
+module. Relancé seul : un échec sur 15 la première fois (processeur du poste relevé à 96 %, 59 processus Node d'autres sessions), puis
+15 sur 15. À la passe complète du matin (section 7.1), ce fichier passait. Je ne le compte pas comme vert pour autant : la suite
+backend complète de ce soir n'est pas entièrement verte.
+
+Non refait après ces corrections : la suite frontend complète (seuls les 22 fichiers de test du lot et des écrans qu'il touche ont
+été relancés, voir 12.4), les preuves par mutation (section 7.2 : elles valent pour le code d'avant la revue ; le nouveau code n'a
+pas été muté), la mesure de volume du pack (le pack n'est pas touché).
+
+### 12.3 Points ouverts, non corrigés
+
+1. **m1. Saisie « position seule » d'un compte régional sans mission.** Hors réseau, ambigu, signal perdu : le bandeau enregistre la
+   position sans tronçon, et le serveur refuse `DROITS_MODIFIES` / `REGION_INCONNUE` (règle A10, antérieure au lot). La saisie part en
+   quarantaine sur le téléphone, et rien ne le dit à l'agent avant l'envoi. Le lot fait de ce chemin un chemin courant. À trancher :
+   prévenir l'agent avant la saisie, exiger une mission, ou donner une région à ces saisies par une autre règle.
+2. **P1 (antérieur au lot, décision D-C1-6 en attente). Un compte LECTEUR doté du module `inspections` écrit des observations** par
+   `sync/push`, qui ne contrôle le rôle que pour les propositions. Depuis ce lot, ces créations passent aussi par l'arbitrage. Le
+   pack, lui, refuse le LECTEUR, et les composants du bandeau ne filtrent pas par rôle.
+3. **m4. L'empreinte du pack est recalculée à chaque page** (hachage de toutes les géométries du périmètre). Juste, coûteux sur un
+   grand périmètre. Non touché.
+4. **La règle de région s'applique aussi à un compte national**, que rien n'oblige à restreindre : à une limite de région, son
+   observation n'est pas rattachée au lieu d'être rattachée au tronçon de l'autre région. Choix de simplicité, écrit au contrat.
+5. **Le rattachement confirmé par un responsable** (`/observations/:id/appariement/confirmation`, antérieur au lot) ne juge que la
+   région ACTUELLE de l'observation, pas celle du tronçon qu'il pose : un responsable de la région 1 peut rattacher une observation de
+   sa région à un tronçon voisin de la région 2, et elle quitte alors son périmètre. Il ne réécrit pas non plus
+   `rattachementDetail` : le détail reste celui de la création. Avec la région de la saisie, davantage d'observations passent par
+   cette route.
+6. **Une observation non rattachée dont le tronçon proposé est inconnu du serveur** n'a aucune région : seul un compte national
+   l'atteint (un compte régional est refusé avant), et seul un compte national la voit.
+
+### 12.4 Un défaut de mes propres tests, trouvé pendant ces vérifications
+
+En relançant les tests du bandeau le 30/11 au soir, le test « Constat : l'observation rapide existante » échouait, seul comme en
+groupe. Cause : l'horloge du faux GPS de deux fichiers de test (`BandeauTronconEnDirect.test.tsx`, `TronconEnDirect.ecrans.test.tsx`)
+était FIXÉE au 30/11/2026 à 9 h, alors que la saisie directe compare l'horodatage de la position à l'heure réelle. Dès que l'heure
+réelle a dépassé cette date, la position est devenue « ancienne » et la description du constat a changé : le test aurait échoué pour
+toujours, chez tout le monde. Les trois passes complètes de la section 7.1 avaient eu lieu avant 9 h : elles ne pouvaient pas le voir.
+
+Corrigé dans les deux fichiers (l'horloge part de l'heure réelle, à chaque test). Le code de l'application n'est pas en cause. Pour
+chercher d'autres défauts du même genre, les 22 fichiers de test frontend du lot et des écrans qu'il touche ont été relancés après
+cette heure : 22 fichiers, 595 tests, tous passés. La suite backend complète a tourné elle aussi après cette heure (tableau 12.2).
+Ce que cela ne couvre pas : les 252 autres fichiers de test du frontend, non relancés ce soir.
