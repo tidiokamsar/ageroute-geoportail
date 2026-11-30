@@ -1,0 +1,203 @@
+# Lot G1 : « tronçon en direct »
+
+Branche `feat/troncon-en-direct`, partie de `feat/dernier-releve-terrain-ui` (8b4ec26), puis fusionnée avec `feat/dernier-releve-terrain`
+(a0c1eb3, correctif des épingles). Rien n'est poussé. Rien n'est déployé. Contrat : `docs/terrain/CONTRAT-TRONCON-EN-DIRECT.md`.
+
+## 1. En une page
+
+- En ouvrant un écran de terrain, l'agent voit sur quel tronçon il se trouve (code, nom, classe, revêtement, état officiel, abscisse,
+  précision GPS, prochains ouvrages), et le bandeau le suit le long du parcours. Cela fonctionne sans réseau, à partir d'un pack
+  téléchargé avant de partir.
+- Depuis le bandeau, un passager constate un état, prend une photo, pose un constat ou ouvre un défaut. Tout part par les files hors
+  ligne existantes. L'état constaté est une proposition (lots F1 et F2) : l'état officiel ne change qu'à la validation.
+- L'identification faite sur le téléphone est PROVISOIRE. À l'envoi, le serveur rejoue le rattachement sur sa géométrie et fait foi ;
+  quand il enregistre autre chose, l'écart est conservé et montré.
+- **Tout est prouvé par des tests (noyau, composants sous jsdom, routes, banc PostGIS). Rien n'a été essayé dans un navigateur réel ni
+  sur un téléphone : aucune précision GPS, aucune autonomie, aucun comportement de la fenêtre d'autorisation n'ont été mesurés.**
+- Une revue interne en cours de lot a trouvé un défaut réel que mes tests ne voyaient pas (section 9) : la grille spatiale manquait une
+  route en biais sur 0,3 % des positions. Corrigé, avec le test qui échouait.
+
+## 2. Ce qui est livré
+
+| Partie | Fichiers | Rôle |
+|---|---|---|
+| Pack géographique (serveur) | `backend/src/terrain-direct/pack.noyau.ts`, `pack.service.ts`, `backend/src/api-v2/field.routes.ts` | `GET /api/v2/field/pack-troncons` : périmètre, tracé simplifié, ouvrages, empreinte, pagination, délai de base |
+| Arbitrage du rattachement (serveur) | `backend/src/terrain-direct/rattachement.ts`, `backend/src/field/observation-sync-payload.ts`, `sync.service.ts` | le serveur rejoue le noyau d'appariement à la création d'une observation qui porte un rattachement local |
+| Migration | `20261106100000_observations_rattachement_direct` et sa descente | deux colonnes nullables sur `observations` |
+| Noyau local, pur | `frontend/src/terrainDirect/` (5 fichiers) | noyau d'appariement du serveur recopié à l'identique, polyligne, grille, suivi |
+| Pack sur l'appareil | `frontend/src/lib/packTroncons.ts`, `session/compteLocal.ts`, `lib/effacementLocal.ts`, `session/useSessionLocale.tsx`, `lib/auth.tsx` | base IndexedDB séparée, état, téléchargement, effacement |
+| Bandeau et saisie | `components/terrain/BandeauTronconEnDirect.tsx`, `SaisieDirecteTroncon.tsx`, `PackTronconsPanneau.tsx`, `hooks/useTronconEnDirect.ts`, `lib/saisieDirecte.ts`, `lib/ecartsRattachement.ts` | bandeau partagé, quatre gestes, écarts rendus |
+| Cinq écrans | `pages/EnregistrementRoulagePage.tsx`, `ObservationsTerrainPage.tsx`, `DefautTerrainPage.tsx`, `InspectionTerrainPage.tsx`, `TerrainPortionsPage.tsx` | le bandeau, une seule veille GPS par écran |
+| Carte embarquée | `components/CarteTraceRoulage.tsx` | tronçon surligné, trace, ouvrages à venir |
+| Validation | `pages/DefautsValidationPage.tsx`, `lib/rattachementDirect.ts` | le responsable lit d'où vient le rattachement et ce que le serveur en a fait |
+| Défauts de l'essai navigateur | `components/session/PanneauRefusDroits.tsx` (D3), `components/layout/SyncStatusBadge.tsx` (D4) | voir section 8 |
+
+## 3. Le pack : mesures de taille et de temps
+
+Mesuré par `backend/tests-integration/perf/pack-troncons-volume.mts` sur un conteneur PostGIS 17 jetable du poste de développement, avec
+un réseau SYNTHÉTIQUE à l'échelle du registre : 1 690 tronçons classés (621 nationales à 12 sommets par km, 1 029 régionales à 2,2,
+40 urbaines : 124 132 sommets, 21 378 km), 260 000 voies promues, 1 172 ouvrages, 8 régions. **La répartition par région et la forme
+des tracés sont supposées.** Ce sont des ordres de grandeur, pas la production ; le script se rejoue tel quel sur une copie du réseau réel.
+
+### 3.1 Réseau classé d'une région (207 tronçons, 146 ouvrages), selon la tolérance
+
+| Tolérance | Sommets | Octets bruts (JSON) | Compressé (gzip) | Temps serveur | Écart max du tracé | Erreur d'abscisse max (95e centile) |
+|---|---|---|---|---|---|---|
+| 0 m (aucune) | 15 519 | 145 ko | 49 ko | 193 ms | 0 m | 0 m |
+| 2 m | 8 027 | 119 ko | 42 ko | 120 ms | 2,00 m | 0,1 m (0,0 m) |
+| **5 m** | **5 466** | **110 ko** | **36 ko** | **131 ms** | **5,00 m** | **0,2 m (0,1 m)** |
+| 10 m | 3 689 | 104 ko | 32 ko | 151 ms | 10,00 m | 0,6 m (0,3 m) |
+| 20 m | 2 567 | 100 ko | 28 ko | 230 ms | 20,00 m | 0,8 m (0,4 m) |
+
+**Tolérance proposée : 5 m.** Elle divise les sommets par 2,8 et laisse 45 m de marge sur le seuil de rattachement de 50 m. Aller à
+10 ou 20 m ne gagne presque rien (4 à 8 ko compressés) et consomme la marge. Constat honnête : à cette échelle, le tracé n'est pas ce
+qui pèse. Les attributs (identifiants, noms, états) font l'essentiel des 110 ko ; la simplification vaut surtout pour la mémoire et la
+vitesse de l'index sur le téléphone, et pour les régions à tracés très détaillés.
+
+### 3.2 Autres périmètres (tolérance 5 m)
+
+| Périmètre | Tronçons | Octets bruts | Compressé | Temps |
+|---|---|---|---|---|
+| Région dense, réseau classé seul | 245 | 126 ko | 40 ko | 149 ms |
+| Région avec sa voirie (`reseau=tout`) | 24 492 | 7 048 ko | 1 245 ko | 13,5 s en 25 pages (page la plus longue : 0,8 s) |
+| Région dense avec sa voirie (plus de 90 000 voies) | refusé | | | 422 `PACK_TROP_GRAND` |
+| Corridor de 5 km d'un itinéraire de 120 km, classé | 36 | 20 ko | 7 ko | 235 ms |
+| Corridor de 20 km, classé | 114 | 61 ko | 20 ko | 1,0 s |
+| Corridor de 5 km, avec la voirie | 2 497 | 723 ko | 132 ko | 1,9 s |
+| En-tête seul (`resume=1`), classé / avec voirie | | | | 30 ms / 275 ms |
+
+Lecture : le réseau classé d'une région tient dans **36 à 40 ko compressés**, en une requête. La voirie multiplie le pack par 35
+(1,2 Mo compressé, 7 Mo sur l'appareil) : c'est pour cela qu'elle est une option décochée, et que le pays entier n'est jamais servi.
+
+### 3.3 Identification sur l'appareil
+
+Mesuré sous Node (poste de développement, pas un téléphone) : **0,02 à 0,04 ms par identification** sur 5 000 tronçons (25 102 cellules
+de grille), 2 000 positions. Un téléphone d'entrée de gamme est plus lent d'un ordre de grandeur environ ; cela reste très en dessous
+de la seconde qui sépare deux positions. Non mesuré sur appareil.
+
+## 4. Règles respectées, et comment c'est prouvé
+
+- **Module `inspections`, pas `geoportail`** : test de route (la garde traversée est nommée) et banc (un inspecteur sans `geoportail`
+  reçoit le pack, un inspecteur sans `inspections` reçoit 403).
+- **Périmètre régional strict** : `resoudrePerimetre` (12 tests) et banc B1 à B14. Un compte régional dont la mission déborde dans la
+  région voisine ne reçoit aucun tronçon ni ouvrage de cette région ; l'en-tête dit seulement combien ont été écartés.
+- **Jamais tout le pays** : compte national sans région ni mission : 400 `PERIMETRE_REQUIS` (test et banc).
+- **Aucun constat non validé dans le pack** : le service ne lit aucune table de constat (test par le code source existant, que ce
+  fichier n'a pas le droit de contourner : il n'est pas dans sa liste blanche) ; banc D1 à D3 : une proposition en attente ne change ni
+  le contenu ni l'empreinte du pack, la validation les change.
+- **Mêmes seuils que le serveur** : le noyau d'appariement est le fichier du serveur, recopié ; un test compare les deux fichiers et
+  échoue à la moindre différence.
+- **Ne jamais inventer un tronçon** : 2 000 positions pseudo-aléatoires, tout tronçon désigné est dans le pack, à 50 m au plus, avec
+  une précision de 50 m au plus ; hors réseau, la saisie part avec la position seule.
+- **Base locale séparée** : `bdri-pack-<empreinte>`, version 1 ; un test ouvre ensuite la base des saisies en version 5.
+- **Rien en localStorage ni dans une URL** : test statique sur 13 fichiers, et test qui remplace `localStorage` par un témoin pendant
+  un téléchargement.
+- **État officiel, « déclaré », « constaté non validé »** : trois affichages distincts, testés ensemble sur contenu chargé.
+- **Aucune valeur présélectionnée, deux appuis** : testé (les quatre boutons sont à `aria-pressed="false"`, le bouton de confirmation
+  est inactif).
+- **Accessibilité** : axe sans violation dans chaque état du bandeau (recherche, refus, pack absent, hors réseau, précision, ambigu,
+  trouvé, saisie ouverte, écart) et sur l'écran de roulage ; cibles de 44 px au moins ; annonce du changement de tronçon dans une zone
+  `aria-live` unique. Le contraste n'est pas mesurable sous jsdom : les classes employées sont celles déjà mesurées dans le dépôt.
+- **Sobriété** : une seule veille GPS par écran (testé sur roulage, défauts, portions) ; pas de recalcul sous 5 m ni sous une seconde ;
+  la veille propre au bandeau est suspendue quand la page est cachée.
+
+## 5. Limites honnêtes de la précision
+
+1. **Aucune mesure sur appareil.** Les cas de test sont géométriques et exacts. Sur le terrain, un téléphone annonce 5 à 15 m à
+   découvert, bien plus en ville, sous couvert ou dans un véhicule. Le bandeau affiche la précision annoncée, pas la précision réelle.
+2. **Deux routes à moins de la précision annoncée ne se départagent pas par la position.** Le suivi garde la route d'où l'on vient ;
+   s'il n'y a pas d'historique (ouverture de l'écran, trou de signal), le bandeau dit « plusieurs tronçons possibles » et l'agent choisit.
+3. **Le noyau ne tient pas compte de l'erreur du tracé.** Il compare la distance au tracé à la précision annoncée par le GPS. Avec un
+   GPS annoncé à 3 m et un tracé numérisé à 10 m de la chaussée (les régionales sont cinq fois plus grossières que les nationales),
+   la position est jugée incohérente avec la route où l'on roule : « plusieurs tronçons possibles » au lieu du tronçon. C'est la règle
+   du serveur, reprise telle quelle ; elle n'a jamais été calibrée sur des traces réelles.
+4. **Le changement de tronçon est annoncé en retard, par construction** : 22 à 33 m après une jonction ou un virage (deux désignations
+   franches). C'est le prix de l'absence d'oscillation.
+5. **L'abscisse locale est indicative** : tracé simplifié, erreur mesurée sous 1 m sur le réseau synthétique, mais le tracé du pack
+   peut dater. Le PK n'est donné que si le tronçon porte un intervalle exploitable.
+6. **Une boucle sans historique** : dans une zone où un tronçon repasse à moins de la précision de lui-même, la première position
+   prend le passage le plus proche. Ensuite l'abscisse suit le parcours.
+7. **Le cap du navigateur** est absent à l'arrêt et sur certains appareils : le noyau reste alors neutre (il ne pénalise pas).
+
+## 6. Écarts par rapport à la demande, ou à l'existant
+
+1. **Le GPS est demandé à l'ouverture des cinq écrans**, sans geste (demande : « dès qu'un agent ouvre l'application »). Le critère A1
+   de « Portions terrain » disait l'inverse (« rien n'est demandé tant que l'agent ne le demande pas ») : son test a été réécrit et
+   l'écart est écrit dans le fichier de test et au contrat (7.1). Le navigateur affiche sa fenêtre d'autorisation à la première ouverture.
+2. **Pas de saisie directe sur « Inspection terrain ».** Une inspection écrit l'état officiel sans tiers ; y ajouter un bouton « État »
+   qui, lui, propose, mettrait deux sens du mot « état » sur le même écran. Le bandeau y informe, et « Inspecter ce tronçon » reprend
+   le tronçon et la position sur un geste (jamais d'office).
+3. **Le rattachement d'un défaut pré-rempli n'est pas arbitré par le serveur** et ne porte pas son origine : le contrat des défauts n'a
+   pas été étendu. L'écran le dit (« en enregistrant, vous le confirmez »). Seules les observations (état, photo, constat) sont arbitrées.
+4. **Une migration a été nécessaire** (`20261106100000`, deux colonnes nullables, descente vérifiée par le banc des descentes : schéma
+   identique après aller-retour, garde éprouvée). Sans elle, l'origine du rattachement et l'écart auraient disparu dès la réponse de
+   synchronisation ; le journal d'audit ne se lit pas avec l'observation.
+5. **Le pack n'est pas chiffré.** Données de référence officielles, sans saisie d'agent ; cela permet au bandeau de fonctionner pendant
+   que la session locale est verrouillée. Il est cloisonné par compte et effacé à la déconnexion.
+6. **Les écarts de rattachement ne sont pas conservés sur l'appareil** : montrés pendant la session d'écran. La trace durable est sur
+   le serveur, lue par le validateur.
+7. **Tests existants modifiés**, tous pour la même raison (le bandeau vit maintenant dans la page) : routeur autour de deux pages,
+   compte de veilles GPS, un titre nommé au lieu d'un motif, et une course de minuteur rendue déterministe. Aucune assertion de fond
+   n'a été affaiblie ; le détail est dans les commentaires des fichiers.
+
+## 7. Preuves
+
+### 7.1 Suites et compilations (30/11/2026)
+
+A_REMPLIR_SUITES
+
+### 7.2 Preuves par mutation
+
+A_REMPLIR_MUTATIONS
+
+### 7.3 Ce qui n'a pas été fait
+
+- Aucun essai dans un navigateur réel, aucun essai sur téléphone, aucun lecteur d'écran, aucun essai de la carte embarquée (Leaflet ne
+  se teste pas sous jsdom : le composant est remplacé par un témoin qui expose ce qu'il reçoit).
+- Aucune mesure sur le réseau réel ; aucune mesure de batterie.
+- Le scénario de bout en bout « constat hors ligne, retour du réseau, écart du serveur, proposition en attente, confirmation par un
+  responsable » est couvert par morceaux (banc PostGIS d'un côté, composants de l'autre), pas d'un seul tenant.
+
+## 8. Défauts de l'essai navigateur du lot F2
+
+| Défaut | Traitement |
+|---|---|
+| D1, observation sans épingle | corrigé en amont (a0c1eb3), fusionné ; le chemin de création de ce lot passe par la même fonction, et le banc vérifie le point |
+| D2, « Disponible en ligne seulement » | les cinq écrans équipés sont des routes de la file locale, ouvertes hors ligne : test qui lit `App.tsx` et échoue si un écran équipé sort de cette liste. Le Géoportail lui-même n'est pas changé |
+| D3, cadre « Saisies refusées (0) » session verrouillée | corrigé : file inaccessible et compteur à zéro, rien n'est affiché ; compteur non nul, le panneau reste avec le geste à faire, sans « (0) ». Une vraie erreur de lecture reste dite |
+| D4, pas d'issue pour saisir le PIN sur grand écran | corrigé : la pastille « Verrouillé » de l'en-tête est un bouton qui ouvre la saisie du code |
+
+## 9. Ce que la revue interne a trouvé
+
+1. **Grille spatiale : une route en biais manquée.** Les segments étaient rangés par des points espacés d'une demi-cellule, chacun avec
+   sa marge ; entre deux points, les marges ne se recouvraient pas. Un balayage complet (40 calages, tous les 2 m, à 0 et 50 m du tracé)
+   a trouvé 631 positions sur 200 000 où la route n'était pas vue : « route non référencée » sur une route du pack. Mon test contre la
+   recherche exhaustive tirait ses positions autour des sommets, là où le défaut ne peut pas se produire. Corrigé (chaque morceau est
+   rangé par son rectangle élargi) ; le balayage est devenu un test.
+2. **L'arbitrage s'était écarté du contrat** : il gardait un tronçon que le serveur classait second, avec un drapeau que personne ne
+   lisait. Ramené à la règle écrite : dans ce cas l'observation n'est pas rattachée.
+3. Le bandeau annonçait « pack absent » pendant la lecture du stockage ; « recherche du signal » sans fin après un arrêt du suivi ;
+   une précision inconnue devenait 0 ou 1 m dans deux pré-remplissages. Corrigés, avec tests.
+
+## 10. Décisions à prendre
+
+1. **Tolérance de simplification** : 5 m est proposé (section 3.1). À confirmer sur le réseau réel.
+2. **Voirie dans le pack** : aujourd'hui une option, refusée au-delà de 80 000 tronçons. Faut-il la servir par corridor seulement ?
+3. **Mission qui déborde de la région du compte** : aujourd'hui le pack s'arrête à la limite de région (périmètre strict). Une mission
+   assignée par un responsable devrait-elle ouvrir son corridor dans la région voisine ?
+4. **Observation non rattachée par le serveur** : elle n'a plus de tronçon, donc plus de région, sauf par sa mission. Un compte
+   régional (agent ou responsable) peut alors ne plus la voir ; seul un compte national la rattache. Faut-il lui garder une région
+   (celle du tronçon proposé) ?
+5. **Erreur du tracé dans le noyau** (section 5, point 3) : faut-il un plancher d'incertitude (par exemple 10 m) pour les régionales ?
+   Cela touche la règle du serveur, pas seulement le téléphone.
+6. **Arbitrage des défauts et des portions** : étendre leur contrat comme celui des observations ?
+7. **GPS demandé à l'ouverture** (section 6, point 1) : confirmer, notamment pour « Portions terrain ».
+8. **Chiffrement du pack** : confirmer qu'il reste en clair.
+9. **Péremption du pack** : 7 jours, choisis sans mesure.
+10. **Essai sur téléphone** avant tout déploiement : précision, autonomie, fenêtre d'autorisation, vibration, carte sans tuiles.
+
+## 11. Déploiement
+
+Rien n'est déployé et rien ne doit l'être sans validation humaine. Le lot ajoute une migration (`20261106100000`) : le script de
+déploiement devra en tenir compte dans son compte de migrations en attente. La route du pack et le bandeau n'exigent aucun changement
+de `docker-compose.yml` ni de `nginx.conf`. Une application antérieure ignore les deux colonnes et la base locale du pack.
