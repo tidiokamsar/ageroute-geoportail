@@ -10,7 +10,7 @@ import { logAuditTransactionnelle } from "../utils/audit";
 import { enregistrerQualite } from "../lib/qualite";
 import { validationPermise, EXPLICATIONS } from "../governance/validation";
 import { verdictDelegation } from "../governance/delegation.service";
-import { territoireObservation } from "../territoire/territoire.v2";
+import { regionObservation, territoireConfirmationObservation, territoireObservation } from "../territoire/territoire.v2";
 import { et, filtreRegionObservation, regionsVisibles } from "../territoire/territoire.lecture";
 import { requireRole } from "../middleware/rbac.middleware";
 import { apparier, type Appariement } from "../geo/appariement";
@@ -150,16 +150,7 @@ observationsV2Router.post("/:id/validate", requireAuth, requireModuleAccess("ins
     }).strict().parse(req.body);
 
     const user = req.user!;
-    const o = await prisma.observation.findFirst({
-      where: { id: req.params.id, deletedAt: null },
-      // La region vient du troncon apparie, ou a defaut de la mission. Elle sert au
-      // perimetre des delegations, et elle peut legitimement manquer : l'appariement rend
-      // `null` plutot que de deviner.
-      include: {
-        troncon: { select: { regionId: true } },
-        mission: { select: { regionId: true } },
-      },
-    });
+    const o = await prisma.observation.findFirst({ where: { id: req.params.id, deletedAt: null } });
     if (!o) return res.status(404).json({ message: "Observation introuvable" });
 
     /**
@@ -170,7 +161,11 @@ observationsV2Router.post("/:id/validate", requireAuth, requireModuleAccess("ins
      * route de validation : y designer un validateur serait sans effet, et le rapport de
      * gouvernance le dit desormais.
      */
-    const regionId = o.troncon?.regionId ?? o.mission?.regionId ?? null;
+    // LA region de l'observation, par LA derivation de toutes les gardes (`territoire.v2.regionObservation` : troncon, region de la
+    // saisie, ouvrage, chantier, mission). La route calculait la sienne (troncon, sinon mission) : une observation non rattachee sans
+    // mission, ou rattachee a un ouvrage, etait de region inconnue ici, et le delegue de SA region etait refuse (contre-revue G1, C1).
+    // Elle peut legitimement manquer : `null` plutot que deviner.
+    const regionId = (await regionObservation(o.id)) ?? null;
     const delegation = await verdictDelegation({
       domaine: "OBSERVATION", regionId, validateurId: user.id,
     });
@@ -409,7 +404,10 @@ async function observationAApparier(req: Request) {
   const scope = await perimetreObservations(req.user!);
   return prisma.observation.findFirst({
     where: { id: req.params.id, deletedAt: null, ...scope },
-    select: { id: true, lat: true, lon: true, precisionM: true, statut: true, version: true, tronconId: true },
+    select: {
+      id: true, lat: true, lon: true, precisionM: true, statut: true, version: true, tronconId: true,
+      rattachementOrigine: true, rattachementDetail: true, regionSaisieId: true,
+    },
   });
 }
 
@@ -423,7 +421,7 @@ observationsV2Router.post("/:id/appariement/suggestion", requireAuth, requireMod
   } catch (err) { return next(err); }
 });
 
-observationsV2Router.post("/:id/appariement/confirmation", requireAuth, requireModuleAccess("inspections"), requireRole("ADMIN", "GESTIONNAIRE"), territoireObservation, async (req, res, next) => {
+observationsV2Router.post("/:id/appariement/confirmation", requireAuth, requireModuleAccess("inspections"), requireRole("ADMIN", "GESTIONNAIRE"), territoireConfirmationObservation, async (req, res, next) => {
   try {
     const c = z.object({ tronconId: z.string().min(1) }).strict().parse(req.body);
     const user = req.user!;
@@ -435,18 +433,36 @@ observationsV2Router.post("/:id/appariement/confirmation", requireAuth, requireM
     if (!suggestion || suggestion.tronconId !== c.tronconId) {
       return res.status(409).json({ message: "Le tronçon demandé ne correspond plus au candidat calculé. Rechargez la suggestion." });
     }
+    /**
+     * OBSERVATION POSEE DEPUIS LE BANDEAU « TRONCON EN DIRECT » (lot G1, contre-revue C5). Son detail de rattachement disait ce que le
+     * serveur avait decide a la creation (souvent : non rattachee). Il garde cette decision, et gagne la confirmation : quel troncon,
+     * a la place de quoi, par qui, quand. La region de la saisie s'efface : le troncon donne maintenant la region. Une observation
+     * saisie par formulaire n'a pas de detail, et n'en recoit pas (pas de detail sans origine, contrainte de la base).
+     */
+    const rattachement = o.rattachementOrigine !== null
+      ? {
+          rattachementDetail: {
+            ...(o.rattachementDetail !== null && typeof o.rattachementDetail === "object" && !Array.isArray(o.rattachementDetail) ? o.rattachementDetail as Record<string, unknown> : {}),
+            confirmation: {
+              tronconId: suggestion.tronconId, tronconAvant: o.tronconId, pk: suggestion.pk, confiance: suggestion.confiance,
+              parId: user.id, le: new Date().toISOString(),
+            },
+          },
+          regionSaisieId: null,
+        }
+      : {};
     const apres = await prisma.$transaction(async (tx) => {
       const maj = await tx.observation.updateMany({
         where: { id: o.id, deletedAt: null, statut: "PROPOSEE", version: o.version },
-        data: { tronconId: suggestion.tronconId, pk: suggestion.pk, confianceAppariement: suggestion.confiance, version: { increment: 1 } },
+        data: { tronconId: suggestion.tronconId, pk: suggestion.pk, confianceAppariement: suggestion.confiance, ...rattachement, version: { increment: 1 } } as never,
       });
       if (maj.count !== 1) return null;
       const valeur = await tx.observation.findUnique({ where: { id: o.id } });
       if (!valeur) throw new Error("Observation absente après confirmation d'appariement.");
       await logAuditTransactionnelle(tx, {
         userId: user.id, action: "UPDATE", entityType: "Observation", entityId: o.id,
-        before: { tronconId: o.tronconId, version: o.version },
-        after: { tronconId: suggestion.tronconId, pk: suggestion.pk, confianceAppariement: suggestion.confiance, version: valeur.version },
+        before: { tronconId: o.tronconId, version: o.version, ...(o.rattachementOrigine !== null ? { rattachementDetail: o.rattachementDetail, regionSaisieId: o.regionSaisieId } : {}) },
+        after: { tronconId: suggestion.tronconId, pk: suggestion.pk, confianceAppariement: suggestion.confiance, ...rattachement, version: valeur.version },
         ipAddress: req.ip,
       });
       return valeur;

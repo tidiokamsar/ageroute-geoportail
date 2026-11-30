@@ -25,8 +25,18 @@ export interface RattachementLu {
 export function phraseRattachementDirect(o: RattachementLu): string | null {
   const origine = o.rattachementOrigine;
   if (origine !== "LOCAL_PROVISOIRE" && origine !== "CHOISI_PAR_L_AGENT") return null;
-  const d = (typeof o.rattachementDetail === "object" && o.rattachementDetail !== null ? o.rattachementDetail : {}) as { decision?: unknown; ecart?: unknown; motif?: unknown };
+  const d = (typeof o.rattachementDetail === "object" && o.rattachementDetail !== null ? o.rattachementDetail : {}) as { decision?: unknown; ecart?: unknown; motif?: unknown; confirmation?: unknown };
   const source = origine === "CHOISI_PAR_L_AGENT" ? "Tronçon choisi par l'agent parmi plusieurs candidats, sur son téléphone" : "Tronçon identifié sur le téléphone de l'agent";
+  // Rattachement CONFIRMÉ ensuite par un responsable (contre-revue C5) : c'est lui qui fait foi maintenant ; la décision de l'envoi
+  // est rappelée, pas présentée comme l'état actuel.
+  if (typeof d.confirmation === "object" && d.confirmation !== null) {
+    const envoi = d.decision === "NON_RATTACHE" ? "le serveur ne l'avait rattachée à aucun tronçon"
+      : d.decision === "SERVEUR" ? (d.ecart === true ? "le serveur avait enregistré un autre tronçon que celui du téléphone" : "le serveur avait confirmé le tronçon du téléphone")
+        : d.decision === "LOCAL_RETENU" ? "le serveur avait gardé le tronçon identifié sur le téléphone"
+          : d.decision === "CHOIX_AGENT_RETENU" ? "le serveur avait gardé le tronçon choisi par l'agent"
+            : "la décision du serveur n'est pas lisible";
+    return `Rattachée ensuite par un responsable, sur proposition du serveur. À l'envoi, ${envoi}.`;
+  }
   switch (d.decision) {
     case "SERVEUR":
       return d.ecart === true
@@ -35,7 +45,7 @@ export function phraseRattachementDirect(o: RattachementLu): string | null {
     case "LOCAL_RETENU":
       return `${source}. Le serveur ne tranchait pas seul (carrefour ou route voisine) et l'a gardé : c'est son premier candidat.`;
     case "CHOIX_AGENT_RETENU":
-      return `${source}. Le serveur ne tranchait pas seul et a gardé ce choix : la position est à portée de ce tronçon.`;
+      return `${source}. Le serveur hésitait lui-même entre plusieurs tronçons, dont celui-ci, et a gardé ce choix : la position est à portée de ce tronçon.`;
     case "NON_RATTACHE": {
       const motif = typeof d.motif === "string" ? MOTIFS[d.motif] : undefined;
       return `Le téléphone de l'agent proposait un tronçon que le serveur n'a pas retenu${motif ? ` (${motif})` : ""} : l'observation n'est rattachée à aucun tronçon. Proposez-en un ci-dessous.`;

@@ -77,14 +77,6 @@ export async function regionDeMission(missionId: string | null | undefined): Pro
 }
 
 /**
- * Region d'un defaut ou d'une observation : celle de son troncon, sinon celle de sa mission --
- * la meme derivation que les decisions de validation (`defauts.routes.ts`, `observations.routes.ts`).
- */
-export async function regionTronconOuMission(liens: { tronconId?: string | null; missionId?: string | null }): Promise<Region> {
-  return (await regionDuTroncon(liens.tronconId)) ?? (await regionDeMission(liens.missionId));
-}
-
-/**
  * Controle par l'identifiant seul, pour les services qui ne recoivent que l'auteur (fabrique CRUD,
  * imports ligne a ligne). Leve un 403 hors perimetre. Compte introuvable : refuse plutot qu'accorde.
  */

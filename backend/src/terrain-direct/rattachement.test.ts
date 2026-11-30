@@ -98,6 +98,80 @@ describe("revue du lot G1 : un choix de l'agent ne tient pas contre une designat
   });
 });
 
+describe("contre-revue du lot G1 (C3) : l'origine declaree ne decide pas seule quand le serveur hesite", () => {
+  type Vu = { serveur: { issue: string; local: { rang: number; qualite: number } | null } };
+  const vu = (a: { detail: unknown }) => (a.detail as Vu).serveur;
+  // S1 et S2 de la contre-revue : carrefour (B suivi a 2 m, D en travers a 2 m), le troncon du telephone A est a 45 m, rang 3,
+  // qualite 0. Le noyau ne trouve AUCUN candidat credible (confiance insuffisante) : ce n'est pas une ambiguite entre candidats.
+  const carrefour = () => [c("B", 2), c("D", 2, { capTronconDeg: 0 }), c("A", 45)];
+
+  it("S1 : « choisi par l'agent », rang 3, qualite 0 : PAS garde ; non rattachee, l'ecart est enregistre", () => {
+    const a = arbitrer(local({ origine: "CHOISI_PAR_L_AGENT" }), { precisionM: 8 }, carrefour(), 1, T0);
+    expect(vu(a)).toMatchObject({ issue: "NON_RATTACHE", local: { rang: 3, qualite: 0 } });
+    expect(a).toMatchObject({ decision: "NON_RATTACHE", tronconId: null, ecart: true, motif: "TRONCON_LOCAL_DEVANCE" });
+  });
+
+  it("S2 : la meme position en LOCAL_PROVISOIRE donne EXACTEMENT la meme issue que S1 : l'origine declaree n'y change rien", () => {
+    const choisi = arbitrer(local({ origine: "CHOISI_PAR_L_AGENT" }), { precisionM: 8 }, carrefour(), 1, T0);
+    const provisoire = arbitrer(local(), { precisionM: 8 }, carrefour(), 1, T0);
+    expect(provisoire).toMatchObject({ decision: "NON_RATTACHE", tronconId: null, ecart: true, motif: "TRONCON_LOCAL_DEVANCE" });
+    for (const k of ["decision", "tronconId", "ecart", "motif", "confiance", "pk", "regionSaisieId"] as const) expect(choisi[k]).toEqual(provisoire[k]);
+  });
+
+  it("S3 : choix A a 20 m, B (autre region) a 3 m, C (autre region) a 4 m : le serveur classe A deuxieme, qualite 0,25 : PAS garde", () => {
+    const a = arbitrer(local({ origine: "CHOISI_PAR_L_AGENT" }), { precisionM: 8 }, [c("B", 3, { regionId: 2 }), c("C", 4, { regionId: 2, capTronconDeg: 0 }), c("A", 20)], 1, T0);
+    expect(vu(a).local).toMatchObject({ rang: 2 });
+    expect(vu(a).local!.qualite).toBeLessThan(0.35);
+    expect(a).toMatchObject({ decision: "NON_RATTACHE", tronconId: null, ecart: true, motif: "TRONCON_LOCAL_DEVANCE", regionSaisieId: 1 });
+  });
+
+  it("garde : le choix est garde quand le NOYAU propose lui-meme une liste a trancher (CHOIX_AGENT) et que le candidat y est credible", () => {
+    // B a 12 m (qualite 0,9), A a 18 m (qualite 0,6), precision 10 : le noyau ne preselectionne pas (confiance 0,54) et rend la
+    // liste des candidats a trancher, comme le telephone. L'agent a choisi A : c'est son role.
+    const a = arbitrer(local({ origine: "CHOISI_PAR_L_AGENT" }), { precisionM: 10 }, [c("B", 12), c("A", 18)], 1, T0);
+    expect(vu(a).issue).toBe("CHOIX_AGENT");
+    expect(a).toMatchObject({ decision: "CHOIX_AGENT_RETENU", tronconId: "A", ecart: false });
+  });
+
+  it("garde : le choix est garde quand il est le PREMIER rang du serveur, credible, meme sans preselection (carrefour suivi)", () => {
+    const a = arbitrer(local({ origine: "CHOISI_PAR_L_AGENT", tronconPrecedentId: "A" }), { precisionM: 10 }, [c("A", 2), c("B", 2, { capTronconDeg: 0 })], 1, T0);
+    expect(vu(a)).toMatchObject({ issue: "NON_RATTACHE", local: { rang: 1 } });
+    expect(a).toMatchObject({ decision: "CHOIX_AGENT_RETENU", tronconId: "A", ecart: false });
+  });
+
+  it("dans une liste a trancher, un candidat NON credible (qualite sous 0,35) n'est pas garde, meme choisi", () => {
+    // B et D a 12 et 18 m : le noyau rend une liste a trancher. A est a 40 m, que l'agent declare avoir choisi.
+    const a = arbitrer(local({ origine: "CHOISI_PAR_L_AGENT" }), { precisionM: 10 }, [c("B", 12), c("D", 18), c("A", 40)], 1, T0);
+    expect(vu(a).issue).toBe("CHOIX_AGENT");
+    expect(vu(a).local!.qualite).toBeLessThan(0.35);
+    expect(a).toMatchObject({ decision: "NON_RATTACHE", tronconId: null, ecart: true });
+  });
+
+  it("propriete : un choix de l'agent n'est garde que s'il est au premier rang du serveur ou dans sa liste a trancher, et credible ; sinon l'ecart est enregistre", () => {
+    let graine = 20261130;
+    const hasard = () => { graine = (graine * 1103515245 + 12345) % 2147483648; return graine / 2147483648; };
+    let gardes = 0, refuses = 0;
+    for (let i = 0; i < 400; i++) {
+      const n = 1 + Math.floor(hasard() * 4);
+      const ids = ["A", "B", "C", "D"].slice(0, n);
+      const cs = ids.map((id) => c(id, 1 + hasard() * 60, { capTronconDeg: hasard() < 0.3 ? 0 : 90, regionId: hasard() < 0.2 ? 2 : 1 }));
+      const a = arbitrer(local({ origine: "CHOISI_PAR_L_AGENT" }), { precisionM: 3 + hasard() * 20 }, cs, 1, T0);
+      const v = vu(a);
+      if (a.decision === "CHOIX_AGENT_RETENU") {
+        gardes++;
+        expect(a.ecart).toBe(false);
+        expect(v.local!.qualite).toBeGreaterThanOrEqual(0.35);
+        expect(v.local!.rang === 1 || v.issue === "CHOIX_AGENT").toBe(true);
+      } else if (a.tronconId !== "A") {
+        refuses++;
+        expect(a.ecart).toBe(true);
+      }
+    }
+    expect(gardes).toBeGreaterThan(10);
+    expect(refuses).toBeGreaterThan(10);
+  });
+});
+
 describe("le serveur ne tranche pas seul", () => {
   it("carrefour : le trace suivi est le premier candidat, un trace perpendiculaire est aussi proche, le troncon local est garde", () => {
     // A est suivi (cap 90, trace oriente 90) ; B le croise (oriente 0) a 2 m. La separation par la distance est nulle : le noyau ne

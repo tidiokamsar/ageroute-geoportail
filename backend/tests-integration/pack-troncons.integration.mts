@@ -16,7 +16,9 @@
 //   E. rattachement : le serveur rejoue l'appariement sur sa geometrie et fait foi ; l'ecart est conserve ; rien n'est invente ;
 //   F. revue du lot (M1, M2, M3, m2) : une observation NON rattachee garde la region de sa saisie (elle reste visible de son auteur et
 //      des responsables de cette region, jamais d'une autre) ; l'appareil ne peut pas defaire l'arbitrage par une modification ; un
-//      choix de l'agent ne tient pas contre une designation franche ; un rejeu rend l'arbitrage enregistre.
+//      choix de l'agent ne tient pas contre une designation franche ; un rejeu rend l'arbitrage enregistre ;
+//   G. contre-revue du lot (C1, C2, C3, C5) : la delegation de validation lit la region de la saisie ; le rattachement confirme juge
+//      aussi la region du troncon pose ; un choix declare n'est garde que si le serveur hesite lui-meme ; la confirmation ecrit le detail.
 // CE QU'IL NE PROUVE PAS : les volumes (voir tests-integration/perf/pack-troncons-volume.mts), ni un telephone.
 import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
@@ -477,6 +479,49 @@ async function main() {
   const rejeuAutre = await operer(e2.operation, T.agentR1b, appareilAutre.id);
   verifier("F22 (m2) la meme operation rejouee par un AUTRE compte : refusee, sans arbitrage ni identifiant (une cle connue n'est pas un oracle)",
     rejeuAutre?.statut === "REJETE" && rejeuAutre.rattachement === undefined && rejeuAutre.entityId === undefined, rejeuAutre);
+
+  // ================================================================ G. Corrections demandees par la contre-revue du lot
+  console.log("\n== G. contre-revue : delegation (C1), confirmation hors region (C2, C5), choix declare (C3) ==");
+  // ---- C3 : au carrefour de T1 (suivi, cap 90) et T1C (en travers), l'appareil declare avoir « choisi » T1C. Le noyau ne voit pas
+  // d'ambiguite entre candidats (T1 est son premier, T1C a une qualite nulle) : le choix declare n'est pas garde.
+  const g1 = await pousser({ lat: 9.64, lon: -13.58998, precisionM: 10, tronconId: T1c, rattachement: bloc(T1c, { origine: "CHOISI_PAR_L_AGENT", tronconPrecedentId: T1 }) });
+  verifier("G1 (C3) carrefour, choix DECLARE du troncon en travers (pas au premier rang, qualite nulle) : NON rattachee, ecart enregistre, region de la saisie R1",
+    g1.resultat?.rattachement?.decision === "NON_RATTACHE" && g1.resultat.rattachement.ecart === true && g1.resultat.rattachement.motif === "TRONCON_LOCAL_DEVANCE"
+    && g1.ligne.tronconId === null && g1.ligne.rs === R1 && g1.ligne.d?.serveur.local.rang >= 2 && g1.ligne.d.serveur.local.qualite < 0.35 && g1.ligne.d.serveur.premier.tronconId === T1, g1);
+  verifier("G2 (C3) la meme position et le meme choix, origine LOCAL_PROVISOIRE : meme issue (l'origine declaree n'y change rien) ; E10 (liste a trancher du noyau) reste garde",
+    (await pousser({ lat: 9.64, lon: -13.58998, precisionM: 10, tronconId: T1c, rattachement: bloc(T1c, { tronconPrecedentId: T1 }) })).resultat?.rattachement?.motif === "TRONCON_LOCAL_DEVANCE"
+    && e10.resultat?.rattachement?.decision === "CHOIX_AGENT_RETENU" && e10.ligne.d?.serveur.issue === "CHOIX_AGENT");
+
+  // ---- C2 et C5 : F18 est non rattachee (region de saisie R1) ; le serveur y designe franchement T2, de la region 2.
+  const sugg = await post(T.chefR1, `/api/v2/observations/${f18.id}/appariement/suggestion`, {});
+  const versionF18 = (await lireLigne(f18.id)).version;
+  const horsRegion = await post(T.chefR1, `/api/v2/observations/${f18.id}/appariement/confirmation`, { tronconId: T2 });
+  const apresRefus = await lireLigne(f18.id);
+  verifier("G3 (C2) le responsable REGIONAL R1 se voit suggerer T2 (region 2) et ne peut PAS le poser : 403 HORS_PERIMETRE, l'observation reste en R1, intacte",
+    sugg.status === 200 && sugg.body.suggestion?.tronconId === T2 && horsRegion.status === 403 && horsRegion.body.code === "HORS_PERIMETRE"
+    && apresRefus.tronconId === null && apresRefus.rs === R1 && apresRefus.version === versionF18 && (await liste(T.chefR1)).includes(f18.id),
+    { sugg: sugg.body, horsRegion: horsRegion.body, apresRefus });
+  const national = await post(T.admin, `/api/v2/observations/${f18.id}/appariement/confirmation`, { tronconId: T2 });
+  const apresNational = await lireLigne(f18.id);
+  verifier("G4 (C2, C5) un compte NATIONAL pose T2 : 200 ; le detail garde la decision de l'envoi ET dit la confirmation (troncon, avant, auteur) ; la region de saisie s'efface",
+    national.status === 200 && apresNational.tronconId === T2 && apresNational.rs === null && apresNational.d?.decision === "NON_RATTACHE"
+    && apresNational.d.confirmation?.tronconId === T2 && apresNational.d.confirmation.tronconAvant === null && apresNational.d.confirmation.parId === admin.id
+    && typeof apresNational.d.confirmation.le === "string" && apresNational.o === "CHOISI_PAR_L_AGENT", { statut: national.status, apresNational });
+  verifier("G5 (C2) rattachee a T2 : elle est maintenant de la region 2, vue du responsable R2, plus du responsable R1 (le troncon donne la region)",
+    (await liste(tChefR2)).includes(f18.id) && !(await liste(T.chefR1)).includes(f18.id));
+
+  // ---- C1 : une delegation OBSERVATION region R1 au responsable R1. E4 (non rattachee, sans mission, region de saisie R1).
+  await prisma.delegationValidation.create({ data: { domaine: "OBSERVATION", validateurId: chefR1.id, regionId: R1, delegueParId: admin.id } as never });
+  const valideG6 = await post(T.chefR1, `/api/v2/observations/${e4.id}/validate`, { decision: "VALIDEE" });
+  verifier("G6 (C1) le delegue de la region R1 valide l'observation non rattachee sans mission de R1 : 200, delegation couvrante (la region de saisie est lue)",
+    valideG6.status === 200 && (await sql<{ statut: string }>(`SELECT statut::text AS statut FROM observations WHERE id = $1`, e4.id))[0].statut === "VALIDEE"
+    && (await sql<{ source: string }>(`SELECT source FROM validations WHERE "entityId" = $1 ORDER BY "createdAt" DESC LIMIT 1`, e4.id))[0]?.source === "terrain:DELEGATION_COUVRANTE",
+    { statut: valideG6.status, corps: valideG6.body });
+  await prisma.delegationValidation.create({ data: { domaine: "OBSERVATION", validateurId: chefR2.id, regionId: R2, delegueParId: admin.id } as never });
+  const horsDelegation = await post(tChefR2, `/api/v2/observations/${f7.id}/validate`, { decision: "VALIDEE" });
+  verifier("G7 (C1) le delegue de la region R2 ne valide pas F7 (troncon propose R1, ouvrage R2, non rattachee) : sa region est R1, pas celle de l'ouvrage",
+    [403, 404].includes(horsDelegation.status) && (await sql<{ statut: string }>(`SELECT statut::text AS statut FROM observations WHERE id = $1`, f7.id))[0].statut === "PROPOSEE",
+    { statut: horsDelegation.status, corps: horsDelegation.body });
 
   const contrainte = await prisma.$executeRawUnsafe(`UPDATE observations SET "rattachementOrigine" = 'AUTRE' WHERE id = $1`, e1.id).then(() => false, () => true);
   const paire = await prisma.$executeRawUnsafe(`UPDATE observations SET "rattachementDetail" = NULL WHERE id = $1`, e1.id).then(() => false, () => true);

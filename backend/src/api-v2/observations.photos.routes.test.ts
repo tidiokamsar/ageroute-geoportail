@@ -30,6 +30,8 @@ vi.mock("../middleware/module-access.middleware", () => ({
 }));
 vi.mock("../territoire/territoire.v2", () => ({
   territoireObservation: (_q: express.Request, _s: express.Response, n: express.NextFunction) => n(),
+  // Garde du rattachement confirme (contre-revue G1, C2) : hors du sujet de ce fichier, eprouvee par observations.appariement.routes.test.ts.
+  territoireConfirmationObservation: (_q: express.Request, _s: express.Response, n: express.NextFunction) => n(),
 }));
 vi.mock("../middleware/upload-photo.middleware", () => ({
   uploadPhoto: (req: express.Request, _res: express.Response, next: express.NextFunction) => {

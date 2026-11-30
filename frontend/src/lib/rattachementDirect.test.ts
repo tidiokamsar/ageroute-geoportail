@@ -76,6 +76,26 @@ describe("ce qui part au serveur", () => {
 });
 
 describe("ce que le validateur lit", () => {
+  // Contre-revue (C5) : après un rattachement confirmé par un responsable, la phrase ne dit plus « rattachée à aucun tronçon ».
+  it("rattachement confirmé par un responsable : c'est lui qui est dit, avec ce que le serveur avait décidé à l'envoi", () => {
+    const p = phraseRattachementDirect({
+      rattachementOrigine: "LOCAL_PROVISOIRE",
+      rattachementDetail: { decision: "NON_RATTACHE", ecart: true, motif: "TRONCON_SERVEUR_AUTRE_REGION", confirmation: { tronconId: "t-1", tronconAvant: null, parId: "chef", le: "2026-11-30T10:00:00.000Z" } },
+    });
+    expect(p).toMatch(/Rattachée ensuite par un responsable/);
+    expect(p).toMatch(/À l'envoi, le serveur ne l'avait rattachée à aucun tronçon/);
+    expect(p).not.toMatch(/Proposez-en un/);
+  });
+
+  it("confirmation après un rattachement du serveur : le responsable a confirmé ou changé le tronçon, c'est dit", () => {
+    const p = phraseRattachementDirect({
+      rattachementOrigine: "CHOISI_PAR_L_AGENT",
+      rattachementDetail: { decision: "CHOIX_AGENT_RETENU", ecart: false, confirmation: { tronconId: "t-2", tronconAvant: "t-1" } },
+    });
+    expect(p).toMatch(/Rattachée ensuite par un responsable/);
+    expect(p).toMatch(/À l'envoi, le serveur avait gardé le tronçon choisi par l'agent/);
+  });
+
   it("rien a dire pour une observation saisie par formulaire", () => {
     expect(phraseRattachementDirect({})).toBeNull();
     expect(phraseRattachementDirect({ rattachementOrigine: null, rattachementDetail: null })).toBeNull();
@@ -85,7 +105,8 @@ describe("ce que le validateur lit", () => {
     [{ rattachementOrigine: "LOCAL_PROVISOIRE", rattachementDetail: { decision: "SERVEUR", ecart: false } }, /identifié sur le téléphone de l'agent, confirmé par le serveur/],
     [{ rattachementOrigine: "LOCAL_PROVISOIRE", rattachementDetail: { decision: "SERVEUR", ecart: true } }, /proposait un AUTRE tronçon : le serveur a enregistré le sien/],
     [{ rattachementOrigine: "LOCAL_PROVISOIRE", rattachementDetail: { decision: "LOCAL_RETENU", ecart: false } }, /ne tranchait pas seul.*premier candidat/],
-    [{ rattachementOrigine: "CHOISI_PAR_L_AGENT", rattachementDetail: { decision: "CHOIX_AGENT_RETENU", ecart: false } }, /choisi par l'agent parmi plusieurs candidats.*gardé ce choix/],
+    // Contre-revue (C3) : le choix n'est gardé que si le serveur hésitait lui-même entre des candidats, dont celui-ci.
+    [{ rattachementOrigine: "CHOISI_PAR_L_AGENT", rattachementDetail: { decision: "CHOIX_AGENT_RETENU", ecart: false } }, /choisi par l'agent parmi plusieurs candidats.*Le serveur hésitait lui-même entre plusieurs tronçons, dont celui-ci, et a gardé ce choix/],
     [{ rattachementOrigine: "LOCAL_PROVISOIRE", rattachementDetail: { decision: "NON_RATTACHE", ecart: true, motif: "TRONCON_LOCAL_DEVANCE" } }, /n'a pas retenu \(un autre tronçon est plus plausible.*rattachée à aucun tronçon/],
     [{ rattachementOrigine: "LOCAL_PROVISOIRE", rattachementDetail: { decision: "NON_RATTACHE", ecart: true, motif: "INCONNU" } }, /n'a pas retenu : l'observation n'est rattachée à aucun tronçon/],
     // Revue du lot (M3) : un tronçon déclaré « choisi par l'agent » ne tient pas contre une désignation franche du serveur.

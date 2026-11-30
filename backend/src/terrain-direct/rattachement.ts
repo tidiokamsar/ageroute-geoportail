@@ -12,9 +12,11 @@
  *   SERVEUR              le noyau designe franchement un troncon : c'est lui qui est enregistre, qu'il soit ou non celui du telephone.
  *   LOCAL_RETENU         le noyau ne tranche pas seul (carrefour : le trace croise est aussi proche que le trace suivi), mais le troncon
  *                        du telephone est son PREMIER candidat, a portee, de qualite suffisante : il est garde.
- *   CHOIX_AGENT_RETENU   le noyau ne tranche pas seul, et l'agent a choisi l'un des candidats a portee : son choix est garde (c'est la
- *                        troisieme issue du paragraphe 7.3.4, « une liste de candidats a trancher »). L'origine est DECLAREE par
- *                        l'appareil : elle ne protege que d'une hesitation du serveur, JAMAIS d'une designation franche.
+ *   CHOIX_AGENT_RETENU   l'agent a choisi un candidat que le serveur juge lui aussi possible : son PREMIER rang, ou un candidat de la
+ *                        liste a trancher que le noyau rend lui-meme (issue CHOIX_AGENT, troisieme issue du paragraphe 7.3.4), a
+ *                        portee et de qualite au moins 0,35. L'origine est DECLAREE par l'appareil : rien ne prouve que l'agent a eu
+ *                        ce choix. Elle ne fait donc que departager des candidats que le serveur tient pour possibles ; elle ne
+ *                        protege ni d'une designation franche, ni d'un classement du serveur qui ecarte ce troncon (contre-revue C3).
  *   NON_RATTACHE         tout le reste : precision au-dela de 50 m, rien a 50 m, troncon du telephone absent ou DEVANCE par un autre,
  *                        ou designation franche d'un troncon que le serveur ne peut pas adopter (autre region). L'observation est
  *                        enregistree SANS troncon, a rattacher par un responsable. Rien n'est invente, et le serveur ne garde pas,
@@ -135,17 +137,23 @@ export function arbitrer(
     });
   }
 
-  // Le serveur NE DESIGNE PAS (le noyau n'a rien preselectionne). Le troncon du telephone n'est garde que si la position est A PORTEE de son trace, sur la geometrie du
-  // serveur, avec une precision qui permet un rattachement (les deux seuils du noyau : 50 m et 50 m), ET :
-  //   - soit l'agent l'a choisi parmi des candidats (c'est a lui de trancher une ambiguite) ;
-  //   - soit il est le PREMIER candidat du serveur, de qualite suffisante (0,35). Un troncon que le serveur classe second n'est pas
-  //     garde sur la foi du telephone : il deviendrait un lien ordinaire, et une proposition d'etat passerait sur une route douteuse.
+  // Le serveur NE DESIGNE PAS (le noyau n'a rien preselectionne). Le troncon du telephone n'est garde que si la position est A PORTEE de
+  // son trace, sur la geometrie du serveur, avec une precision qui permet un rattachement (les deux seuils du noyau : 50 m et 50 m),
+  // s'il est CREDIBLE pour le serveur (qualite d'au moins 0,35), ET :
+  //   - soit il est le PREMIER candidat du serveur ;
+  //   - soit l'agent l'a choisi, ET le noyau rend lui-meme une liste de candidats a trancher (issue CHOIX_AGENT). Hors de ce cas, le
+  //     noyau ne voit pas d'ambiguite : soit il ne trouve aucun candidat credible, soit ce troncon n'est pas le sien. Le choix declare
+  //     par l'appareil n'est pas cru sur parole (contre-revue C3 : un troncon de qualite 0, classe troisieme, etait garde sans ecart).
+  // Un troncon que le serveur classe second sans hesiter n'est pas garde sur la foi du telephone : il deviendrait un lien ordinaire, et
+  // une proposition d'etat passerait sur une route douteuse.
   const aPortee = scoreLocal !== null
     && scoreLocal.candidat.distanceM <= DISTANCE_MAX_PAR_DEFAUT_M
     && incertitudeM <= PRECISION_MAX_RATTACHEMENT_M;
+  const credible = scoreLocal !== null && scoreLocal.qualite >= CONFIANCE_MINIMALE;
   const choisi = local.origine === "CHOISI_PAR_L_AGENT";
-  const premier0 = rangLocal === 0 && scoreLocal !== null && scoreLocal.qualite >= CONFIANCE_MINIMALE;
-  if (aPortee && scoreLocal && (choisi || premier0)) {
+  const premier0 = rangLocal === 0 && credible;
+  const choixDansLaListe = choisi && d.issue === "CHOIX_AGENT" && credible;
+  if (aPortee && scoreLocal && (premier0 || choixDansLaListe)) {
     const { pk } = pkDeFraction(scoreLocal.candidat.fraction, scoreLocal.candidat.pkDebut, scoreLocal.candidat.pkFin);
     return rendre({
       decision: choisi ? "CHOIX_AGENT_RETENU" : "LOCAL_RETENU",
