@@ -14,10 +14,11 @@
 import { writeFileSync } from "node:fs";
 import { ouvrirBancClone } from "./lib/banc-clone.mts";
 import { verifier, conclure, proche } from "./lib/verdict.ts";
+import { avecTerritoireParDefaut } from "./lib/territoire-par-defaut.mts";
 import { AXES, R1_BASE, R2, R3, O, constructeurs, type Ligne } from "./lib/fixtures-conflits.mts";
 
 // Lot B1 : l analyse persistee et les dossiers lisent les descripteurs d objets (migration 20261101200000).
-const banc = await ouvrirBancClone("essai_conflits_pv", { migrations: ["20261031100000_conflits_projets_voirie", "20261101200000_reseaux_physiques_logiques"] });
+const banc = await ouvrirBancClone("essai_conflits_pv", { migrations: ["20261031100000_conflits_projets_voirie", "20261101200000_reseaux_physiques_logiques", "20261103300000_multi_sources_comparaison"] });
 const { prisma } = await banc.imp("lib/prisma");
 const { createApp } = await banc.imp("app");
 const { signAccessToken } = await banc.imp("utils/jwt");
@@ -27,7 +28,8 @@ const pg = (await import("pg")).default;
 
 // Revue RC-3, m8 : le delai minimal entre deux analyses d un projet (defaut 60 s) est desactive pour ce banc, qui en enchaine plusieurs ; la section 14 le remet.
 process.env.PROJETS_VOIRIE_ANALYSE_INTERVALLE_S = "0";
-const app = createApp();
+// Lot T1 : territoire par defaut ajoute aux creations de projet du banc (voir lib/territoire-par-defaut.mts).
+const app = avecTerritoireParDefaut(createApp(), prisma);
 const BASE = "/api/v2/projets-voirie";
 
 const sql = <T = Record<string, unknown>>(texte: string, ...v: unknown[]) => prisma.$queryRawUnsafe(texte, ...v) as Promise<T[]>;
@@ -204,7 +206,7 @@ async function main() {
   const a1 = await analyser();
   exemples["analyse_creee"] = a1.body;
   verifier("3. POST analyses : 201, analyse TERMINEE numero 1, version de l'algorithme, largeurs utilisees 15 / 7, declenchee par le compte",
-    a1.status === 201 && a1.body.analyse.numero === 1 && a1.body.analyse.statut === "TERMINEE" && a1.body.analyse.versionAlgorithme === "RC3-2D-UTM-1"
+    a1.status === 201 && a1.body.analyse.numero === 1 && a1.body.analyse.statut === "TERMINEE" && a1.body.analyse.versionAlgorithme === "RC3-2D-UTM-2"
     && a1.body.analyse.largeurEmpriseM === 15 && a1.body.analyse.largeurChausseeM === 7 && a1.body.analyse.declenchePar.nomComplet === "Sekou Gestionnaire", a1.body);
   const A1: string = a1.body.analyse.id;
   const r1 = a1.body.resume;
