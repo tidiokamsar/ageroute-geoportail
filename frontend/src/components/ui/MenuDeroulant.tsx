@@ -100,7 +100,8 @@ export function MenuDeroulant({
         <div className={clsx("absolute right-0 z-50 mt-1 rounded-md border border-gray-200 bg-white p-1 text-gray-800 shadow-[var(--ombre-2)]", largeur)}>
           {entete && <div className="px-2 py-1.5">{entete}</div>}
           {entete && <div aria-hidden="true" className="-mx-1 my-1 h-px bg-muted" />}
-          <div id={idMenu} role="menu" aria-labelledby={idBouton} onKeyDown={surToucheMenu}>
+          {/* tabIndex -1 : le menu est focalisable par programme (pattern APG), le focus va a ses elements. */}
+          <div id={idMenu} role="menu" aria-labelledby={idBouton} tabIndex={-1} onKeyDown={surToucheMenu}>
             {elements.map((e, i) => {
               const Icone = e.icone;
               return (
