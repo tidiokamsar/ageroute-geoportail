@@ -141,22 +141,22 @@ function Corps({ direct, constatLocal, releve }: { direct: TronconEnDirect; cons
   const dernier = (d: { code: string; nom: string | null; tMs: number } | null) =>
     d ? <p className="mt-1 text-sm text-gray-800">Dernier tronçon identifié : <strong>{d.code}</strong>{d.nom ? `, ${d.nom}` : ""}, à {heure(d.tMs)}.</p> : null;
 
-  if (gps !== "ACTIF" && !id) return <p role="status" className="text-sm text-gray-900">{MESSAGE_GPS[gps]}</p>;
-  if (!id) return <p role="status" className="text-sm text-gray-900">Position reçue ({precision}). Identification en cours…</p>;
+  if (gps !== "ACTIF" && !id) return <p className="text-sm text-gray-900">{MESSAGE_GPS[gps]}</p>;
+  if (!id) return <p className="text-sm text-gray-900">Position reçue ({precision}). Identification en cours…</p>;
 
   switch (id.issue) {
     case "PACK_ABSENT":
-      return <p role="status" className="text-sm text-gray-900">Le pack des tronçons n'est pas sur ce téléphone : le tronçon ne peut pas être identifié. Téléchargez-le ci-dessous, avec du réseau.</p>;
+      return <p className="text-sm text-gray-900">Le pack des tronçons n'est pas sur ce téléphone : le tronçon ne peut pas être identifié. Téléchargez-le ci-dessous, avec du réseau.</p>;
     case "PRECISION_INSUFFISANTE":
       return (
-        <div role="status">
+        <div>
           <p className="text-sm font-medium text-gray-900">Précision GPS insuffisante (± {Math.round(id.precisionM)} m ; il faut 50 m ou mieux) : aucun tronçon n'est désigné.</p>
           {dernier(id.dernier)}
         </div>
       );
     case "HORS_RESEAU":
       return (
-        <div role="status">
+        <div>
           <p className="text-sm font-medium text-gray-900">
             Route non référencée : aucun tronçon du pack à moins de 50 m{id.plusProcheM !== null ? ` (le plus proche est à ${metres(id.plusProcheM)})` : ""}. GPS {precision}.
           </p>
@@ -167,7 +167,7 @@ function Corps({ direct, constatLocal, releve }: { direct: TronconEnDirect; cons
     case "AMBIGU":
       return (
         <div>
-          <p role="status" className="text-sm font-medium text-gray-900">
+          <p className="text-sm font-medium text-gray-900">
             {id.candidats.length > 1 ? "Plusieurs tronçons sont possibles ici. Choisissez celui où vous êtes :" : "Un tronçon est proche, sans certitude. Confirmez si c'est le bon :"}
           </p>
           <ul className="mt-2 space-y-2">
@@ -255,8 +255,12 @@ export function BandeauTronconEnDirect({ userId, missionId, positionExterne, gps
 
       <Corps direct={direct} constatLocal={constatLocal} releve={releve} />
 
-      {/* Annonce du changement de tronçon : lue par un lecteur d'écran sans déplacer le focus. */}
-      <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">{direct.annonce}</p>
+      {/*
+        Annonce du changement de tronçon : lue par un lecteur d'écran sans déplacer le focus. `aria-live` seul, sans role de statut :
+        c'est LA zone parlante du bandeau. Les autres textes (abscisse, précision) changent toutes les quelques secondes et ne doivent
+        pas être relus à chaque position.
+      */}
+      <p className="sr-only" aria-live="polite" aria-atomic="true">{direct.annonce}</p>
 
       {ecarts.length > 0 && (
         <div role="alert" className="rounded-md border border-amber-400 bg-amber-50 p-2 text-sm text-amber-950">

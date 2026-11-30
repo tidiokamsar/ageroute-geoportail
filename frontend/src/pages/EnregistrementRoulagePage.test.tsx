@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { violationsAccessibilite } from "../test/accessibilite";
@@ -94,10 +94,20 @@ vi.mock("../lib/observationsTerrain", async (importOriginal) => {
   const reel = await importOriginal<typeof import("../lib/observationsTerrain")>();
   return { ...reel, enregistrerObservation: vi.fn(async () => ({ ok: true as const, observation: {} })) };
 });
+// Pack geographique du « troncon en direct » (lot G1) : absent par defaut (l'ecran se comporte comme avant), pose par les tests qui
+// l'exercent. Le pack est un VRAI index, construit par le vrai noyau.
+const d = vi.hoisted(() => ({ pack: null as unknown }));
+vi.mock("../lib/packTroncons", async (importOriginal) => {
+  const reel = await importOriginal<typeof import("../lib/packTroncons")>();
+  return { ...reel, chargerIndexPack: vi.fn(async () => d.pack), etatPack: vi.fn(async () => (d.pack as { resume: unknown } | null)?.resume ?? reel.RESUME_ABSENT), verifierFraicheurPack: vi.fn(async () => reel.RESUME_ABSENT) };
+});
 // Leaflet a besoin d'un vrai navigateur (mesures, canvas) : la carte est remplacee par un temoin qui expose ce qu'elle recoit.
 vi.mock("../components/CarteTraceRoulage", () => ({
-  CarteTraceRoulage: (p: { segments: unknown[][]; position: [number, number] | null }) => (
-    <div data-testid="carte-trace" data-segments={p.segments.length} data-points={p.segments.reduce((n, s) => n + s.length, 0)} data-position={p.position ? p.position.join(",") : ""} />
+  CarteTraceRoulage: (p: { segments: unknown[][]; position: [number, number] | null; troncon?: unknown[] | null; ouvrages?: { nom: string }[] }) => (
+    <div
+      data-testid="carte-trace" data-segments={p.segments.length} data-points={p.segments.reduce((n, s) => n + s.length, 0)} data-position={p.position ? p.position.join(",") : ""}
+      data-troncon={p.troncon ? p.troncon.length : 0} data-ouvrages={(p.ouvrages ?? []).map((o) => o.nom).join("|")}
+    />
   ),
 }));
 vi.mock("../lib/roulageHote", async (importOriginal) => {
@@ -150,6 +160,7 @@ beforeEach(async () => {
   h.posts.length = 0;
   h.reponsePush = { resultats: [{ statut: "SYNCHRONISE" }] };
   h.suivi.ok = null; h.suivi.err = null;
+  d.pack = null;
   h.referentiels = structuredClone(REFERENTIELS_ESSAI);
   h.referentielsEchec = false;
   h.missions = structuredClone(MISSIONS_ESSAI);
@@ -198,9 +209,13 @@ describe("enregistrement", () => {
   it("demande la position en haute precision et compte les positions retenues", async () => {
     const g = installerGeolocalisation();
     rendre();
+    // Lot G1 : a l'ouverture, le bandeau « Vous etes sur... » suit le GPS pour identifier le troncon (une veille).
+    await waitFor(() => expect(g.watchPosition).toHaveBeenCalledTimes(1));
     await demarrer();
-    expect(g.watchPosition).toHaveBeenCalledTimes(1);
-    expect(g.watchPosition.mock.calls[0][2]).toMatchObject({ enableHighAccuracy: true, maximumAge: 0 });
+    // Au demarrage, l'enregistreur ouvre SA veille et le bandeau ferme la sienne pour se servir des positions retenues : jamais deux.
+    expect(g.watchPosition).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(g.clearWatch).toHaveBeenCalledTimes(1));
+    expect(g.watchPosition.mock.calls[1][2]).toMatchObject({ enableHighAccuracy: true, maximumAge: 0 });
     for (let s = 0; s < 5; s += 1) emettre(s);
     const carte = screen.getByText("Positions retenues").parentElement as HTMLElement;
     expect(carte).toHaveTextContent("5");
@@ -1313,7 +1328,7 @@ describe("journal du telephone : erreurs typees du stockage local", () => {
   });
 
   it("le journal ne peut pas etre prepare au depart (coffre verrouille entre-temps) : releve NON demarre, message PIN, aucune session fantome", async () => {
-    installerGeolocalisation();
+    const g = installerGeolocalisation();
     const stockage = await stockageBrut();
     rendre();
     const bouton = await screen.findByRole("button", { name: /Démarrer l'enregistrement/ });
@@ -1323,7 +1338,8 @@ describe("journal du telephone : erreurs typees du stockage local", () => {
       const alerte = await screen.findByRole("alert");
       expect(alerte).toHaveTextContent("Déverrouillez avec votre PIN pour enregistrer.");
       expect(screen.queryByText("Enregistrement en cours")).not.toBeInTheDocument();
-      expect(h.suivi.ok).toBeNull();                  // le GPS n'a pas ete demande
+      // L'enregistreur n'a pas demande le GPS : la seule veille ouverte est celle du bandeau « Vous etes sur... » (lot G1).
+      expect(g.watchPosition).toHaveBeenCalledTimes(1);
       expect(roulageEstActif()).toBe(false);
     } finally {
       vider.mockRestore();
@@ -1463,5 +1479,83 @@ describe("journal : fermeture au demontage de l'ecran (chantier D8c)", () => {
     vue.unmount();
 
     expect(h.fermetures).toBe(0);
+  });
+});
+
+describe("troncon en direct pendant le roulage (lot G1)", () => {
+  /**
+   * Un pack d'un troncon est-ouest LE LONG du parcours simule, avec un ouvrage 1 km devant. `emettre` deplace les positions de 90 m vers
+   * le nord de 9,64 (second argument de `deplacer`) : le troncon est donc pose a la latitude 9,64081, de -13,61 a -13,58.
+   */
+  async function poserPack() {
+    const { construireIndex } = await import("../terrainDirect/indexPack");
+    const { encoderPolyligne } = await import("../terrainDirect/polyligne");
+    const index = construireIndex({ version: 1, empreinte: "e-roulage" }, [{
+      id: "t-roulage", code: "GN R1", nom: "Route du roulage", classe: "RN", revetement: "BITUME", etat: "MOYEN", etatDeclare: false, longueurM: 3288, longueurKm: 3.3,
+      regionId: 1, pkDebut: 0, pkFin: 0, evalueLe: null, trace: encoderPolyligne([[9.64081, -13.61], [9.64081, -13.58]]),
+    }], [{ id: "o-1", nom: "Pont du roulage", type: "PONT", etat: "BON", tronconId: "t-roulage", regionId: 1, lat: 9.64081, lon: -13.59, abscisseM: 2192, pk: null }]);
+    d.pack = { index, resume: { etat: "COMPLET", troncons: 1, tronconsAttendus: 1, ouvrages: 1, octets: 2048, telechargeLe: new Date(T0).toISOString(), empreinte: "e-roulage", regions: ["Essai"], mission: null, reseau: "reference", motifPerime: null, demande: {} } };
+  }
+
+  it("le bandeau designe le troncon avec les positions RETENUES par l'enregistreur, la carte surligne son trace et montre l'ouvrage a venir", async () => {
+    await poserPack();
+    installerGeolocalisation();
+    rendre();
+    await demarrer();
+    for (let s = 0; s < 4; s += 1) emettre(s);
+    expect(await screen.findByTestId("troncon-en-direct-nom")).toHaveTextContent("GN R1 · Route du roulage");
+    const carte = screen.getAllByTestId("carte-trace")[0];
+    await waitFor(() => expect(carte).toHaveAttribute("data-troncon", "2"));
+    expect(carte).toHaveAttribute("data-ouvrages", "Pont du roulage");
+    expect(screen.getByText(/Tronçon en cours surligné : GN R1\./)).toBeInTheDocument();
+    expect(screen.getByText(/Sans réseau, le fond de carte reste vide/)).toBeInTheDocument();
+    // Le bouton « Constat » du bandeau n'est pas repete : l'observation rapide est deja a l'ecran.
+    expect(within(screen.getByRole("group", { name: "Saisie directe" })).queryByRole("button", { name: "Constat" })).not.toBeInTheDocument();
+  });
+
+  it("l'observation rapide porte le troncon designe ET la position, avec l'origine du rattachement", async () => {
+    await poserPack();
+    installerGeolocalisation();
+    rendre();
+    await demarrer();
+    for (let s = 0; s < 4; s += 1) emettre(s);
+    await screen.findByTestId("troncon-en-direct-nom");
+    const { enregistrerObservation } = await import("../lib/observationsTerrain");
+    vi.mocked(enregistrerObservation).mockClear();
+    const rapide = screen.getByRole("group", { name: /Observation rapide/ });
+    expect(rapide).toHaveTextContent("Rattachée à GN R1 (provisoire : le serveur confirme à l'envoi)");
+    fireEvent.click(within(rapide).getByRole("button", { name: "Chaussée" }));
+    fireEvent.click(within(rapide).getByRole("button", { name: "Forte" }));
+    await waitFor(() => expect(vi.mocked(enregistrerObservation)).toHaveBeenCalledTimes(1));
+    const [saisie] = vi.mocked(enregistrerObservation).mock.calls[0];
+    expect(saisie).toMatchObject({ type: "CHAUSSEE", gravite: "FORTE", precisionM: 8, rattachement: { origine: "LOCAL_PROVISOIRE", tronconId: "t-roulage", capDeg: 90, vitesseKmH: 36, pack: { version: 1, empreinte: "e-roulage" } } });
+    expect(saisie.lat).toBeCloseTo(9.64081, 4);
+  });
+
+  it("sans pack : la carte ne surligne rien, le dit, et l'observation rapide part avec la position seule (comme avant)", async () => {
+    installerGeolocalisation();
+    rendre();
+    await demarrer();
+    for (let s = 0; s < 3; s += 1) emettre(s);
+    expect(screen.getAllByTestId("carte-trace")[0]).toHaveAttribute("data-troncon", "0");
+    expect(screen.getByText(/Aucun tronçon désigné : la carte montre seulement la trace parcourue\./)).toBeInTheDocument();
+    expect(screen.queryByTestId("troncon-en-direct-nom")).not.toBeInTheDocument();
+    const { enregistrerObservation } = await import("../lib/observationsTerrain");
+    vi.mocked(enregistrerObservation).mockClear();
+    const rapide = screen.getByRole("group", { name: /Observation rapide/ });
+    fireEvent.click(within(rapide).getByRole("button", { name: "Chaussée" }));
+    fireEvent.click(within(rapide).getByRole("button", { name: "Sans gravité" }));
+    await waitFor(() => expect(vi.mocked(enregistrerObservation)).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(enregistrerObservation).mock.calls[0][0]).not.toHaveProperty("rattachement");
+  });
+
+  it("0 violation d'accessibilite avec le bandeau et un troncon designe", async () => {
+    await poserPack();
+    installerGeolocalisation();
+    const { container } = rendre();
+    await demarrer();
+    for (let s = 0; s < 4; s += 1) emettre(s);
+    await screen.findByTestId("troncon-en-direct-nom");
+    expect(await violationsAccessibilite(container)).toEqual([]);
   });
 });

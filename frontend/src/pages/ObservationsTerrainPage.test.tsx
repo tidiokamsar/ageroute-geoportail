@@ -1,3 +1,4 @@
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -86,7 +87,7 @@ beforeEach(() => {
 describe("Signalement du conflit au telephone", () => {
   it("PAS d'alerte quand il n'y a aucun conflit", async () => {
     h.file = [saisie("a")]; h.etat.pendingCount = 1;
-    render(<ObservationsTerrainPage />);
+    render(<MemoryRouter><ObservationsTerrainPage /></MemoryRouter>);
     await screen.findByText("description a");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
@@ -94,7 +95,7 @@ describe("Signalement du conflit au telephone", () => {
   it("annonce le conflit en haut de page, dit que ce n'est pas une panne et que la saisie est CONSERVEE", async () => {
     h.file = [saisie("c", { status: "conflit", conflitId: "conflit-9", motifConflit: "DEJA_EXISTANTE", errorMessage: "Conflit de synchronisation (DEJA_EXISTANTE) : le serveur porte déjà une version différente. Un responsable doit trancher. Cette saisie est conservée sur ce téléphone." })];
     h.etat = { ...h.etat, pendingCount: 1, conflitCount: 1 };
-    render(<ObservationsTerrainPage />);
+    render(<MemoryRouter><ObservationsTerrainPage /></MemoryRouter>);
     const alerte = await screen.findByRole("alert");
     expect(alerte).toHaveTextContent("1 saisie(s) en conflit de synchronisation");
     expect(alerte).toHaveTextContent(/un responsable doit trancher/);
@@ -105,7 +106,7 @@ describe("Signalement du conflit au telephone", () => {
   it("la saisie en conflit RESTE dans la liste, avec son statut, son numero de conflit, sans bouton « relancer »", async () => {
     h.file = [saisie("c", { status: "conflit", conflitId: "conflit-9", errorMessage: "Un responsable doit trancher." })];
     h.etat = { ...h.etat, pendingCount: 1, conflitCount: 1 };
-    render(<ObservationsTerrainPage />);
+    render(<MemoryRouter><ObservationsTerrainPage /></MemoryRouter>);
     const item = (await screen.findByText("description c")).closest("li")!;
     expect(item).toHaveAttribute("data-statut", "conflit");
     expect(within(item).getByText("En conflit")).toBeInTheDocument();
@@ -119,7 +120,7 @@ describe("Signalement du conflit au telephone", () => {
     h.file = [abandonnee];
     h.etat = { ...h.etat, pendingCount: 1, abandonCount: 1 };
     const user = userEvent.setup();
-    render(<ObservationsTerrainPage />);
+    render(<MemoryRouter><ObservationsTerrainPage /></MemoryRouter>);
     const item = (await screen.findByText("description x")).closest("li")!;
     expect(within(item).getByText("Refusée")).toBeInTheDocument();
     expect(within(item).getByText(/PAYLOAD_INVALIDE:Observation/)).toBeInTheDocument();
@@ -133,7 +134,7 @@ describe("Signalement du conflit au telephone", () => {
   it("« Envoyer maintenant » est un geste de l'agent : cycle MANUEL", async () => {
     h.file = [saisie("a")]; h.etat = { ...h.etat, pendingCount: 1 };
     const user = userEvent.setup();
-    render(<ObservationsTerrainPage />);
+    render(<MemoryRouter><ObservationsTerrainPage /></MemoryRouter>);
     await screen.findByText("description a");
     await user.click(screen.getByRole("button", { name: "Envoyer maintenant" }));
     expect(h.sync).toHaveBeenCalledTimes(1);
@@ -142,14 +143,14 @@ describe("Signalement du conflit au telephone", () => {
 
   it("ne montre PAS les saisies d'un autre compte", async () => {
     h.file = [saisie("a"), saisie("b", { ownerUserId: "u2" })];
-    render(<ObservationsTerrainPage />);
+    render(<MemoryRouter><ObservationsTerrainPage /></MemoryRouter>);
     await screen.findByText("description a");
     expect(screen.queryByText("description b")).not.toBeInTheDocument();
   });
 
   it("hors ligne : le dit, et desactive l'envoi manuel", async () => {
     h.file = [saisie("a")]; h.etat = { ...h.etat, pendingCount: 1, online: false };
-    render(<ObservationsTerrainPage />);
+    render(<MemoryRouter><ObservationsTerrainPage /></MemoryRouter>);
     expect(await screen.findByText(/Hors ligne : les saisies partiront au retour du réseau/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Envoyer maintenant" })).toBeDisabled();
   });
@@ -162,14 +163,14 @@ describe("Saisies refusees pour droits modifies (quarantaine)", () => {
 
   it("PAS de panneau quand rien n'est en quarantaine", async () => {
     h.file = [saisie("a")]; h.etat = { ...h.etat, pendingCount: 1 };
-    render(<ObservationsTerrainPage />);
+    render(<MemoryRouter><ObservationsTerrainPage /></MemoryRouter>);
     await screen.findByText("description a");
     expect(screen.queryByRole("heading", { name: /Saisies refusées : droits modifiés/ })).not.toBeInTheDocument();
   });
 
   it("montre le panneau (cause en clair, photos) ET la saisie dans la liste avec son propre libelle, sans bouton « Relancer l'envoi »", async () => {
     h.file = [quarantaine("q")]; h.etat = { ...h.etat, pendingCount: 1, refusDroitsCount: 1 };
-    render(<ObservationsTerrainPage />);
+    render(<MemoryRouter><ObservationsTerrainPage /></MemoryRouter>);
     const panneau = (await screen.findByRole("heading", { name: /Saisies refusées : droits modifiés \(1\)/ })).closest("section")!;
     expect(within(panneau).getByText(/hors de votre périmètre territorial actuel/)).toBeInTheDocument();
     expect(within(panneau).getByText(/2 photos/)).toBeInTheDocument();
@@ -188,7 +189,7 @@ describe("Saisies refusees pour droits modifies (quarantaine)", () => {
     h.portions = [{ localId: "p1", ownerUserId: "u1", status: "refus_droits", causeRefusDroits: "REGION_INCONNUE", createdAt: "2026-10-22T08:00:00.000Z", payload: { tronconId: "t", debutM: 100, finM: 250 } }];
     h.etat = { ...h.etat, pendingCount: 2, refusDroitsCount: 2 };
     const user = userEvent.setup();
-    render(<ObservationsTerrainPage />);
+    render(<MemoryRouter><ObservationsTerrainPage /></MemoryRouter>);
     await screen.findByText(/Défaut NID_POULE/);
     expect(screen.getByText(/Portion de 100 m à 250 m/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Renvoyer cette saisie : Portion/ }));
@@ -199,25 +200,26 @@ describe("Saisies refusees pour droits modifies (quarantaine)", () => {
     h.file = [quarantaine("q")]; h.etat = { ...h.etat, pendingCount: 1, refusDroitsCount: 1 };
     h.relancerDroits.mockImplementation(async () => { h.file = []; h.etat = { ...h.etat, pendingCount: 0, refusDroitsCount: 0 }; return "ENVOYEE"; });
     const user = userEvent.setup();
-    const { rerender } = render(<ObservationsTerrainPage />);
+    const { rerender } = render(<MemoryRouter><ObservationsTerrainPage /></MemoryRouter>);
     await user.click(await screen.findByRole("button", { name: /Renvoyer cette saisie/ }));
     expect(h.relancerDroits).toHaveBeenCalledWith("q", "observations");
     expect(await screen.findByText(/le serveur a accepté cette saisie/)).toBeInTheDocument();
-    rerender(<ObservationsTerrainPage />);
+    rerender(<MemoryRouter><ObservationsTerrainPage /></MemoryRouter>);
     // La quarantaine est vide : le panneau reste monte pour garder le compte rendu.
     expect(screen.getByText(/le serveur a accepté cette saisie/)).toBeInTheDocument();
   });
 
   it("ne montre PAS la quarantaine d'un autre compte", async () => {
     h.file = [quarantaine("q"), { ...quarantaine("autre"), ownerUserId: "u2" }]; h.etat = { ...h.etat, pendingCount: 2, refusDroitsCount: 1 };
-    render(<ObservationsTerrainPage />);
-    await screen.findByRole("heading", { name: /\(1\)/ });
+    render(<MemoryRouter><ObservationsTerrainPage /></MemoryRouter>);
+    // Le titre du PANNEAU, nommé : l'écran porte un autre titre à compteur (la file), et les deux peuvent arriver au même instant.
+    await screen.findByRole("heading", { name: /Saisies refusées.*\(1\)/ });
     expect(screen.queryByText("description autre")).not.toBeInTheDocument();
   });
 
   it("0 violation d'accessibilite avec le panneau", async () => {
     h.file = [quarantaine("q"), saisie("a")]; h.etat = { ...h.etat, pendingCount: 2, refusDroitsCount: 1 };
-    const { container } = render(<ObservationsTerrainPage />);
+    const { container } = render(<MemoryRouter><ObservationsTerrainPage /></MemoryRouter>);
     await screen.findByText("description q");
     expect(await violationsAccessibilite(container)).toEqual([]);
   });
@@ -225,14 +227,14 @@ describe("Saisies refusees pour droits modifies (quarantaine)", () => {
 
 describe("Saisie", () => {
   it("annonce d'entree que tout est une PROPOSITION", async () => {
-    render(<ObservationsTerrainPage />);
+    render(<MemoryRouter><ObservationsTerrainPage /></MemoryRouter>);
     expect(await screen.findByText(/Tout ce qui est saisi ici est une proposition/)).toBeInTheDocument();
   });
 
   it("refuse une saisie invalide en listant ce qui manque, sans rien conserver", async () => {
     h.enregistrer.mockResolvedValue({ ok: false, erreurs: ["Choisissez le type d'observation."] });
     const user = userEvent.setup();
-    render(<ObservationsTerrainPage />);
+    render(<MemoryRouter><ObservationsTerrainPage /></MemoryRouter>);
     await user.click(screen.getByRole("button", { name: "Enregistrer sur ce téléphone" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Choisissez le type d'observation.");
     expect(h.toastSucces).not.toHaveBeenCalled();
@@ -240,7 +242,7 @@ describe("Saisie", () => {
 
   it("conserve la saisie, vide le formulaire et le dit", async () => {
     const user = userEvent.setup();
-    render(<ObservationsTerrainPage />);
+    render(<MemoryRouter><ObservationsTerrainPage /></MemoryRouter>);
     await user.selectOptions(screen.getByLabelText("Type"), "INCIDENT");
     await user.selectOptions(screen.getByLabelText("Gravité (facultative)"), "FORTE");
     await user.type(screen.getByLabelText("Description"), "Arbre sur la chaussée");
@@ -257,7 +259,7 @@ describe("Saisie", () => {
   it("si le stockage local refuse, l'agent est PREVENU que la saisie n'est pas conservee", async () => {
     h.enregistrer.mockRejectedValue(new Error("QuotaExceededError"));
     const user = userEvent.setup();
-    render(<ObservationsTerrainPage />);
+    render(<MemoryRouter><ObservationsTerrainPage /></MemoryRouter>);
     await user.selectOptions(screen.getByLabelText("Type"), "AUTRE");
     await user.click(screen.getByRole("button", { name: "Enregistrer sur ce téléphone" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/n'a pas pu être conservée/);
@@ -268,7 +270,7 @@ describe("Saisie", () => {
 describe("Erreurs typees du stockage local", () => {
   async function saisirEtEnregistrer() {
     const user = userEvent.setup();
-    render(<ObservationsTerrainPage />);
+    render(<MemoryRouter><ObservationsTerrainPage /></MemoryRouter>);
     await user.selectOptions(screen.getByLabelText("Type"), "INCIDENT");
     await user.type(screen.getByLabelText("Description"), "Arbre sur la chaussée");
     await user.click(screen.getByRole("button", { name: "Enregistrer sur ce téléphone" }));
@@ -301,7 +303,7 @@ describe("Erreurs typees du stockage local", () => {
 
   it("la file locale illisible (coffre verrouillé) est dite, sans rejet non géré ni faux « aucune observation en attente »", async () => {
     h.lireEchec = new ErreurStockageLocal("COFFRE_VERROUILLE");
-    render(<ObservationsTerrainPage />);
+    render(<MemoryRouter><ObservationsTerrainPage /></MemoryRouter>);
     const alerte = await screen.findByRole("alert");
     expect(alerte).toHaveTextContent(/session locale est verrouillée/);
     expect(screen.queryByText(/Aucune observation en attente/)).not.toBeInTheDocument();
@@ -313,7 +315,7 @@ describe("Erreurs typees du stockage local", () => {
     h.etat = { ...h.etat, pendingCount: 1, abandonCount: 1 };
     h.relancer.mockRejectedValue(new ErreurStockageLocal("STOCKAGE_PLEIN"));
     const user = userEvent.setup();
-    render(<ObservationsTerrainPage />);
+    render(<MemoryRouter><ObservationsTerrainPage /></MemoryRouter>);
     const item = (await screen.findByText("description x")).closest("li")!;
     await user.click(within(item).getByRole("button", { name: "Relancer l'envoi" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/Stockage de l'appareil plein/);
@@ -323,7 +325,7 @@ describe("Erreurs typees du stockage local", () => {
 
 describe("Accessibilite (axe-core, WCAG 2.1 A et AA, contraste exclu)", () => {
   it("0 violation : formulaire seul", async () => {
-    const { container } = render(<ObservationsTerrainPage />);
+    const { container } = render(<MemoryRouter><ObservationsTerrainPage /></MemoryRouter>);
     await screen.findByText(/Aucune observation en attente/);
     expect(await violationsAccessibilite(container)).toEqual([]);
   });
@@ -335,7 +337,7 @@ describe("Accessibilite (axe-core, WCAG 2.1 A et AA, contraste exclu)", () => {
       saisie("x", { status: "abandonnee", refusDefinitif: true, errorMessage: "Refusé : MISSION_NON_AUTORISEE." }),
     ];
     h.etat = { ...h.etat, pendingCount: 3, conflitCount: 1, abandonCount: 1 };
-    const { container } = render(<ObservationsTerrainPage />);
+    const { container } = render(<MemoryRouter><ObservationsTerrainPage /></MemoryRouter>);
     await screen.findByText("description x");
     expect(await violationsAccessibilite(container)).toEqual([]);
   });
@@ -343,7 +345,7 @@ describe("Accessibilite (axe-core, WCAG 2.1 A et AA, contraste exclu)", () => {
   it("0 violation : erreurs de validation affichees", async () => {
     h.enregistrer.mockResolvedValue({ ok: false, erreurs: ["Choisissez le type d'observation.", "Décrivez l'observation."] });
     const user = userEvent.setup();
-    const { container } = render(<ObservationsTerrainPage />);
+    const { container } = render(<MemoryRouter><ObservationsTerrainPage /></MemoryRouter>);
     await user.click(screen.getByRole("button", { name: "Enregistrer sur ce téléphone" }));
     await screen.findByRole("alert");
     expect(await violationsAccessibilite(container)).toEqual([]);

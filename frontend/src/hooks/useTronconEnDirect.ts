@@ -123,7 +123,12 @@ export function useTronconEnDirect(options: OptionsTronconEnDirect = {}): Tronco
     return () => { document.removeEventListener("visibilitychange", surVisibilite); fermer(); };
   }, [externe]);
 
-  const position = externe ? options.positionExterne ?? null : positionInterne;
+  // La position de l'ecran hote est comparee PAR VALEUR : un hote qui reconstruit l'objet a chaque rendu (l'enregistreur de roulage se
+  // redessine chaque seconde) ne doit pas faire croire a une nouvelle position, ni reveiller l'ecran en retour.
+  const brute = externe ? options.positionExterne ?? null : positionInterne;
+  const clePosition = brute ? `${brute.lat}|${brute.lon}|${brute.tMs}|${brute.precisionM}|${brute.capDeg}|${brute.vitesseKmH}` : "";
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `clePosition` porte toutes les valeurs de `brute`.
+  const position = useMemo(() => brute, [clePosition]);
   const gps: EtatGpsDirect = externe ? options.gpsExterne ?? (position ? "ACTIF" : "RECHERCHE") : gpsInterne;
 
   const calculer = useCallback((p: PositionDirecte, forcer: boolean) => {

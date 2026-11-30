@@ -1,3 +1,4 @@
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -137,7 +138,9 @@ beforeEach(() => {
 
 async function localiser(precision = 5) {
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-  await user.click(screen.getByRole("button", { name: /Me localiser/ }));
+  // Depuis le lot G1 le suivi demarre a l'ouverture de l'ecran : le bouton n'est a actionner que si le suivi est arrete.
+  const bouton = screen.queryByRole("button", { name: /Me localiser/ });
+  if (bouton) await user.click(bouton);
   h.succes?.({ coords: { latitude: 9.5, longitude: -13.7, accuracy: precision }, timestamp: 1_000 });
   await vi.advanceTimersByTimeAsync(2_500);
   return user;
@@ -145,7 +148,7 @@ async function localiser(precision = 5) {
 
 describe("Le bandeau qui empêche la confusion", () => {
   it("annonce d'entrée que tout ce qui est saisi est une PROPOSITION", () => {
-    render(<TerrainPortionsPage />);
+    render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
     expect(screen.getByText(/Tout ce qui est saisi ici est une proposition/)).toBeInTheDocument();
   });
 });
@@ -153,14 +156,14 @@ describe("Le bandeau qui empêche la confusion", () => {
 describe("Les quatre absences disent quatre gestes différents", () => {
   it("GPS insuffisant : invite à attendre, et rappelle que la position brute est gardée", async () => {
     h.contexte = contexte({ troncon: null, motifSansTroncon: "AUCUN_CANDIDAT_SUR", couverture: null, motifSansPortion: null });
-    render(<TerrainPortionsPage />);
+    render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
     await localiser(60);
     expect(await screen.findByText(/Attendez une meilleure\s+précision/)).toBeInTheDocument();
     expect(screen.getByText(/la position brute est conservée/)).toBeInTheDocument();
   });
 
   it("tronçon JAMAIS inventorié : dit que le relevé sera le premier", async () => {
-    render(<TerrainPortionsPage />);
+    render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
     await localiser();
     expect(await screen.findByText(/votre relevé sera le premier/)).toBeInTheDocument();
   });
@@ -171,7 +174,7 @@ describe("Les quatre absences disent quatre gestes différents", () => {
       motifSansPortion: "TROU_DE_QUALIFICATION",
       couverture: { longueurTronconM: 20_000, qualifieM: 15_000, part: 0.75, trous: [{ debutM: 8_000, finM: 13_000, longueurM: 5_000 }] },
     });
-    render(<TerrainPortionsPage />);
+    render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
     await localiser();
     expect(await screen.findByText(/Vous comblez un trou/)).toBeInTheDocument();
     expect(screen.queryByText(/votre relevé sera le premier/)).not.toBeInTheDocument();
@@ -179,7 +182,7 @@ describe("Les quatre absences disent quatre gestes différents", () => {
 
   it("AMBIGUÏTÉ : avertit de vérifier avant de qualifier", async () => {
     h.contexte = contexte({ ambigu: true, troncon: { ...TRONCON, confiance: 0.42 } });
-    render(<TerrainPortionsPage />);
+    render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
     await localiser();
     expect(await screen.findByText(/n'est pas sûr/)).toBeInTheDocument();
   });
@@ -192,7 +195,7 @@ describe("Ce que l'écran dit du tronçon", () => {
       motifSansPortion: "TROU_DE_QUALIFICATION",
       couverture: { longueurTronconM: 20_000, qualifieM: 15_000, part: 0.75, trous: [{ debutM: 8_000, finM: 13_000, longueurM: 5_000 }] },
     });
-    render(<TerrainPortionsPage />);
+    render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
     await localiser();
     expect(await screen.findByText(/8\.00 km à 13\.00 km/)).toBeInTheDocument();
   });
@@ -201,7 +204,7 @@ describe("Ce que l'écran dit du tronçon", () => {
     // Deux tiers du réseau classé n'ont pas de PK exploitable : un tiret laisserait croire
     // à une donnée manquante plutôt qu'à une impossibilité.
     h.contexte = contexte({ troncon: { ...TRONCON, pk: null, pkMotif: "TRONCON_SANS_PK" } });
-    render(<TerrainPortionsPage />);
+    render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
     await localiser();
     expect(await screen.findByText(/non calculable sur ce tronçon/)).toBeInTheDocument();
   });
@@ -214,7 +217,7 @@ describe("Ce que l'écran dit du tronçon", () => {
         praticabilite: null, statutValidation: "A_VALIDER", observeeLe: null, source: null,
       },
     });
-    render(<TerrainPortionsPage />);
+    render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
     await localiser();
     expect(await screen.findByText(/Proposition, non officielle/)).toBeInTheDocument();
   });
@@ -222,7 +225,7 @@ describe("Ce que l'écran dit du tronçon", () => {
 
 describe("Le vocabulaire", () => {
   it("ne propose PAS les valeurs retirées du référentiel", async () => {
-    render(<TerrainPortionsPage />);
+    render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
     await localiser();
     await screen.findByRole("option", { name: "Latérite" });
     expect(screen.queryByRole("option", { name: "Valeur retirée" })).not.toBeInTheDocument();
@@ -231,7 +234,7 @@ describe("Le vocabulaire", () => {
   it("DÉSACTIVE la praticabilité et dit qu'aucune valeur n'a été inventée", async () => {
     // Le point le plus important de ce bloc : l'écran assume le manque au lieu d'afficher
     // un menu vide sans explication, et surtout au lieu d'inventer trois valeurs.
-    render(<TerrainPortionsPage />);
+    render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
     await localiser();
     const champ = await screen.findByLabelText("Praticabilité");
     expect(champ).toBeDisabled();
@@ -242,7 +245,7 @@ describe("Le vocabulaire", () => {
 describe("Proposer une portion", () => {
   it("envoie l'abscisse courante comme début, et la longueur saisie", async () => {
     h.post.mockResolvedValue({ data: {} });
-    render(<TerrainPortionsPage />);
+    render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
     const user = await localiser();
     await user.click(screen.getByRole("button", { name: /Proposer cette portion/ }));
     await waitFor(() => expect(h.post).toHaveBeenCalledWith("/v2/portions", expect.objectContaining({
@@ -252,7 +255,7 @@ describe("Proposer une portion", () => {
 
   it("porte la date d'effet saisie par l'agent, bornee a aujourd'hui, et JAMAIS deduite de la date du releve", async () => {
     h.post.mockResolvedValue({ data: {} });
-    render(<TerrainPortionsPage />);
+    render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
     const user = await localiser();
     const champ = screen.getByLabelText(/Vrai depuis le/) as HTMLInputElement;
     expect(champ.type).toBe("date");
@@ -268,7 +271,7 @@ describe("Proposer une portion", () => {
 
   it("une date d'effet laissee vide part NULLE : inconnue, pas « depuis toujours », pas la date du jour", async () => {
     h.post.mockResolvedValue({ data: {} });
-    render(<TerrainPortionsPage />);
+    render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
     const user = await localiser();
     await user.click(screen.getByRole("button", { name: /Proposer cette portion/ }));
     await waitFor(() => expect(h.post).toHaveBeenCalled());
@@ -276,7 +279,7 @@ describe("Proposer une portion", () => {
   });
 
   it("explique que laisser la date vide cache la portion du curseur temporel", async () => {
-    render(<TerrainPortionsPage />);
+    render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
     await localiser();
     expect(screen.getByText(/n'apparaîtra à aucune date du curseur temporel/)).toBeInTheDocument();
   });
@@ -284,7 +287,7 @@ describe("Proposer une portion", () => {
   it("n'envoie JAMAIS de statutValidation", async () => {
     // Même ignoré par le serveur, l'envoyer laisserait croire que le client peut décider.
     h.post.mockResolvedValue({ data: {} });
-    render(<TerrainPortionsPage />);
+    render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
     const user = await localiser();
     await user.click(screen.getByRole("button", { name: /Proposer cette portion/ }));
     await waitFor(() => expect(h.post).toHaveBeenCalled());
@@ -295,7 +298,7 @@ describe("Proposer une portion", () => {
     // Qualifier depuis un appariement douteux ne produit pas une observation sûre.
     h.contexte = contexte({ troncon: { ...TRONCON, confiance: 0.42 } });
     h.post.mockResolvedValue({ data: {} });
-    render(<TerrainPortionsPage />);
+    render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
     const user = await localiser();
     await user.click(screen.getByRole("button", { name: /Proposer cette portion/ }));
     await waitFor(() => expect(h.post).toHaveBeenCalledWith("/v2/portions",
@@ -303,7 +306,7 @@ describe("Proposer une portion", () => {
   });
 
   it("REFUSE une longueur sous le plancher sans appeler le serveur", async () => {
-    render(<TerrainPortionsPage />);
+    render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
     const user = await localiser();
     const champ = screen.getByLabelText(/Longueur de la portion/);
     await user.clear(champ);
@@ -315,7 +318,7 @@ describe("Proposer une portion", () => {
 
 describe("Les ouvrages à proximité", () => {
   it("dit explicitement qu'il n'y en a aucun, au lieu d'une liste vide muette", async () => {
-    render(<TerrainPortionsPage />);
+    render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
     await localiser();
     expect(await screen.findByText(/Aucun ouvrage recensé dans les 150 mètres/)).toBeInTheDocument();
   });
@@ -324,7 +327,7 @@ describe("Les ouvrages à proximité", () => {
     h.contexte = contexte({
       actifsProches: [{ id: "o-1", type: "PONT", nom: "Pont de la Moribaya", distanceM: 42.6, etat: "MOYEN" }],
     });
-    render(<TerrainPortionsPage />);
+    render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
     await localiser();
     expect(await screen.findByText(/Pont de la Moribaya/)).toBeInTheDocument();
     expect(screen.getByText("43 m")).toBeInTheDocument();
@@ -335,7 +338,7 @@ describe("Hors ligne : le relevé est conservé, jamais perdu", () => {
   it("MET EN FILE sans même tenter la requête quand le réseau est absent", async () => {
     // Une requête qui expire ferait attendre dix secondes un agent en bord de route.
     Object.defineProperty(navigator, "onLine", { configurable: true, value: false });
-    render(<TerrainPortionsPage />);
+    render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
     const user = await localiser();
     await user.click(screen.getByRole("button", { name: /Proposer cette portion/ }));
     await waitFor(() => expect(h.enFile).toHaveLength(1));
@@ -355,7 +358,7 @@ describe("Hors ligne : le relevé est conservé, jamais perdu", () => {
       .mockRejectedValueOnce({
         response: { status: 409, data: { message: "Une portion validée couvre déjà ces mètres." } },
       });
-    render(<TerrainPortionsPage />);
+    render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
     const user = await localiser();
     const proposer = screen.getByRole("button", { name: /Proposer cette portion/ });
 
@@ -374,7 +377,7 @@ describe("Hors ligne : le relevé est conservé, jamais perdu", () => {
     // Le même relevé doit pouvoir partir maintenant ou plus tard sans jamais produire deux
     // portions. Une clé forgée après la coupure aurait différé d'un chemin à l'autre.
     h.post.mockResolvedValue({ data: {} });
-    render(<TerrainPortionsPage />);
+    render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
     const user = await localiser();
     await user.click(screen.getByRole("button", { name: /Proposer cette portion/ }));
     await waitFor(() => expect(h.post).toHaveBeenCalled());
@@ -386,7 +389,7 @@ describe("Hors ligne : le relevé est conservé, jamais perdu", () => {
 describe("Stockage local qui refuse : le relevé n'est JAMAIS annoncé conservé", () => {
   async function proposerHorsLigne() {
     Object.defineProperty(navigator, "onLine", { configurable: true, value: false });
-    render(<TerrainPortionsPage />);
+    render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
     const user = await localiser();
     const longueur = screen.getByLabelText("Longueur de la portion en mètres") as HTMLInputElement;
     fireEvent.change(longueur, { target: { value: "1500" } });
@@ -431,7 +434,7 @@ describe("Stockage local qui refuse : le relevé n'est JAMAIS annoncé conservé
     // Avant : l'erreur typee de la mise en file etait relancee depuis le `catch` et finissait en rejet non gere.
     h.echecFile = new ErreurStockageLocal("STOCKAGE_PLEIN");
     h.post.mockRejectedValueOnce({ message: "Network Error" });
-    render(<TerrainPortionsPage />);
+    render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
     const user = await localiser();
     await user.click(screen.getByRole("button", { name: /Proposer cette portion/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/Stockage de l'appareil plein/);
@@ -449,14 +452,14 @@ describe("Stockage local qui refuse : le relevé n'est JAMAIS annoncé conservé
 
 describe("Le bandeau de file d'attente", () => {
   it("reste invisible quand la file est vide", async () => {
-    render(<TerrainPortionsPage />);
+    render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
     expect(screen.queryByText(/relevé\(s\) en attente/)).not.toBeInTheDocument();
   });
 
   it("annonce le nombre en attente et permet d'envoyer", async () => {
     h.pendingCount = 3;
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    render(<TerrainPortionsPage />);
+    render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
     expect(screen.getByText("3")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Envoyer maintenant/ }));
     expect(h.syncLance).toBe(1);
@@ -476,7 +479,7 @@ describe("Saisies refusées pour droits modifiés (quarantaine)", () => {
   it("PAS de panneau quand rien n'est en quarantaine, et aucune lecture des autres files", async () => {
     h.portionsFile = [{ ...quarantaine("p-ordinaire"), status: "error", causeRefusDroits: undefined }];
     h.pendingCount = 1;
-    render(<TerrainPortionsPage />);
+    render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
     expect(await screen.findByText(/relevé\(s\) en attente/)).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /Saisies refusées : droits modifiés/ })).not.toBeInTheDocument();
     expect(h.lireDefauts).not.toHaveBeenCalled();
@@ -486,7 +489,7 @@ describe("Saisies refusées pour droits modifiés (quarantaine)", () => {
   it("une portion refus_droits apparaît avec sa cause, sans photo, et ne montre que la file des portions", async () => {
     h.portionsFile = [quarantaine("p-q")];
     h.pendingCount = 1;
-    render(<TerrainPortionsPage />);
+    render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
     const panneau = (await screen.findByRole("heading", { name: /Saisies refusées : droits modifiés \(1\)/ })).closest("section")!;
     expect(within(panneau).getByText(/Portion de 100 m à 250 m/)).toBeInTheDocument();
     expect(within(panneau).getByText(/n'a pas pu être rattachée à votre périmètre/)).toBeInTheDocument();
@@ -502,7 +505,7 @@ describe("Saisies refusées pour droits modifiés (quarantaine)", () => {
     h.portionsFile = [quarantaine("p-q")];
     h.pendingCount = 1;
     h.relancerDroits.mockImplementation(async () => { h.portionsFile = []; return "ENVOYEE"; });
-    render(<TerrainPortionsPage />);
+    render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     await user.click(await screen.findByRole("button", { name: /Renvoyer cette saisie : Portion de 100 m à 250 m/ }));
     expect(h.relancerDroits).toHaveBeenCalledTimes(1);
@@ -514,7 +517,7 @@ describe("Saisies refusées pour droits modifiés (quarantaine)", () => {
     h.portionsFile = [quarantaine("p-q")];
     h.pendingCount = 1;
     h.relancerDroits.mockResolvedValue("TOUJOURS_REFUSEE");
-    render(<TerrainPortionsPage />);
+    render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     await user.click(await screen.findByRole("button", { name: /Renvoyer cette saisie/ }));
     expect(await screen.findByText(/refuse toujours cette saisie/)).toBeInTheDocument();
@@ -524,7 +527,7 @@ describe("Saisies refusées pour droits modifiés (quarantaine)", () => {
   it("ne montre PAS la quarantaine d'un autre compte", async () => {
     h.portionsFile = [quarantaine("p-q"), quarantaine("p-autre", { ownerUserId: "u-autre", payload: { tronconId: "t", debutM: 900, finM: 990, observeeLe: "2026-10-21T08:00:00.000Z" } })];
     h.pendingCount = 2;
-    render(<TerrainPortionsPage />);
+    render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
     await screen.findByRole("heading", { name: /Saisies refusées : droits modifiés \(1\)/ });
     expect(screen.queryByText(/Portion de 900 m à 990 m/)).not.toBeInTheDocument();
   });

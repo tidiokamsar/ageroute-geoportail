@@ -27,6 +27,7 @@ import {
 import { ObservationRapideRoulage } from "../components/ObservationRapideRoulage";
 import { CapacitesAppareilPanel } from "../components/CapacitesAppareilPanel";
 import { CarteTraceRoulage } from "../components/CarteTraceRoulage";
+import { BandeauTronconEnDirect, type InfoTronconEnDirect } from "../components/terrain/BandeauTronconEnDirect";
 import {
   construirePayload, horlogeSysteme, interpreterReponse, operationPourSynchronisation, SessionRoulage,
   type EtatSession, type ResumeSession,
@@ -256,6 +257,9 @@ export function EnregistrementRoulagePage() {
   const [permissionGps, setPermissionGps] = useState<EtatPermissionGps>("inconnue");
   const [stockageEstime, setStockageEstime] = useState<EstimationStockage | null>(null);
   const [suivreCarte, setSuivreCarte] = useState(true);
+  // Ce que le bandeau « Vous êtes sur... » a identifié : sert à rattacher l'observation rapide et à dessiner la carte embarquée.
+  const [direct, setDirect] = useState<InfoTronconEnDirect | null>(null);
+  const surTronconEnDirect = useCallback((info: InfoTronconEnDirect) => setDirect(info), []);
   const [confirmerSuppression, setConfirmerSuppression] = useState(false);
   const [envoiRetentable, setEnvoiRetentable] = useState(false);
   const [envoi, setEnvoi] = useState<"aucun" | "en_cours" | "envoye" | "echec">("aucun");
@@ -748,6 +752,24 @@ export function EnregistrementRoulagePage() {
   const qualificationOuverte = session.current?.etat.evenements.find((e) => e.statut === "OUVERT" && e.code === CODE_SEGMENT)?.qualification ?? null;
   const etatBrut = session.current?.etat ?? null;
   const dernierEchantillon = etatBrut?.echantillons[etatBrut.echantillons.length - 1] ?? null;
+
+  /**
+   * TRONÇON EN DIRECT (lot G1). Pendant qu'une session enregistre, le bandeau « Vous êtes sur... » se sert des positions RETENUES par
+   * l'enregistreur (une seule veille GPS, et la même position que la trace). Sans session, il suit le GPS lui-même : l'agent voit son
+   * tronçon dès l'ouverture de l'écran, avant de démarrer.
+   */
+  const suiviParSession = enCours && !interrompue;
+  const positionDirecte = !suiviParSession ? undefined : dernierEchantillon
+    ? { lat: dernierEchantillon.lat, lon: dernierEchantillon.lon, precisionM: dernierEchantillon.precisionM, capDeg: dernierEchantillon.capDeg, vitesseKmH: dernierEchantillon.vitesseMs === null ? null : dernierEchantillon.vitesseMs * 3.6, tMs: dernierEchantillon.tMs }
+    : null;
+  const gpsDirect = !suiviParSession ? undefined
+    : vue.permissionRefusee ? "REFUSE" as const : vue.gnssIndisponible ? "SIGNAL_PERDU" as const : dernierEchantillon ? "ACTIF" as const : "RECHERCHE" as const;
+  const tronconDirect = direct?.lieu.troncon ?? null;
+  const traceTronconDirect = useMemo(() => (tronconDirect && direct ? direct.direct.traceDe(tronconDirect.tronconId) : null), [tronconDirect, direct]);
+  const ouvragesCarte = useMemo(() => (direct ? direct.direct.ouvrages.flatMap((o) => {
+    const p = direct.direct.positionOuvrage(o.id);
+    return p ? [{ id: o.id, nom: o.nom, position: p }] : [];
+  }) : []), [direct]);
   const vide = r ? sessionVide(r) : false;
   const finOuMaintenant = etatBrut ? (etatBrut.finMs ?? Date.now()) : 0;
   const dureeTotaleMs = etatBrut ? Math.max(0, finOuMaintenant - etatBrut.debutMs) : 0;
@@ -780,6 +802,11 @@ export function EnregistrementRoulagePage() {
           <Link className="underline" to="/inspections/releve">Relevé en véhicule</Link>.
         </p>
       </header>
+
+      <BandeauTronconEnDirect
+        userId={userId} missionId={missionId || null} positionExterne={positionDirecte} gpsExterne={gpsDirect}
+        sansConstat={vue.phase === "en_cours" && !interrompue} surChangement={surTronconEnDirect}
+      />
 
       <section aria-labelledby="limites" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
         <h2 id="limites" className="flex items-center gap-2 font-semibold"><AlertTriangle className="h-4 w-4" aria-hidden="true" />À savoir avant de partir</h2>
@@ -991,7 +1018,13 @@ export function EnregistrementRoulagePage() {
           </ul>
           {vue.phase !== "arretee" && (
             <>
-              <CarteTraceRoulage segments={segmentsCarte} position={positionCarte} precisionM={vue.precisionM} suivre={suivreCarte} />
+              <CarteTraceRoulage segments={segmentsCarte} position={positionCarte} precisionM={vue.precisionM} suivre={suivreCarte} troncon={traceTronconDirect} ouvrages={ouvragesCarte} />
+              <p className="text-xs text-gray-700">
+                {tronconDirect
+                  ? `Tronçon en cours surligné : ${tronconDirect.code}. Trace parcourue en bleu, ouvrages à venir marqués d'un cercle blanc.`
+                  : "Aucun tronçon désigné : la carte montre seulement la trace parcourue."}
+                {" "}Sans réseau, le fond de carte reste vide : le tronçon, la trace et les ouvrages se dessinent quand même.
+              </p>
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={suivreCarte} onChange={(e) => setSuivreCarte(e.target.checked)} />
                 Centrer la carte sur ma position
@@ -1118,6 +1151,8 @@ export function EnregistrementRoulagePage() {
                   userId={user.id}
                   sessionId={etatBrut.sessionId}
                   missionId={missionId || null}
+                  rattachement={direct?.lieu.rattachement ?? null}
+                  tronconLibelle={tronconDirect?.code ?? null}
                 />
               )}
               <div className="flex flex-wrap gap-2">

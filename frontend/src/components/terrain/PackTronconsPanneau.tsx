@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Download, RefreshCw } from "lucide-react";
 import { api } from "../../lib/api";
 import { demanderStockagePersistant } from "../../lib/roulageHote";
@@ -57,19 +57,22 @@ export function PackTronconsPanneau({ pack, missionId, ouvert }: Props) {
   const [progression, setProgression] = useState<string | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; texte: string } | null>(null);
   const [deplie, setDeplie] = useState(ouvert === true);
+  // Le cas courant (un agent rattaché à sa région) n'a rien à choisir : les options ne s'affichent que sur demande, ou quand le
+  // serveur répond qu'un choix est nécessaire (compte national).
+  const [options, setOptions] = useState(false);
   useEffect(() => { if (ouvert) setDeplie(true); }, [ouvert]);
 
-  // Les régions ne servent qu'à CHOISIR : elles sont lues quand le panneau s'ouvre, avec du réseau. Sans elles, le choix par défaut
-  // (les régions du compte) reste possible.
-  useEffect(() => {
-    if (!deplie || regions.length > 0) return undefined;
-    if (typeof navigator !== "undefined" && navigator.onLine === false) return undefined;
-    let vivant = true;
+  // Les régions ne servent qu'à CHOISIR : elles ne sont lues que si l'agent va vers la liste (aucune requête à l'ouverture de l'écran),
+  // une seule fois, avec du réseau. Sans elles, le choix par défaut (les régions du compte) reste possible.
+  const regionsDemandees = useRef(false);
+  function chargerRegions() {
+    if (regionsDemandees.current) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    regionsDemandees.current = true;
     api.get<Region[]>("/regions")
-      .then((r) => { if (vivant && Array.isArray(r.data)) setRegions(r.data.map((x) => ({ id: x.id, nom: x.nom }))); })
-      .catch(() => undefined);
-    return () => { vivant = false; };
-  }, [deplie, regions.length]);
+      .then((r) => { if (Array.isArray(r.data)) setRegions(r.data.map((x) => ({ id: x.id, nom: x.nom }))); })
+      .catch(() => { regionsDemandees.current = false; });
+  }
 
   async function telecharger() {
     setEnCours(true);
@@ -90,6 +93,8 @@ export function PackTronconsPanneau({ pack, missionId, ouvert }: Props) {
         });
       } else {
         setMessage({ ok: false, texte: issue.resume.etat === "INCOMPLET" ? `${issue.message} Le pack est INCOMPLET : ne partez pas hors réseau avec lui.` : issue.message });
+        // Compte national : le choix d'une région est nécessaire, il est mis sous les yeux.
+        if (issue.code === "PERIMETRE_REQUIS") { setOptions(true); chargerRegions(); }
       }
     } finally {
       setEnCours(false);
@@ -109,7 +114,7 @@ export function PackTronconsPanneau({ pack, missionId, ouvert }: Props) {
           </p>
         )}
         {pack.etat === "PERIME" && (
-          <p role="status" className="rounded border border-amber-400 bg-amber-50 p-2 text-amber-950">
+          <p className="rounded border border-amber-400 bg-amber-50 p-2 text-amber-950">
             {pack.motifPerime === "SERVEUR"
               ? "Le réseau routier a changé sur le serveur depuis ce téléchargement : un état ou un tracé affiché ici peut être ancien."
               : "Ce pack a plus de sept jours : un état affiché ici peut être ancien."} Mettez-le à jour avec du réseau.
@@ -118,6 +123,13 @@ export function PackTronconsPanneau({ pack, missionId, ouvert }: Props) {
         <p className="text-gray-700">
           Le pack contient les tronçons de votre région (tracé simplifié, état officiel) et leurs ouvrages. Il permet de dire sur quel tronçon vous êtes, sans réseau. Il ne contient aucun constat non validé.
         </p>
+        <button
+          type="button" aria-expanded={options} onClick={() => { setOptions((o) => !o); chargerRegions(); }}
+          className="min-h-[44px] rounded-md border border-gray-400 bg-white px-3 font-medium text-gray-900 hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold"
+        >
+          Choisir une région ou ajouter la voirie
+        </button>
+        {options && (
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <label htmlFor={idRegion} className="block font-medium">Région</label>
@@ -132,9 +144,10 @@ export function PackTronconsPanneau({ pack, missionId, ouvert }: Props) {
               <input id={idVoirie} type="checkbox" checked={voirie} onChange={(e) => setVoirie(e.target.checked)} disabled={enCours} className="h-5 w-5" />
               Avec la voirie locale (pack beaucoup plus lourd)
             </label>
-            {missionId ? <p className="text-xs text-gray-700">Le corridor de la mission choisie sur cet écran sera ajouté au pack.</p> : null}
           </div>
         </div>
+        )}
+        {missionId ? <p className="text-xs text-gray-700">Le corridor de la mission choisie sur cet écran sera ajouté au pack.</p> : null}
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button" onClick={() => void telecharger()} disabled={enCours || horsLigne}
@@ -145,7 +158,7 @@ export function PackTronconsPanneau({ pack, missionId, ouvert }: Props) {
           </button>
           {horsLigne && <span className="text-gray-700">Hors ligne : le téléchargement demande du réseau.</span>}
         </div>
-        <p role="status" aria-live="polite" className={message ? (message.ok ? "text-green-900" : "text-red-900") : "text-gray-700"}>
+        <p aria-live="polite" className={message ? (message.ok ? "text-green-900" : "text-red-900") : "text-gray-700"}>
           {enCours ? progression : message?.texte ?? ""}
         </p>
       </div>

@@ -149,6 +149,7 @@ const nomAffiche = () => screen.getByTestId("troncon-en-direct-nom").textContent
 beforeEach(() => {
   h.index = null; h.resume = null; h.telechargements = []; h.issueTelechargement = null; h.observations = []; h.propositions = []; h.enFile = [];
   h.echecObservation = null; h.dernierReleve = null; h.synchronisations = 0; h.ecouteursPack.clear(); h.abonnesFile.clear();
+  vi.clearAllMocks();
   installerGps();
   Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
   Object.defineProperty(navigator, "vibrate", { configurable: true, value: vi.fn(() => true) });
@@ -201,7 +202,13 @@ describe("états du bandeau", () => {
   it("téléchargement : la région choisie, la voirie et la mission de l'écran partent dans la demande ; un refus est dit en français", async () => {
     h.issueTelechargement = { ok: false, code: "PERIMETRE_REQUIS", message: "Votre compte couvre tout le pays : choisissez une région ou une mission, le pack ne télécharge jamais tout le réseau.", resume: { ...RESUME, etat: "ABSENT" } };
     await rendre({ missionId: "8f14e45f-ceea-467f-a8f1-7f0d3a2b9c11" });
-    fireEvent.change(await screen.findByLabelText("Région"), { target: { value: "4" } });
+    // Au repos, aucun choix à faire et aucune requête : les options ne viennent que sur demande.
+    expect(screen.queryByLabelText("Région")).not.toBeInTheDocument();
+    const { api } = await import("../../lib/api");
+    expect(api.get).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Choisir une région ou ajouter la voirie" }));
+    await screen.findByRole("option", { name: "Boké" });
+    fireEvent.change(screen.getByLabelText("Région"), { target: { value: "4" } });
     fireEvent.click(screen.getByLabelText(/Avec la voirie locale/));
     fireEvent.click(screen.getByRole("button", { name: "Télécharger le pack des tronçons" }));
     await waitFor(() => expect(h.telechargements).toEqual([{ regionId: 4, missionId: "8f14e45f-ceea-467f-a8f1-7f0d3a2b9c11", reseau: "tout" }]));

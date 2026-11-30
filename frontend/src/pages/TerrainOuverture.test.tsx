@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 
 /**
  * A1 : OUVERTURE DU MODE TERRAIN, parcours complet cote ecran.
@@ -14,6 +15,12 @@ import userEvent from "@testing-library/user-event";
  * est ici un double ; la fenetre d'autorisation du navigateur, la puce GPS, la perte de signal reelle,
  * la consommation de batterie et le service worker ne s'eprouvent que sur un appareil. Le statut de
  * A1 reste « jamais eprouve sur appareil ».
+ *
+ * CHANGEMENT DU LOT G1 (demande de l'utilisateur du 29/11/2026 : « des qu'un agent ouvre l'application, que le systeme identifie
+ * immediatement le troncon »). Le suivi GPS DEMARRE A L'OUVERTURE de l'ecran ; avant, rien n'etait demande a l'appareil tant que l'agent
+ * n'avait pas appuye sur « Me localiser ». Le premier test ci-dessous disait l'inverse et a ete reecrit. Le bouton reste, pour relancer
+ * apres un refus ou un arret : `localiser` ne l'actionne que s'il est a l'ecran. Le bandeau « Vous etes sur... » se sert du suivi de
+ * l'ecran : il n'ouvre jamais une seconde veille (verifie plus bas).
  */
 const h = vi.hoisted(() => ({
   get: vi.fn(),
@@ -71,17 +78,25 @@ afterEach(() => { vi.useRealTimers(); });
 
 const ouvrir = async () => {
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-  const rendu = render(<TerrainPortionsPage />);
+  const rendu = render(<MemoryRouter><TerrainPortionsPage /></MemoryRouter>);
   return { user, ...rendu };
 };
-const localiser = (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole("button", { name: /Me localiser/ }));
+/** Relance le suivi s'il est arrete (refus, arret volontaire). A l'ouverture il tourne deja : rien a faire. */
+const localiser = async (user: ReturnType<typeof userEvent.setup>) => {
+  const bouton = screen.queryByRole("button", { name: /Me localiser/ });
+  if (bouton) await user.click(bouton);
+};
 
-describe("A1 : l'ouverture ne demande RIEN a l'appareil tant que l'agent ne le demande pas", () => {
-  it("affiche le bandeau « proposition » et le bouton, sans ouvrir de veille GPS ni demander de contexte", async () => {
+describe("A1 (revu au lot G1) : a l'ouverture, UNE veille GPS, et rien d'autre", () => {
+  it("affiche le bandeau « proposition », ouvre UNE seule veille GPS (celle de l'ecran, que le bandeau du troncon partage), et ne demande aucun contexte avant le premier point", async () => {
     await ouvrir();
     expect(screen.getByText(/Tout ce qui est saisi ici est une proposition/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Me localiser/ })).toBeEnabled();
-    expect(h.veilles).toBe(0);                                   // la fenetre d'autorisation du navigateur ne s'ouvre pas d'elle-meme
+    // Le suivi tourne : le bouton propose de l'arreter, plus de le lancer.
+    expect(screen.getByRole("button", { name: /Arrêter le suivi/ })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: /Me localiser/ })).not.toBeInTheDocument();
+    expect(h.veilles).toBe(1);                                   // une veille, pas deux : le bandeau n'ouvre pas la sienne
+    expect(h.effacees).toEqual([]);
+    expect(screen.getByRole("region", { name: "Vous êtes sur" })).toBeInTheDocument();
     expect(appelsContexte()).toHaveLength(0);
   });
 

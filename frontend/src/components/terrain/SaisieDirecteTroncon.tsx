@@ -114,7 +114,7 @@ export function SaisieDirecteTroncon({ lieu, userId, missionId, sansConstat, san
         <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
         Saisie par un passager : le conducteur ne touche jamais le téléphone en roulant.
       </p>
-      {!position && <p role="status" className="text-sm text-gray-800">Pas encore de position GPS : rien ne peut être enregistré sans elle.</p>}
+      {!position && <p className="text-sm text-gray-800">Pas encore de position GPS : rien ne peut être enregistré sans elle.</p>}
       <div className="flex flex-wrap gap-2" role="group" aria-label="Saisie directe">
         <button type="button" className={BOUTON} disabled={!troncon || !position || enCours} aria-expanded={volet === "etat"} onClick={() => ouvrir("etat")}>
           <Gauge className="h-5 w-5" aria-hidden="true" />État
@@ -176,7 +176,7 @@ export function SaisieDirecteTroncon({ lieu, userId, missionId, sansConstat, san
       )}
 
       <AlerteStockageLocal message={erreurStockage} />
-      <p role="status" aria-live="polite" className={`text-sm ${retour ? (retour.ok ? "text-green-900" : "text-red-900") : ""}`}>{retour?.texte ?? ""}</p>
+      <p aria-live="polite" className={`text-sm ${retour ? (retour.ok ? "text-green-900" : "text-red-900") : ""}`}>{retour?.texte ?? ""}</p>
     </div>
   );
 }

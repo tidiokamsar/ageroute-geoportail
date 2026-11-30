@@ -13,6 +13,7 @@ import { useAuth } from "../lib/auth";
 import { ecrireStockageLocal, lireStockageLocal } from "../lib/compteCourant";
 import { AlerteStockageLocal, messageStockageLocal } from "../components/AlerteStockageLocal";
 import { creerUrlApercu, revoquerUrlApercu } from "../session/urlsApercu";
+import { BandeauTronconEnDirect, type InfoTronconEnDirect } from "../components/terrain/BandeauTronconEnDirect";
 
 // ── Cache local des référentiels (troncons/ouvrages) pour usage hors-ligne ────────
 
@@ -134,6 +135,27 @@ export function InspectionTerrainPage() {
     void relireSaisiesRecentes();
     return () => { vivant = false; };
   }, [relireSaisiesRecentes, user?.id]);
+
+  // Tronçon désigné par le bandeau « Vous êtes sur... ». Repris seulement sur un geste de l'agent, avec la position qui l'a désigné.
+  const [tronconEnDirect, setTronconEnDirect] = useState<{ tronconId: string; code: string; nom: string | null; lat: number; lon: number; precisionM: number | null } | null>(null);
+  const surTronconEnDirect = useCallback((info: InfoTronconEnDirect) => {
+    const t = info.lieu.troncon;
+    const p = info.lieu.position;
+    setTronconEnDirect((avant) => {
+      if (!t || !p) return avant === null ? avant : null;
+      if (avant && avant.tronconId === t.tronconId && avant.lat === p.lat && avant.lon === p.lon) return avant;
+      return { tronconId: t.tronconId, code: t.code, nom: t.nom, lat: p.lat, lon: p.lon, precisionM: p.precisionM };
+    });
+  }, []);
+  function reprendreTronconEnDirect() {
+    if (!tronconEnDirect) return;
+    setObjetType("troncon");
+    setTronconId(tronconEnDirect.tronconId);
+    setRecherche("");
+    // Le tronçon ne va jamais sans la position qui l'a désigné.
+    setGeoloc({ lat: tronconEnDirect.lat, lon: tronconEnDirect.lon, precisionM: Math.round(tronconEnDirect.precisionM ?? 0) });
+    setGeolocError(null);
+  }
 
   function captureGeoloc() {
     if (!navigator.geolocation) { setGeolocError("Géolocalisation non disponible sur cet appareil."); return; }
@@ -265,6 +287,19 @@ export function InspectionTerrainPage() {
           ← Retour à la liste des inspections
         </button>
       </div>
+
+      {/*
+        Tronçon en direct (lot G1). SANS saisie directe sur cet écran : ici l'état se saisit dans l'inspection elle-même, qui écrit
+        l'état officiel sans validation par un tiers (comportement inchangé). Deux façons de dire l'état sur le même écran, l'une
+        proposée et l'autre officielle, prêteraient à confusion. Le tronçon désigné n'est JAMAIS repris d'office : l'agent le reprend
+        d'un geste.
+      */}
+      <BandeauTronconEnDirect userId={user?.id} sansSaisie surChangement={surTronconEnDirect} />
+      {tronconEnDirect && (objetType !== "troncon" || tronconId !== tronconEnDirect.tronconId) && (
+        <Button type="button" variant="secondary" className="min-h-[44px] w-full justify-center" onClick={reprendreTronconEnDirect}>
+          <MapPin className="h-4 w-4" /> Inspecter ce tronçon ({tronconEnDirect.code})
+        </Button>
+      )}
 
       {/* Type d'objet */}
       <div className="grid grid-cols-2 gap-2">
