@@ -37,22 +37,28 @@ set -euo pipefail
 COMMIT="${1:-}"
 SHA_ATTENDU="${2:-}"
 ARCHIVE_LOCALE="${3:-}"
-# Branche feat/reseaux-integration (module Projets de voirie et reseaux), releve de production du 28/10/2026 apres le deploiement du commit b0f17ca :
-# 94 migrations appliquees (relevee en lecture seule le 08/11/2026 : 94 terminees, 0 orpheline, la ligne `init` annulee est ignoree), toutes presentes
-# dans cette branche. En attente = 5 migrations (99 au total), toutes additives, avec descente, dans cet ordre :
-# 20261030100000_projets_voirie_reseaux (tables projets_voirie, concessionnaires_reseau, projets_voirie_jeux, projets_voirie_objets) ;
-# 20261031100000_conflits_projets_voirie (regles, analyses, dossiers de conflit, historique, preuves, decisions, une regle par defaut) ;
-# 20261101100000_import_formats_versions (evenements de revue et de retour arriere, fichier d'origine facultatif, formats d'import) ;
-# 20261101200000_reseaux_physiques_logiques (descripteurs d'objets, relations) ;
-# 20261101300000_workflow_roles_recolement (referents, demandes, taches, recolements, preuves referencees, historique).
-# Aucune donnee existante n'est touchee. Le conteneur GDAL (infra/geoconv) n'est PAS deploye : aucun fichier de production ne le reference.
+# Livraison release/vague3-terrain (vague 3 du module Projets de voirie, dernier releve de terrain, troncon en direct).
+# Releve de production en lecture seule du 30/11/2026 : 99 migrations terminees (celles de main, commit 0782ea4), 0 inachevee,
+# la ligne `init` annulee du 23/06 est ignoree. En attente = 9 migrations (108 au total), toutes avec descente, dans cet ordre :
+# 20261102200000_import_jobs_gdal (formats GPKG, SHAPEFILE, DXF ; table des jobs GDAL, GDAL reste desactive) ;
+# 20261103100000_territoires_referentiels (territoires, referentiels, configuration ; chaine de Kissidougou ; rattachement des projets existants) ;
+# 20261103300000_multi_sources_comparaison (methode d'acquisition, regles de rapprochement, comparaisons) ;
+# 20261103400000_correctifs_sources_territoires (jeuSourceBId, referentiel des methodes, regles systeme) ;
+# 20261104100000_completude_documentaire (LANDXML, documents du projet et leur historique) ;
+# 20261104200000_exports_tableaux_de_bord (journal des exports, derogations) ;
+# 20261105100000_mises_a_jour_terrain (mises a jour depuis un releve : superposition, aucune ecriture officielle avant validation) ;
+# 20261105200000_observations_point_rattrapage (ECRIT DES DONNEES REELLES : pose le point geom des observations qui ont lat/lon et pas de geom ;
+#   idempotente ; sa descente ne retire rien) ;
+# 20261106100000_observations_rattachement_direct (trois colonnes nullables sur observations : origine et detail du rattachement, region de la saisie).
+# Le conteneur GDAL (infra/geoconv) n'est PAS deploye : aucun fichier de production ne le reference.
 # Rappel : deux couples d'horodatages identiques (20261027100000, 20261027110000) se rejouent dans l'ordre alphabetique du nom de dossier.
-ATTENDUES_EN_ATTENTE=5
+# A REVERIFIER le jour du deploiement : si la production a change depuis le 30/11, ce nombre est faux et le script s'arrete a l'etape 5.
+ATTENDUES_EN_ATTENTE=9
 # Seuil de disque libre en %. Defaut 15. L'operateur peut le passer consciemment
 # (ex. SEUIL_DISQUE=13) quand il a verifie le besoin transient du build (~1,6 Go :
 # dump, code-avant, couches d'image) et que l'arrondi de df arrete a tort.
 SEUIL_DISQUE="${SEUIL_DISQUE:-15}"
-PREMIERE_EN_ATTENTE="20261030100000_projets_voirie_reseaux"
+PREMIERE_EN_ATTENTE="20261102200000_import_jobs_gdal"
 DEPOT="tidiokamsar/ageroute-geoportail"
 HORODATAGE="$(date +%Y%m%d-%H%M%S)"
 SAUVEGARDES="/var/backups/bdri-deploiement/${HORODATAGE}"
