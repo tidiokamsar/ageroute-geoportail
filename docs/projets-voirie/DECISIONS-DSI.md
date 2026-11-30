@@ -35,7 +35,7 @@ Lecture : **A** = à trancher avant la préproduction de la vague 3 ; **B** = av
 | Niv. | Question | Choix actuel | Où |
 |---|---|---|---|
 | A | Corridor interrégional : placé sous la nation (comptes nationaux seulement) ou périmètre multi-régions (nouveau modèle) ? | sous la nation | `LOT-T1-RAPPORT.md` I.1 |
-| A | Kissidougou : le plan d'axes livré porte 36 axes, le plan d'origine en annonce 31. Demander l'explication et la source CAO (DXF ou LandXML) à l'entreprise. | non expliqué | `RAPPORT-PILOTE-LOCAL.md` (hors dépôt) |
+| A | Kissidougou : le plan d'axes livré porte 36 axes, le plan d'origine en annonce 31. Demander l'explication et la source CAO (DXF ou LandXML) à l'entreprise. | non expliqué ; le pilote avance sur le fichier livré (décision du 30/11/2026, section 8) | `RAPPORT-PILOTE-LOCAL.md` (hors dépôt) |
 | B | Import des limites administratives officielles et des territoires réels, validation des emprises des corridors réels | aucune donnée réelle dans le dépôt | `LOT-T1-RAPPORT.md` I.5 et I.6 |
 | B | Précision typique de chaque méthode d'acquisition, libellés et couleurs définitifs | non renseignés (aucune valeur inventée) | `LOT-T1-RAPPORT.md` I.4 |
 | B | « Source de référence » par réseau : toutes les sources autorisées comptent aujourd'hui, le double compte est signalé et non évité | toutes comptent | `CORRECTIFS-REVUE-T1S1.md` (décisions, 1) |
@@ -82,3 +82,12 @@ Lecture : **A** = à trancher avant la préproduction de la vague 3 ; **B** = av
 - L'étape 9 du script `infra/deployer-console.sh` (`DEPLOYER`) : attestation GLPI (serveur de rebond corrigé, cause de l'arrêt sshd établie, secrets renouvelés). Elle n'est jamais automatisée.
 - L'attribution de la clé de module `projets-voirie` aux comptes après le déploiement.
 - L'activation de GDAL (`PROJETS_VOIRIE_GDAL=1`), seulement après les décisions de la section 6.
+
+## 8. Décisions du 30/11/2026
+
+| Sujet | Décision | Décidé par |
+|---|---|---|
+| Livraison | La vague 3, le dernier relevé de terrain et, s'il passe sa revue, le tronçon en direct (lot G1) partent en production sans nouvelle consultation ; l'étape 9 du script (`DEPLOYER`) reste l'attestation humaine de la section 7 | Utilisateur |
+| Kissidougou | Le pilote avance sur le fichier de 36 axes tel que livré. L'écart avec les 31 axes du plan d'origine reste documenté et ouvert. Une future version CAO (DXF ou LandXML) entre par le circuit des versions : nouveau jeu en quarantaine, revue explicite des suppressions (409 `SUPPRESSIONS_A_REVOIR`), autorisation, retour arrière possible | Utilisateur |
+| Données du pilote | Le plan d'axes et le réseau du concessionnaire ne sont jamais dans le dépôt, les tests ni les rapports ; ils sont déposés en production par un ADMIN, par l'interface, après le déploiement (`PROCEDURE-KISSIDOUGOU.md`) | Architecte |
+
