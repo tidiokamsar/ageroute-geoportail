@@ -6,7 +6,8 @@ Lot G1. Contrat commité AVANT le code. Si le code diverge de ce document, c'est
 **Révision du 30/11/2026, en fin de lot : la section 9 liste ce qui a été précisé depuis la première version.** La règle d'arbitrage
 de la section 6.2 n'a pas changé ; le code, qui s'en était écarté, a été ramené à elle.
 
-**Révision du 30/11/2026, après la revue indépendante du lot (`REVUE-LOT-G1`) : la section 10 liste les règles ajoutées ou précisées**
+**Révision du 30/11/2026, après la revue indépendante du lot (`REVUE-LOT-G1`) puis sa contre-revue (`CONTRE-REVUE-LOT-G1`) : la
+section 10 liste les règles ajoutées ou précisées**
 (région de la saisie d'une observation non rattachée, arbitrage qui ne se défait pas par une modification, désignation franche que le
 serveur ne peut pas adopter, rejeu). La migration `20261106100000` porte une troisième colonne.
 
@@ -246,8 +247,9 @@ Nouveau champ FACULTATIF `rattachement` (absent : comportement d'avant, à l'oct
 - `origine` : `LOCAL_PROVISOIRE` ou `CHOISI_PAR_L_AGENT`. `rattachement.tronconId` doit être égal à `tronconId` (sinon
   `PAYLOAD_INVALIDE:Observation`). `lat` et `lon` sont alors obligatoires.
 - Le champ est refusé sur `UPDATE`.
-- `origine` est DÉCLARÉE par l'appareil : le serveur ne s'y fie pas. Elle ne change l'issue que lorsque le serveur ne tranche pas seul
-  (6.2), jamais contre une désignation franche.
+- `origine` est DÉCLARÉE par l'appareil : le serveur ne s'y fie pas. Elle ne change l'issue que dans un cas : le noyau rend lui-même
+  une liste de candidats à trancher et le tronçon choisi en fait partie, crédible (6.2). Jamais contre une désignation franche, jamais
+  pour un tronçon que le serveur ne tient pas pour possible.
 
 ### 6.2 Ce que le serveur en fait (il fait foi)
 
@@ -258,14 +260,20 @@ précédent transmis :
 |---|---|---|
 | Il désigne franchement un tronçon qu'il peut adopter : le tronçon local, ou un autre de la MÊME région (`decision: "SERVEUR"`) | celui du serveur | vrai s'il diffère du tronçon local |
 | Il désigne franchement un tronçon qu'il ne peut PAS adopter : autre région (`decision: "NON_RATTACHE"`, `motif: "TRONCON_SERVEUR_AUTRE_REGION"`), quelle que soit l'origine déclarée | `null` | vrai |
-| Il ne tranche pas seul entre des candidats à portée, et l'agent a choisi (`CHOISI_PAR_L_AGENT`) l'un d'eux (`decision: "CHOIX_AGENT_RETENU"`) | celui de l'agent | faux |
-| Il ne tranche pas seul, origine `LOCAL_PROVISOIRE`, et le tronçon local est son PREMIER candidat, à portée, de qualité au moins 0,35 (`decision: "LOCAL_RETENU"`) | le tronçon local | faux |
+| Il ne présélectionne pas ; origine `CHOISI_PAR_L_AGENT` ; le tronçon choisi est à portée, de qualité au moins 0,35, ET il est son PREMIER candidat ou le noyau rend lui-même une liste de candidats à trancher (issue `CHOIX_AGENT`) (`decision: "CHOIX_AGENT_RETENU"`) | celui de l'agent | faux |
+| Il ne présélectionne pas, origine `LOCAL_PROVISOIRE`, et le tronçon local est son PREMIER candidat, à portée, de qualité au moins 0,35 (`decision: "LOCAL_RETENU"`) | le tronçon local | faux |
 | Tout autre cas : précision au-delà de 50 m, rien à 50 m, tronçon local absent ou devancé (`decision: "NON_RATTACHE"`, avec `motif`) | `null` (observation à rattacher par un responsable) | vrai |
 
 `ecart` est faux dans un seul cas : le tronçon enregistré est celui que le téléphone proposait. Une observation non rattachée porte
 toujours `ecart: true`. `CHOIX_AGENT_RETENU` et `LOCAL_RETENU` n'existent que si le noyau n'a RIEN présélectionné.
 
-« Ne tranche pas seul » : le noyau rend `CHOIX_AGENT`, ou `NON_RATTACHE` pour confiance insuffisante alors que des candidats sont à
+**Ce que vaut un choix déclaré (contre-revue, C3).** Rien ne prouve que l'agent a eu ce choix : l'origine est déclarée par l'appareil.
+Un choix n'est donc gardé que pour un tronçon que le serveur tient lui-même pour possible : son premier candidat, ou un candidat de la
+liste à trancher que le noyau rend (issue `CHOIX_AGENT`), à portée et de qualité au moins 0,35. Quand le noyau rend `NON_RATTACHE`
+pour confiance insuffisante, il ne voit pas d'ambiguïté entre candidats (aucun n'est crédible) : seul son premier candidat, crédible,
+peut être gardé. Hors de là, l'issue est exactement celle d'un `LOCAL_PROVISOIRE` : non rattachée, écart enregistré.
+
+« Ne présélectionne pas » : le noyau rend `CHOIX_AGENT`, ou `NON_RATTACHE` pour confiance insuffisante alors que des candidats sont à
 portée (cas du carrefour : le tracé suivi est le meilleur, mais un tracé qui le croise est aussi proche). C'est le pendant, côté
 serveur, de la continuité locale (4.3) : le serveur vérifie sur sa géométrie que le tronçon local est bien son meilleur candidat,
 il ne le croit pas sur parole.
@@ -301,7 +309,10 @@ les responsables de sa région ne la reverraient. Le serveur conserve donc, sur 
   juge que le premier lien : ces autres liens n'ont pas été jugés). Ordre de la région d'une observation, partout (écritures, liste,
   détail, pull, carte, dernier relevé, observation de la Terre) : tronçon, région de la saisie, ouvrage, chantier, mission ;
 - conséquence : l'auteur la retrouve (pull, liste, carte) et peut encore la modifier ; un responsable de CETTE région la voit et peut
-  la rattacher (`/observations/:id/appariement/...`) ; un compte d'une autre région ne la voit pas ;
+  la rattacher (`/observations/:id/appariement/...`) à un tronçon de SES régions ; un compte d'une autre région ne la voit pas ;
+- une seule dérivation en code : `territoire.v2.regionObservation` (et `regionDefaut` pour un défaut, qui en hérite par son
+  observation). La décision de validation (délégations) l'appelle aussi (contre-revue, C1) ; les filtres de lecture en sont la
+  traduction, éprouvée par un test d'équivalence ;
 - ce qui ne change pas : une observation envoyée SANS tronçon ni mission par un compte régional (position seule) reste refusée
   `DROITS_MODIFIES` / `REGION_INCONNUE`. Aucun contrôle territorial n'a jugé de région pour elle.
 
@@ -312,6 +323,15 @@ conflit qui porterait le tronçon refusé). Renvoyer ces champs à l'identique n
 restent modifiables. À l'arbitrage d'un conflit (`sync/resolve`, version locale), ces cinq champs ne sont pas appliqués sur une
 observation arbitrée. Le tronçon d'une telle observation se change par une seule voie : le rattachement confirmé par un responsable,
 qui rejoue l'appariement du serveur. `MISE_A_JOUR_REFUSEE:RELEVE_NON_RATTACHE` ne se contourne donc pas depuis l'appareil.
+
+**Rattachement confirmé par un responsable (contre-revue, C2 et C5).** `POST /observations/:id/appariement/confirmation` juge la région
+ACTUELLE de l'observation ET celle du tronçon posé, comme le rattachement confirmé d'un défaut : un compte national pose un tronçon de
+toute région ; un compte régional seulement un tronçon de ses régions, sinon 403 `HORS_PERIMETRE` (tronçon sans région connue :
+403 `REGION_INCONNUE`), et rien n'est écrit. La suggestion, elle, peut proposer un tronçon d'une autre région : elle le montre, le
+responsable régional ne peut pas le poser. Sur une observation arbitrée, la confirmation conserve le détail de l'envoi et y ajoute
+`confirmation: { tronconId, tronconAvant, pk, confiance, parId, le }` ; la région de la saisie s'efface (le tronçon donne la région).
+Le validateur lit « rattachée ensuite par un responsable », puis ce que le serveur avait décidé à l'envoi. Une observation saisie par
+formulaire ne reçoit pas de détail.
 
 **Rejeu.** Une création rejouée (réponse perdue, puis renvoi de la même opération) rend `REJOUEE` AVEC le bloc
 `rattachement: { decision, tronconId, ecart, motif }` relu dans ce qui a été enregistré à la création (rien n'est rejoué), pour le
@@ -406,8 +426,16 @@ capturer une autre position le fait tomber.
 | m2 | 6.2 | un rejeu rend l'arbitrage enregistré |
 | m3 | 6.2 | tronçon proposé inconnu du serveur : motif `TRONCON_LOCAL_HORS_PORTEE`, même si le serveur désigne franchement un autre tronçon |
 
-Points laissés ouverts, consignés dans `docs/reports/LOT-G1-RAPPORT.md` (section 12.3) : la saisie « position seule » d'un compte
-régional sans mission (m1), l'écriture d'observations par un compte LECTEUR doté du module `inspections` (P1, décision D-C1-6), le
-coût de l'empreinte du pack à chaque page (m4), la règle de région appliquée aussi au compte national, le rattachement confirmé par
-un responsable, qui ne juge que la région actuelle de l'observation et ne réécrit pas `rattachementDetail`, et la région lue par les
-délégations de validation (tronçon, sinon mission), qui ne connaît pas la région de la saisie.
+Après la contre-revue (`CONTRE-REVUE-LOT-G1`, 30/11/2026) :
+
+| Constat | Où | Règle |
+|---|---|---|
+| C1 | 6.2 | une seule dérivation de la région d'une observation (et d'un défaut) en code, appelée aussi par les délégations de validation |
+| C2 | 6.2 | le rattachement confirmé juge aussi la région du tronçon posé : un compte régional ne pose qu'un tronçon de ses régions |
+| C3 | 6.1, 6.2 | un choix déclaré n'est gardé que pour le premier candidat du serveur ou un candidat de la liste à trancher que le noyau rend, crédible |
+| C5 | 6.2 | la confirmation écrit `rattachementDetail.confirmation` et efface la région de la saisie |
+
+Points laissés ouverts, consignés dans `docs/reports/LOT-G1-RAPPORT.md` (sections 12.3 et 12.5) : la saisie « position seule » d'un
+compte régional sans mission (m1), l'écriture d'observations par un compte LECTEUR doté du module `inspections` (P1, décision
+D-C1-6), le coût de l'empreinte du pack à chaque page (m4), la règle de région appliquée aussi au compte national, et `sync/resolve`
+qui peut marquer appliquée une version locale dont rien n'est écrit sur une observation arbitrée (C4).

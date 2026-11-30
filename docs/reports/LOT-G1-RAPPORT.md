@@ -451,11 +451,9 @@ pas été muté), la mesure de volume du pack (le pack n'est pas touché).
    grand périmètre. Non touché.
 4. **La règle de région s'applique aussi à un compte national**, que rien n'oblige à restreindre : à une limite de région, son
    observation n'est pas rattachée au lieu d'être rattachée au tronçon de l'autre région. Choix de simplicité, écrit au contrat.
-5. **Le rattachement confirmé par un responsable** (`/observations/:id/appariement/confirmation`, antérieur au lot) ne juge que la
-   région ACTUELLE de l'observation, pas celle du tronçon qu'il pose : un responsable de la région 1 peut rattacher une observation de
-   sa région à un tronçon voisin de la région 2, et elle quitte alors son périmètre. Il ne réécrit pas non plus
-   `rattachementDetail` : le détail reste celui de la création. Avec la région de la saisie, davantage d'observations passent par
-   cette route.
+5. ~~Le rattachement confirmé par un responsable ne juge que la région actuelle de l'observation et ne réécrit pas le détail.~~
+   **Corrigé après la contre-revue (12.5, C2 et C5).** Je l'avais présenté comme antérieur au lot ; la contre-revue a montré que la
+   région de la saisie (M1) et la désignation franche (M3) en faisaient le chemin nominal.
 6. **Une observation non rattachée dont le tronçon proposé est inconnu du serveur** n'a aucune région : seul un compte national
    l'atteint (un compte régional est refusé avant), et seul un compte national la voit.
 7. **La décision de validation d'une observation ne connaît pas la région de la saisie.** `POST /observations/:id/validate` laisse
@@ -464,7 +462,8 @@ pas été muté), la mesure de volume du pack (le pack n'est pas touché).
    rattachée et sans mission, cette région est inconnue : si des délégations existent pour le domaine, un validateur désigné pour
    la seule région concernée est refusé `HORS_DELEGATION`, et seul un validateur désigné au niveau national passe. Le refus est par
    excès de prudence (rien n'est validé à tort). Lu dans le code, non éprouvé par un test, non corrigé : c'est une cinquième
-   dérivation de région, que la revue n'avait pas relevée et que je n'ai vue qu'en fin de correction.
+   dérivation de région, que la revue n'avait pas relevée et que je n'ai vue qu'en fin de correction. **Corrigé après la
+   contre-revue (12.5, C1).**
 
 ### 12.4 Un défaut de mes propres tests, trouvé pendant ces vérifications
 
@@ -478,3 +477,69 @@ Corrigé dans les deux fichiers (l'horloge part de l'heure réelle, à chaque te
 chercher d'autres défauts du même genre, les 22 fichiers de test frontend du lot et des écrans qu'il touche ont été relancés après
 cette heure : 22 fichiers, 595 tests, tous passés. La suite backend complète a tourné elle aussi après cette heure (tableau 12.2).
 Ce que cela ne couvre pas : les 252 autres fichiers de test du frontend, non relancés ce soir.
+
+### 12.5 Corrections après la contre-revue (30/11/2026)
+
+Contre-revue : `CONTRE-REVUE-LOT-G1.md`, verdict « à corriger », trois constats majeurs (C1, C2, C3) et deux mineurs (C4, C5). C1, C2,
+C3 et C5 sont corrigés ; C4 est consigné. Aucune migration nouvelle, `20261106100000` inchangée. Chaque correction a son test, vu
+échouer sur le code d'avant, puis passer.
+
+**C1. Une seule dérivation de la région d'une observation, appelée aussi par les délégations.** `POST /observations/:id/validate`
+calculait sa propre région (tronçon, sinon mission) : une observation non rattachée sans mission, ou rattachée à un ouvrage, était de
+région inconnue, et le délégué de SA région était refusé `HORS_DELEGATION`. La route appelle maintenant `territoire.v2.regionObservation`
+(tronçon, région de la saisie, ouvrage, chantier, mission). Même famille, corrigée de même : la décision sur un défaut
+(`defauts.routes.ts`) calculait tronçon, sinon mission, et ignorait l'ouvrage et l'observation conteneur ; elle appelle
+`territoire.v2.regionDefaut`. La fonction `regionTronconOuMission` (exportée, utilisée nulle part, qui décrivait l'ancienne
+dérivation) est supprimée. Conséquence voulue, à connaître : un défaut ou une observation dont la région était inconnue pour les
+délégations (ouvrage seul, observation conteneur) a maintenant une région ; un délégué régional de cette région peut le trancher, un
+délégué d'une autre région non.
+
+**C2. Le rattachement confirmé juge aussi la région du tronçon posé.** Nouvelle garde `territoireConfirmationObservation` (région
+actuelle de l'observation et région du tronçon posé, comme `territoireDefaut`) : un responsable régional reçoit 403 `HORS_PERIMETRE`
+pour un tronçon d'une autre région (`REGION_INCONNUE` pour un tronçon sans région), rien n'est écrit ; un compte national pose un
+tronçon de toute région. La suggestion n'est pas filtrée : elle peut montrer un tronçon que le responsable ne peut pas poser.
+
+**C3. Un choix déclaré n'est gardé que si le serveur tient lui-même ce tronçon pour possible.** Règle retenue (la plus prudente des
+pistes de la contre-revue qui garde l'usage prévu) : `CHOIX_AGENT_RETENU`, avec `ecart: false`, seulement si le tronçon choisi est à
+portée, de qualité au moins 0,35, ET s'il est le premier candidat du serveur ou si le noyau rend lui-même une liste de candidats à
+trancher (issue `CHOIX_AGENT`). Sinon, l'issue est exactement celle d'un `LOCAL_PROVISOIRE` : non rattachée, écart enregistré. Les
+sondes S1, S2, S3 de la contre-revue sont des tests : S1 (rang 3, qualité 0) et S3 (qualité 0,25 derrière deux routes) ne sont plus
+gardées, et S1 rend exactement la même issue que S2. Une propriété sur 400 tirages vérifie qu'un choix gardé est toujours crédible et
+au premier rang ou dans la liste du noyau. Le cas prévu reste couvert : deux routes parallèles que le noyau ne départage pas (E10 du
+banc), le choix de l'agent est gardé.
+
+**C5. La confirmation écrit le détail.** Sur une observation arbitrée, `rattachementDetail` garde la décision de l'envoi et gagne
+`confirmation` (tronçon, tronçon d'avant, PK, confiance, auteur, date) ; `regionSaisieId` s'efface ; l'audit porte l'avant et l'après de
+ces champs. La phrase du validateur dit « rattachée ensuite par un responsable », puis ce que le serveur avait décidé à l'envoi. Une
+observation saisie par formulaire ne reçoit pas de détail (la contrainte de la base l'interdirait).
+
+**C4, consigné, non corrigé.** `sync/resolve` sur une observation arbitrée : une version locale qui ne portait que des champs arbitrés
+s'applique comme `{ version + 1 }`, l'opération passe synchronisée sans rien changer ; et le contrôle territorial de la résolution juge
+le `tronconId` local, qui ne sera pas écrit (refus 403 possible d'une résolution qui n'aurait appliqué que le texte). Les deux erreurs
+vont dans le sens prudent. Corriger demande de lire l'observation avant le contrôle territorial : pas trivial, laissé ouvert. Un tel
+conflit ne se crée plus par l'API depuis la correction de M2.
+
+Preuves, avant puis après :
+
+| Test | Avant | Après |
+|---|---|---|
+| `backend/src/api-v2/observations.routes.test.ts` et `defauts.routes.test.ts` (C1 : 4 + 2 cas) | 6 échecs sur 85 | 85 sur 85 |
+| `backend/src/api-v2/observations.appariement.routes.test.ts` (C2 : 5 cas, C5 : 2 cas) | 3 échecs sur 16 | 16 sur 16 |
+| `backend/src/terrain-direct/rattachement.test.ts` (C3 : S1, S2, S3, deux gardes, un cas, une propriété) | 5 échecs sur 34 | 34 sur 34 |
+| `frontend/src/lib/rattachementDirect.test.ts` (phrase de la confirmation, phrase du choix gardé) | 3 échecs sur 23 | 23 sur 23 |
+| Banc `pack-troncons`, section G (7 cas par l'application entière : C1, C2, C3, C5) | non lancé avant | 81 sur 81 |
+
+Les cas G du banc n'ont été vus que verts : leur version « avant » est prouvée par les tests unitaires ci-dessus, pas par le banc. Le
+premier passage du banc a échoué sur G1 par une attente fausse de ma part (rang 2 attendu, rang 3 réel : la route T1D, ajoutée plus haut
+dans le banc, passe aussi devant) ; le comportement était le bon, l'attente est corrigée.
+
+Vérifications d'ensemble (conteneur PostGIS jetable `g1-postgis`, `replay` à 102 migrations refabriqué, aucune donnée réelle) :
+
+| Vérification | Résultat |
+|---|---|
+| `tsc` backend, `tsc` frontend | 0 erreur, 0 erreur |
+| Suite backend complète | 311 fichiers sur 311, 6 614 tests passés (457 s, commit c9f7936). Une première passe (commit 84909e2) avait 310 fichiers sur 311 : `observations.photos.routes.test.ts` ne se chargeait plus, son faux module territorial ne déclarait pas la nouvelle garde ; corrigé (c9f7936), d'où la seconde passe |
+| Bancs `sync`, `conflits-sync`, `mises-a-jour-terrain`, `territoire`, `controle-acces` | 67 sur 67, 43 sur 43, 199 sur 199, 97 sur 97, 82 sur 82 |
+| Tests frontend des fichiers touchés et voisins | 10 fichiers, 199 tests, tous passés (bandeau, écrans, saisie directe, validation, synchronisation) |
+
+Non refait : la suite frontend complète, les preuves par mutation, le banc des descentes (migration inchangée).
