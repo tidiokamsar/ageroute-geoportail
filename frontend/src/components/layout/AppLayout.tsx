@@ -3,6 +3,8 @@ import { Outlet, useMatches, useLocation } from "react-router-dom";
 import { useEffect } from "react";
 import { Sidebar } from "./Sidebar";
 import { Header } from "./Header";
+import { EspaceOnglets } from "./EspaceOnglets";
+import { FilAriane } from "./FilAriane";
 import { useAuth } from "../../lib/auth";
 import { routeDisponibleHorsLigne, useSessionLocaleOptionnelle } from "../../session/useSessionLocale";
 import { BandeauSession } from "../session/BandeauSession";
@@ -38,6 +40,11 @@ export function AppLayout() {
         <BandeauSession />
         <BandeauSynchronisation />
         <main className="flex-1 overflow-y-auto bg-gray-50 p-4 md:p-6">
+          {/* Fil d'Ariane et onglets de l'espace : FRERES de la page, au-dessus d'elle, jamais un conteneur conditionnel autour.
+              La position de <Outlet /> ne depend ni de l'espace ni du repli du menu : changer d'onglet ou replier le menu ne
+              demonte jamais la page (un releve de roulage en cours continue). */}
+          <FilAriane titrePage={title} />
+          <EspaceOnglets />
           {indisponible ? <IndisponibleHorsLigne /> : <Outlet />}
         </main>
       </div>

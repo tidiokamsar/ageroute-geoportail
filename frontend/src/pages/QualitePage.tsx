@@ -2,6 +2,8 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Calculator, CalendarOff, HelpCircle, ShieldCheck, XCircle } from "lucide-react";
 import { api } from "../lib/api";
+import { titre } from "../lib/glossaire";
+import { PageEspace } from "../components/layout/PageEspace";
 import type { StatutValeur } from "../components/QualiteBadge";
 
 /**
@@ -204,15 +206,14 @@ export function QualitePage() {
   const pire = [...champs].filter((c) => c.total > 0).sort((a, b) => partFiable(a) - partFiable(b))[0];
 
   return (
-    <div className="space-y-6">
-      <header>
-        <h1 className="text-xl font-bold text-navy">Qualité des données</h1>
-        <p className="mt-1 max-w-3xl text-sm text-slate-600">
+    <PageEspace
+      titre={titre("/qualite")}
+      description={<>
           Ce que la base sait réellement, champ par champ. Un champ rempli n'est pas un
           champ renseigné : une valeur posée par un import et jamais vérifiée compte ici
           comme non fiable.
-        </p>
-      </header>
+      </>}
+    >
 
       <EcartReferentiel />
 
@@ -320,6 +321,6 @@ export function QualitePage() {
           </div>
         </>
       )}
-    </div>
+    </PageEspace>
   );
 }

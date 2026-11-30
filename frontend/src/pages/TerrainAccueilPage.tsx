@@ -1,7 +1,8 @@
 import { Link } from "react-router-dom";
 import { Car, ClipboardCheck, Route as IconeRoute, Send, type LucideIcon } from "lucide-react";
 import { useAuth } from "../lib/auth";
-import { description } from "../lib/glossaire";
+import { description, titre } from "../lib/glossaire";
+import { PageEspace } from "../components/layout/PageEspace";
 import { hasModuleAccess } from "../lib/modules";
 import { tuilesTerrainVisibles, type TuileTerrain } from "../lib/navigation";
 import { SyncStatusBadge } from "../components/layout/SyncStatusBadge";
@@ -34,11 +35,8 @@ export function TerrainAccueilPage() {
   const voitAccueil = !!user && hasModuleAccess(user.modulesAutorises, user.role, "dashboard");
 
   return (
-    <div className="mx-auto max-w-3xl space-y-5">
-      <header>
-        <h1 className="text-2xl font-bold text-navy">Mode terrain</h1>
-        <p className="mt-1 text-sm text-gray-700">{description("/terrain")}</p>
-      </header>
+    <div className="mx-auto max-w-3xl">
+    <PageEspace titre={titre("/terrain")} description={description("/terrain")}>
 
       {tuiles.length === 0 ? (
         <p role="status" className="rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-700">
@@ -90,6 +88,7 @@ export function TerrainAccueilPage() {
           <Link to="/" className="text-navy underline">Ouvrir la vue d'ensemble du réseau</Link>
         </p>
       )}
+    </PageEspace>
     </div>
   );
 }

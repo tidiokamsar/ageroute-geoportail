@@ -2,6 +2,8 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Download, Printer } from "lucide-react";
 import { api } from "../lib/api";
+import { titre } from "../lib/glossaire";
+import { PageEspace } from "../components/layout/PageEspace";
 import { messageErreur } from "../lib/exploitation";
 import { csvAControler, type ResultatAControler } from "../lib/historiqueSection";
 import { TronconFicheModal } from "../components/TronconFicheModal";
@@ -43,14 +45,15 @@ export function AControlerPage() {
   }
 
   return (
-    <div className="space-y-4">
-      <header>
-        <h1 className="text-2xl font-semibold">Tronçons à vérifier</h1>
-        <p className="mt-1 text-sm text-gray-700">
-          Les tronçons à regarder en premier, d'après les constats de terrain. <strong>C'est une aide au contrôle, pas une décision :</strong> un
-          responsable vérifie, puis décide.
-        </p>
-      </header>
+    <PageEspace
+      titre={titre("/inspections/a-controler")}
+      description={<>
+        Les tronçons à regarder en premier, d'après les constats de terrain. <strong>C'est une aide au contrôle, pas une décision :</strong> un
+        responsable vérifie, puis décide.
+      </>}
+      actionPrincipale={<Button onClick={exporter} disabled={!data || data.lignes.length === 0}><Download className="h-4 w-4" aria-hidden="true" />Exporter en CSV</Button>}
+      actionsSecondaires={[{ libelle: "Imprimer", icone: Printer, onSelect: () => window.print(), desactivee: !data }]}
+    >
 
       <div className="flex flex-wrap items-end gap-3 print:hidden">
         <div>
@@ -66,8 +69,6 @@ export function AControlerPage() {
             {[20, 50, 100, 200].map((n) => <option key={n} value={n}>{n}</option>)}
           </select>
         </div>
-        <Button variant="outline" onClick={exporter} disabled={!data || data.lignes.length === 0}><Download className="h-4 w-4" aria-hidden="true" />Exporter en CSV</Button>
-        <Button variant="outline" onClick={() => window.print()} disabled={!data}><Printer className="h-4 w-4" aria-hidden="true" />Imprimer</Button>
       </div>
 
       {isLoading && <p role="status" className="text-sm text-gray-600">Calcul du classement…</p>}
@@ -120,6 +121,6 @@ export function AControlerPage() {
       )}
 
       {ficheId && <TronconFicheModal open={!!ficheId} onClose={() => setFicheId(null)} tronconId={ficheId} />}
-    </div>
+    </PageEspace>
   );
 }

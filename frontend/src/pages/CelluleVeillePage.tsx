@@ -3,6 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, CloudRain, Maximize2, Minimize2, Radio, ShieldAlert, UserX } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
+import { titre } from "../lib/glossaire";
+import { PageEspace } from "../components/layout/PageEspace";
 import { Button } from "../components/ui/Button";
 
 /**
@@ -92,6 +94,7 @@ export function CelluleVeillePage() {
   const trous = data.evenements.filter((e) => e.escalade?.sansDestinataire);
 
   return (
+    <PageEspace titre={titre("/veille")} chemin="/veille">
     <div className={mural ? "fixed inset-0 z-50 overflow-auto bg-slate-50 p-6 text-lg" : "space-y-4"} data-testid="cellule-veille">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -214,5 +217,6 @@ export function CelluleVeillePage() {
       </div>
       <p className="text-xs text-gray-500">Aucune notification n'est envoyée par cet écran : les escalades sont inscrites et affichées.</p>
     </div>
+    </PageEspace>
   );
 }

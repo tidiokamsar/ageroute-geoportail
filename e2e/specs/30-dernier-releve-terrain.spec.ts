@@ -224,6 +224,10 @@ test("1c. la carte montre l'epingle, le volet, puis le constat MAUVAIS non valid
   await capture(page, "04-fiche-troncon-constat");
 
   // L'agent (INSPECTEUR) n'a pas l'entree de validation, et la page en acces direct est refusee (redirection).
+  // L'entree est l'onglet « Mises à jour à valider » de l'espace « À valider » (chantier simplification de la navigation). L'agent
+  // ouvre cet espace (sa page « Portions à valider » lui est ouverte) : l'onglet n'y figure pas.
+  await page.goto("/portions/validation");
+  await expect(page.getByRole("tab", { name: "Mises à jour à valider" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Mises à jour à valider" })).toHaveCount(0);
   await page.goto("/inspections/mises-a-jour");
   await expect(page).not.toHaveURL(/mises-a-jour/);
@@ -429,8 +433,9 @@ test("2c. un autre responsable valide : l'officiel change, le marquage disparait
   await expect(page.locator(`.bdri-pastille-constate[title*="Coyah - Kindia"]`)).toHaveCount(1);
   await capture(page, "12-avant-decisions");
 
-  await page.getByRole("button", { name: /Inspections/ }).first().click().catch(() => undefined);
-  await page.getByRole("link", { name: "Mises à jour à valider" }).click();
+  // Menu « À valider », puis onglet « Mises à jour à valider » (chantier simplification de la navigation).
+  await page.getByRole("link", { name: /^À valider/ }).click();
+  await page.getByRole("tab", { name: "Mises à jour à valider" }).click();
   const c1 = carteMaj(page, `Mise à jour État du tronçon de ${rn1.code}`);
   await c1.getByRole("button", { name: "Voir le relevé d'origine et ses photos" }).click();
   await expect.poll(() => c1.getByRole("img", { name: /Photo 1 du relevé/ }).evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(320);

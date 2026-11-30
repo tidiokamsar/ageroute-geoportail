@@ -1,7 +1,7 @@
 import { observationsAvecMarqueur } from "../lib/base";
 import { DELAI_SYNC_MS } from "../lib/env";
 import {
-  coupureReseau, deverrouiller, ECRAN_OBSERVATIONS, expect, ouvrirEcranTerrain, ouvrirObservations, retablirReseau, saisirObservation, test,
+  boutonCompte, coupureReseau, deverrouiller, ECRAN_OBSERVATIONS, expect, ouvrirEcranTerrain, ouvrirObservations, retablirReseau, saisirObservation, test,
 } from "../lib/fixtures";
 import { lireFile } from "../lib/idb";
 import { attendreSync, envoyerMaintenant, sonderSync } from "../lib/reseau";
@@ -71,7 +71,7 @@ test.describe("la file hors ligne survit", () => {
     await ouvrirEcranTerrain(profil.page, ECRAN_OBSERVATIONS, agent);
 
     // Session retrouvee par le cookie du profil, file retrouvee dans IndexedDB, lisible apres le PIN.
-    await expect(profil.page.getByRole("button", { name: "Déconnexion" })).toBeVisible();
+    await expect(boutonCompte(profil.page)).toBeVisible();
     await expect(profil.page.getByRole("heading", { name: /Saisies sur ce téléphone \(1\)/ })).toBeVisible();
     const [apres] = await lireFile(profil.page, "pending_observations", agent.id);
     expect(apres).toMatchObject({ localId: avant.localId, compteId: agent.id });

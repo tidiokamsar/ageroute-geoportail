@@ -1,4 +1,4 @@
-import { expect, seConnecter, seDeconnecter, test } from "../lib/fixtures";
+import { boutonCompte, expect, seConnecter, seDeconnecter, test } from "../lib/fixtures";
 
 /**
  * Parcours 1 : connexion. Navigateur reel, API reelle, cookie reel.
@@ -38,7 +38,8 @@ test.describe("connexion", () => {
     expect(reponse.status()).toBe(401);
     await expect(page).toHaveURL(/\/login/);
     expect((await context.cookies()).some((c) => c.name === "bdri_rt")).toBe(false);
-    await expect(page.getByRole("button", { name: "Déconnexion" })).toHaveCount(0);
+    await expect(boutonCompte(page)).toHaveCount(0);
+    await expect(page.getByRole("menuitem", { name: "Déconnexion" })).toHaveCount(0);
   });
 
   test("un mauvais mot de passe affiche un message a l'agent (defaut E2E-1 corrige)", async ({ ouvrirProfil, run }) => {
@@ -67,7 +68,7 @@ test.describe("connexion", () => {
     const { page } = await ouvrirProfil();
     await seConnecter(page, run.comptes.agentA);
     await page.reload();
-    await expect(page.getByRole("button", { name: "Déconnexion" })).toBeVisible();
+    await expect(boutonCompte(page)).toBeVisible();
     await expect(page).toHaveURL(/\/$/);
   });
 
@@ -78,7 +79,7 @@ test.describe("connexion", () => {
     const texte = await seDeconnecter(page, { confirmer: false });
     expect(texte).toContain("Aucune donnée n'est supprimée de ce téléphone");
     await page.getByRole("dialog", { name: "Se déconnecter ?" }).getByRole("button", { name: "Annuler" }).click();
-    await expect(page.getByRole("button", { name: "Déconnexion" })).toBeVisible();
+    await expect(boutonCompte(page)).toBeVisible();
 
     await seDeconnecter(page);
     expect((await context.cookies()).some((c) => c.name === "bdri_rt")).toBe(false);

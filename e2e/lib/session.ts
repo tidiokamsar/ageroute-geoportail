@@ -1,13 +1,15 @@
 import fs from "node:fs";
 import { expect, request, type BrowserContext, type Page, type TestInfo } from "@playwright/test";
 import type { CompteRun } from "./donnees";
+import { elementDuMenuCompte } from "./fixtures";
 import { FICHIER_SERVEUR_COUPE, ORIGINE_WEB } from "./env";
 
 /** Outils des scenarios de session hors ligne (`session-hors-ligne.cible.spec.ts`). */
 
 /** Ouvre le panneau « Session locale » de l'en-tete (verrouiller, changer le code, reinitialiser, effacer). */
 export async function ouvrirPanneauSession(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Session locale" }).click();
+  // Le panneau s'ouvre depuis le menu du compte de l'en-tete (chantier « Simplification de la navigation »).
+  await (await elementDuMenuCompte(page, "Session locale")).click();
   await expect(page.getByRole("dialog", { name: "Session locale" })).toBeVisible();
 }
 

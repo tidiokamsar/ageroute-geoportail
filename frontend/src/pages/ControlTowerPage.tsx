@@ -1,6 +1,8 @@
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
+import { titre } from "../lib/glossaire";
+import { PageEspace } from "../components/layout/PageEspace";
 import { messageErreur } from "../lib/exploitation";
 import { aTraiter, etatAffichage, texteIndicateur, textePortee, type IndicateurEvalue, type ModuleControlTower, type ReponseControlTower } from "../lib/tableauDeBord";
 
@@ -88,9 +90,9 @@ export function ControlTowerPage() {
   }
 
   return (
-    <div className="space-y-4" data-testid="control-tower">
+    <div data-testid="control-tower">
+    <PageEspace titre={titre("/control-tower")} chemin="/control-tower">
       <div>
-        <h1 className="text-lg font-semibold text-gray-900">Synthèse d'exploitation</h1>
         <p className="text-sm text-gray-700">{textePortee(data.portee)}</p>
         <p className="text-xs text-gray-600">Mis à jour à {new Date(dataUpdatedAt).toLocaleTimeString("fr-FR")}, puis toutes les minutes.</p>
       </div>
@@ -109,6 +111,7 @@ export function ControlTowerPage() {
           {data.nonCouvert.map((t) => <li key={t}>{t}</li>)}
         </ul>
       </section>
+    </PageEspace>
     </div>
   );
 }

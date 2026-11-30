@@ -156,7 +156,24 @@ export async function seConnecter(page: Page, compte: CompteRun): Promise<void> 
   await page.getByRole("textbox", { name: "E-mail" }).fill(compte.email);
   await page.getByPlaceholder("Mot de passe").fill(compte.motDePasse);
   await page.getByRole("button", { name: "Se connecter" }).click();
-  await expect(page.getByRole("button", { name: "Déconnexion" })).toBeVisible();
+  await expect(boutonCompte(page)).toBeVisible();
+}
+
+/**
+ * Bouton du menu du compte de l'en-tete (chantier « Simplification de la navigation ») : la deconnexion, la deconnexion de tous
+ * les appareils, la securite du compte et la session locale y sont regroupees. Sa presence prouve qu'une session est ouverte,
+ * comme le bouton « Déconnexion » visible le prouvait avant.
+ */
+export function boutonCompte(page: Page) {
+  return page.getByRole("button", { name: /Mon compte/ });
+}
+
+/** Ouvre le menu du compte et rend l'element demande (« Déconnexion », « Session locale »...). */
+export async function elementDuMenuCompte(page: Page, nom: string) {
+  await boutonCompte(page).click();
+  const element = page.getByRole("menuitem", { name: nom, exact: true });
+  await expect(element).toBeVisible();
+  return element;
 }
 
 /**
@@ -165,7 +182,7 @@ export async function seConnecter(page: Page, compte: CompteRun): Promise<void> 
  */
 export async function seDeconnecter(page: Page, options: { confirmer?: boolean } = {}): Promise<string> {
   const confirmer = options.confirmer ?? true;
-  await page.getByRole("button", { name: "Déconnexion" }).click();
+  await (await elementDuMenuCompte(page, "Déconnexion")).click();
   const dialogue = page.getByRole("dialog", { name: "Se déconnecter ?" });
   await expect(dialogue).toBeVisible();
   // Le dialogue lit d'abord le decompte de la file : on attend qu'il l'ait fait.
