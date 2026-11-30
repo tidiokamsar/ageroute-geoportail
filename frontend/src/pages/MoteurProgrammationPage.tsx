@@ -2,7 +2,8 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { titre } from "../lib/glossaire";
-import { PageEspace } from "../components/layout/PageEspace";
+import { BadgeEtat, PageEspace } from "../components/layout/PageEspace";
+import { InfoMethodologie } from "../components/InfoMethodologie";
 import { useAuth } from "../lib/auth";
 import { messageErreur } from "../lib/exploitation";
 import type { StatutPraticabilite } from "../lib/moteurProgrammation";
@@ -49,13 +50,27 @@ export function MoteurProgrammationPage() {
   return (
     <PageEspace
       titre={titre("/programmation/moteur")}
-      description="Calcul d'un scénario annuel ou d'un plan pluriannuel sous enveloppe, ligne par ligne, avec sa justification. Aucun marché, ordre de travaux ni engagement n'est créé d'ici."
+      chemin="/programmation/moteur"
+      // Statuts qui conditionnent une decision : badges compacts, toujours visibles. « PROVISOIRE, non approuvé » garde en plus
+      // son bandeau complet ci-dessous (il porte le nombre de versions non approuvees).
+      badges={<>
+        <BadgeEtat>Simulation : aucun engagement n'est créé ici</BadgeEtat>
+        {praticabilite.data && <span data-testid="badge-praticabilite"><BadgeEtat ton="info">Praticabilité : {praticabilite.data.libelle}</BadgeEtat></span>}
+      </>}
+      aPropos={
+        // Deplace, pas supprime (etape 4) : la phrase d'en-tete et le detail de la praticabilite (motif, effet).
+        <InfoMethodologie>
+          <p>
+            Calcul d'un scénario annuel ou d'un plan pluriannuel sous enveloppe, ligne par ligne, avec sa justification. Aucun marché, ordre de travaux ni engagement n'est créé d'ici.
+          </p>
+          <BandeauPraticabilite statut={praticabilite.data} />
+        </InfoMethodologie>
+      }
     >
 
       {parametres.isLoading && <p role="status" className="text-sm text-gray-700">Chargement des paramètres du moteur…</p>}
       {parametres.isError && <p role="alert" className="rounded border border-red-200 bg-red-50 p-2 text-sm text-red-800">Les paramètres du moteur n'ont pas pu être chargés. {messageErreur(parametres.error, "Réessayez dans un instant.")}</p>}
       {aucuneApprouvee && <BandeauProvisoire etiquette={versions[0].etiquette} detail={`Aucune des ${versions.length} version(s) des paramètres n'est approuvée : toute pondération, correspondance état vers risque et tout seuil est un amorçage de simulation sans source. Les résultats ci-dessous ne sont pas officiels.`} />}
-      <BandeauPraticabilite statut={praticabilite.data} />
       {praticabilite.isError && <p role="alert" className="text-sm text-red-800">L'état de la praticabilité (D-02) n'a pas pu être lu : {messageErreur(praticabilite.error, "réessayez.")}</p>}
 
       <div role="tablist" aria-label="Sections du moteur" className="flex gap-1 border-b">

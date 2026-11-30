@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { violationsAccessibilite } from "../test/accessibilite";
 
@@ -62,7 +62,21 @@ describe("points à contrôler", () => {
     expect(lignes[0]).toHaveTextContent(/2 × 2 = 4 : 2 type\(s\) de constat revenu\(s\)/);
     expect(lignes[0].querySelector("td:nth-child(4)")).toHaveTextContent("13");
     expect(screen.getByText(/C'est une aide au contrôle, pas une décision/)).toBeInTheDocument();
-    expect(screen.getByText(/PROVISOIRES, non calibrés/)).toBeInTheDocument();
+    // Le statut des poids reste VISIBLE en badge compact ; leur detail est deplace dans « À propos de ces chiffres » (etape 4).
+    expect(screen.getByText("Poids provisoires, non calibrés")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "À propos de ces chiffres" }));
+    const tiroir = await screen.findByRole("dialog", { name: "À propos de ces chiffres" });
+    expect(within(tiroir).getByText(/PROVISOIRES, non calibrés/)).toBeInTheDocument();
+    expect(within(tiroir).getByText(/grave récent/)).toBeInTheDocument();
+  });
+
+  it("le detail des poids, deplace dans le tiroir, reste imprime (copie reservee a l'impression tant que le tiroir est ferme)", async () => {
+    rendre();
+    await screen.findByRole("table", { name: /Tronçons à contrôler/ });
+    const impression = screen.getByTestId("info-methodologie-impression");
+    expect(impression.className).toMatch(/(^|\s)hidden(\s|$)/);
+    expect(impression.className).toMatch(/print:block/);
+    expect(impression).toHaveTextContent(/PROVISOIRES, non calibrés/);
   });
 
   it("les tronçons sans constat sont comptés à part, comme une absence de donnée", async () => {

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { violationsAccessibilite } from "../test/accessibilite";
@@ -183,9 +183,15 @@ describe("Bandeaux de l'ecran", () => {
     const b = await screen.findByTestId("bandeau-provisoire");
     expect(b).toHaveTextContent("PROVISOIRE, non approuvé.");
     expect(b).toHaveTextContent(/Aucune des 1 version\(s\) des paramètres n'est approuvée/);
-    const p = await screen.findByTestId("bandeau-praticabilite");
+    // Badge compact toujours visible ; motif et effet sont dans « À propos de ces chiffres » (etape 4).
+    expect(await screen.findByTestId("badge-praticabilite")).toHaveTextContent("Praticabilité : non branchée : aucune valeur approuvée (D-02)");
+    expect(screen.getByText("Simulation : aucun engagement n'est créé ici")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "À propos de ces chiffres" }));
+    const tiroir = await screen.findByRole("dialog", { name: "À propos de ces chiffres" });
+    const p = within(tiroir).getByTestId("bandeau-praticabilite");
     expect(p).toHaveTextContent("Praticabilité : non branchée : aucune valeur approuvée (D-02)");
     expect(p).toHaveTextContent("Aucun critère n'est inventé");
+    expect(tiroir).toHaveTextContent("Aucun marché, ordre de travaux ni engagement n'est créé d'ici.");
   });
 
   it("une version approuvee retire le bandeau de page (les resultats gardent le leur tant qu'ils sont provisoires)", async () => {

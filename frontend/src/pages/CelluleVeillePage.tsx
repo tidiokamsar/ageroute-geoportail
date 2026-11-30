@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { titre } from "../lib/glossaire";
 import { PageEspace } from "../components/layout/PageEspace";
+import { InfoMethodologie } from "../components/InfoMethodologie";
 import { Button } from "../components/ui/Button";
 
 /**
@@ -94,7 +95,17 @@ export function CelluleVeillePage() {
   const trous = data.evenements.filter((e) => e.escalade?.sansDestinataire);
 
   return (
-    <PageEspace titre={titre("/veille")} chemin="/veille">
+    <PageEspace
+      titre={titre("/veille")}
+      chemin="/veille"
+      aPropos={
+        // Deplace, pas supprime (etape 4). Les alertes (aucune regle, trou de permanence) restent en tete : elles conditionnent l'action.
+        <InfoMethodologie>
+          <p>Aucune notification n'est envoyée par cet écran : les escalades sont inscrites et affichées.</p>
+          <p>L'écran évalue les escalades à chaque rafraîchissement, toutes les 30 secondes : le serveur n'a pas d'ordonnanceur.</p>
+        </InfoMethodologie>
+      }
+    >
     <div className={mural ? "fixed inset-0 z-50 overflow-auto bg-slate-50 p-6 text-lg" : "space-y-4"} data-testid="cellule-veille">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -215,7 +226,6 @@ export function CelluleVeillePage() {
           </section>
         </div>
       </div>
-      <p className="text-xs text-gray-500">Aucune notification n'est envoyée par cet écran : les escalades sont inscrites et affichées.</p>
     </div>
     </PageEspace>
   );

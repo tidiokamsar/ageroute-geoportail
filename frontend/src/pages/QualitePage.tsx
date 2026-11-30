@@ -4,6 +4,7 @@ import { AlertTriangle, Calculator, CalendarOff, HelpCircle, ShieldCheck, XCircl
 import { api } from "../lib/api";
 import { titre } from "../lib/glossaire";
 import { PageEspace } from "../components/layout/PageEspace";
+import { InfoMethodologie } from "../components/InfoMethodologie";
 import type { StatutValeur } from "../components/QualiteBadge";
 
 /**
@@ -208,14 +209,24 @@ export function QualitePage() {
   return (
     <PageEspace
       titre={titre("/qualite")}
-      description={<>
-          Ce que la base sait réellement, champ par champ. Un champ rempli n'est pas un
-          champ renseigné : une valeur posée par un import et jamais vérifiée compte ici
-          comme non fiable.
-      </>}
+      description="Ce que la base sait réellement, champ par champ."
+      aPropos={
+        // Deplace, pas supprime (etape 4) : la regle de lecture et la reserve sur les valeurs sans date.
+        <InfoMethodologie>
+          <p>
+            Un champ rempli n'est pas un
+            champ renseigné : une valeur posée par un import et jamais vérifiée compte ici
+            comme non fiable.
+          </p>
+          <p>
+            Sans date, deux valeurs ne
+            sont pas comparables : un « bon état » de cette année et un « bon état »
+            d'il y a dix ans occupent la même case.
+          </p>
+        </InfoMethodologie>
+      }
     >
 
-      <EcartReferentiel />
 
       <div className="flex flex-wrap gap-2">
         {ENTITES.map((e) => (
@@ -255,9 +266,7 @@ export function QualitePage() {
                 </p>
                 <p className="mt-0.5 text-[13px] leading-snug text-slate-600">
                   {data.fraicheur.datees.toLocaleString("fr-FR")} sur{" "}
-                  {data.fraicheur.total.toLocaleString("fr-FR")}. Sans date, deux valeurs ne
-                  sont pas comparables : un « bon état » de cette année et un « bon état »
-                  d'il y a dix ans occupent la même case.
+                  {data.fraicheur.total.toLocaleString("fr-FR")}. Pourquoi la date compte : « À propos de ces chiffres ».
                 </p>
               </div>
             </div>
@@ -321,6 +330,9 @@ export function QualitePage() {
           </div>
         </>
       )}
+
+      {/* Le decoupage administratif passe apres les chiffres de qualite (etape 4 : les chiffres utiles d'abord). Deplace, pas retire. */}
+      <EcartReferentiel />
     </PageEspace>
   );
 }
