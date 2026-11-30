@@ -8,8 +8,8 @@
  * marge de recherche. Une position ne lit alors qu'UNE cellule : quelques dizaines de segments au lieu de cent mille.
  *
  * UN SEGMENT LONG EST PARCOURU, PAS ENCADRE. Apres simplification, une route droite tient en deux sommets distants de dix
- * kilometres. Ranger son rectangle englobant le mettrait dans des centaines de cellules ou il ne passe pas ; on marche donc le long
- * du segment, par pas d'une demi-cellule.
+ * kilometres. Ranger son rectangle englobant le mettrait dans des centaines de cellules ou il ne passe pas ; on le decoupe donc en
+ * morceaux d'une demi-cellule, et c'est le rectangle de chaque MORCEAU, elargi de la marge, qui est range.
  *
  * LES DISTANCES sont calculees dans un plan local centre sur la position (un degre de longitude raccourci par le cosinus de SA
  * latitude) : exact a quelques centimetres sur les cent metres qui comptent ici.
@@ -95,16 +95,26 @@ export function construireIndex(enTete: Pick<EnTetePack, "version" | "empreinte"
 
     for (let s = 0; s < nb - 1; s += 1) {
       const la0 = coords[2 * s], lo0 = coords[2 * s + 1], la1 = coords[2 * s + 2], lo1 = coords[2 * s + 3];
-      const cos = Math.max(0.01, Math.cos((la0 * Math.PI) / 180));
+      // La marge en longitude se calcule a la latitude la plus haute du segment : c'est la que le degre de longitude est le plus court,
+      // donc la marge en degres la plus large.
+      const cos = Math.max(0.01, Math.cos((Math.max(Math.abs(la0), Math.abs(la1)) * Math.PI) / 180));
       const mLat = MARGE_M / M_PAR_DEG;
       const mLon = MARGE_M / (M_PAR_DEG * cos);
       const pas = Math.max(1, Math.ceil(Math.max(Math.abs(la1 - la0), Math.abs(lo1 - lo0)) / (CELLULE_DEG / 2)));
       const entree = t * BASE_SEGMENT + s;
-      for (let k = 0; k <= pas; k += 1) {
-        const la = la0 + ((la1 - la0) * k) / pas;
-        const lo = lo0 + ((lo1 - lo0) * k) / pas;
-        const ix0 = Math.floor((lo - mLon) / CELLULE_DEG), ix1 = Math.floor((lo + mLon) / CELLULE_DEG);
-        const iy0 = Math.floor((la - mLat) / CELLULE_DEG), iy1 = Math.floor((la + mLat) / CELLULE_DEG);
+      /**
+       * CHAQUE MORCEAU du segment (une demi-cellule au plus) est range dans les cellules de SON rectangle englobant, elargi de la marge.
+       *
+       * Ranger seulement des POINTS espaces d'une demi-cellule, chacun avec sa marge, laissait des trous : sur un segment en biais, les
+       * carres de marge de deux points successifs ne se recouvrent pas (110 m de marge pour 275 m d'ecart), et un coin de cellule
+       * tombant entre les deux n'etait jamais range. Une position a 50 m du trace y lisait une cellule vide : « route non referencee »
+       * sur une route du pack. Le rectangle du morceau, lui, contient tout point a moins de la marge de n'importe quel point du morceau.
+       */
+      for (let k = 0; k < pas; k += 1) {
+        const laA = la0 + ((la1 - la0) * k) / pas, laB = la0 + ((la1 - la0) * (k + 1)) / pas;
+        const loA = lo0 + ((lo1 - lo0) * k) / pas, loB = lo0 + ((lo1 - lo0) * (k + 1)) / pas;
+        const ix0 = Math.floor((Math.min(loA, loB) - mLon) / CELLULE_DEG), ix1 = Math.floor((Math.max(loA, loB) + mLon) / CELLULE_DEG);
+        const iy0 = Math.floor((Math.min(laA, laB) - mLat) / CELLULE_DEG), iy1 = Math.floor((Math.max(laA, laB) + mLat) / CELLULE_DEG);
         for (let ix = ix0; ix <= ix1; ix += 1) for (let iy = iy0; iy <= iy1; iy += 1) ranger(index.grille, cleCellule(ix, iy), entree);
       }
     }

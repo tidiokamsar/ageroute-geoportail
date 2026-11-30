@@ -105,6 +105,33 @@ describe("index et grille", () => {
     expect(candidatsAutour(idx, { lat: 9.705, lon: -13.5 })[0].capTronconDeg).toBeCloseTo(180, 3);
   });
 
+  it("un segment en DIAGONALE est trouve de partout le long de son trace, et jusqu'a 50 m de part et d'autre, quel que soit son calage sur la grille", () => {
+    // Le piege : ranger le segment par des points espaces d'une demi-cellule, chacun avec sa marge, laisse des trous entre deux points
+    // quand le segment est en biais (les marges ne se recouvrent pas). On balaie donc TOUT le trace, tous les 2 m, a 0 m et a 50 m de
+    // chaque cote, pour 40 calages differents du segment sur la grille.
+    let manques = 0;
+    let essais = 0;
+    for (let calage = 0; calage < 40; calage += 1) {
+      const lat0 = 9.5 + calage * 0.000137;
+      const lon0 = -13.5 + calage * 0.000291;
+      // Environ 4,7 km a 45 degres : 0,03 degre vers le nord et vers l'est.
+      const idx = construireIndex({ version: 1, empreinte: "e" }, [troncon("diag", [[lat0, lon0], [lat0 + 0.03, lon0 + 0.03 / Math.cos((lat0 * Math.PI) / 180)]], 4700)], []) as IndexPack;
+      const cos = Math.cos((lat0 * Math.PI) / 180);
+      const pas = 2 / (M_PAR_DEG * Math.SQRT2);
+      for (let t = 0; t <= 0.03; t += pas) {
+        for (const ecartM of [0, 50, -50]) {
+          // Decalage perpendiculaire au segment (vers le nord-ouest ou le sud-est).
+          const dLat = (ecartM / Math.SQRT2) / M_PAR_DEG;
+          const dLon = (-ecartM / Math.SQRT2) / (M_PAR_DEG * cos);
+          essais += 1;
+          if (candidatsAutour(idx, { lat: lat0 + t + dLat, lon: lon0 + t / cos + dLon }).length !== 1) manques += 1;
+        }
+      }
+    }
+    expect(essais).toBeGreaterThan(200_000);
+    expect(manques).toBe(0);
+  });
+
   const troncons = reseau(5000, 20261130);
   const idx = construireIndex({ version: 1, empreinte: "volume" }, troncons, []) as IndexPack;
 
