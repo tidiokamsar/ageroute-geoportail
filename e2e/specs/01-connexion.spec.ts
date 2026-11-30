@@ -5,11 +5,14 @@ import { boutonCompte, expect, seConnecter, seDeconnecter, test } from "../lib/f
  * Defauts E2E-1 (message d'un mauvais mot de passe) corrige : ce test ne porte plus de `test.fail`.
  */
 test.describe("connexion", () => {
-  test("un agent se connecte par l'interface et arrive sur le tableau de bord", async ({ ouvrirProfil, run }) => {
+  // Chantier « Simplification de la navigation », section 6 : un INSPECTEUR arrive, apres la connexion, sur l'accueil du mode
+  // terrain (/terrain). Les autres roles arrivent sur le tableau de bord (voir 40-navigation-parcours.spec.ts).
+  test("un agent se connecte par l'interface et arrive sur l'accueil du mode terrain", async ({ ouvrirProfil, run }) => {
     const { page, context } = await ouvrirProfil();
     await seConnecter(page, run.comptes.agentA);
 
-    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveURL(/\/terrain$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Mode terrain" })).toBeVisible();
     await expect(page.getByText("INSPECTEUR", { exact: true })).toBeVisible();
 
     // Le jeton de rafraichissement vit dans un cookie HttpOnly, SameSite=Strict, limite a /api/auth.
@@ -69,7 +72,8 @@ test.describe("connexion", () => {
     await seConnecter(page, run.comptes.agentA);
     await page.reload();
     await expect(boutonCompte(page)).toBeVisible();
-    await expect(page).toHaveURL(/\/$/);
+    // L'agent est arrive sur /terrain a la connexion ; le rechargement l'y laisse (la redirection ne joue qu'a l'arrivee).
+    await expect(page).toHaveURL(/\/terrain$/);
   });
 
   test("la deconnexion demande confirmation, efface la session ; un ecran protege renvoie alors a la connexion", async ({ ouvrirProfil, run }) => {

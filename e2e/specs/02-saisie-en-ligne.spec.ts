@@ -14,7 +14,8 @@ test.describe("saisie terrain en ligne", () => {
   test("le PIN est demande a la premiere ouverture d'un ecran de terrain, jamais ailleurs", async ({ ouvrirProfil, run }) => {
     const { page } = await ouvrirProfil();
     await seConnecter(page, run.comptes.agentA);
-    // Le tableau de bord n'utilise pas la file locale : aucun PIN.
+    // L'agent arrive sur l'accueil du mode terrain (/terrain) : il n'utilise pas la file locale, aucun PIN.
+    await expect(page).toHaveURL(/\/terrain$/);
     await expect(page.getByRole("heading", { name: "Créez votre code PIN" })).toHaveCount(0);
     await page.goto("/inspections/terrain/observations");
     await expect(page.getByRole("heading", { name: "Créez votre code PIN" })).toBeVisible();

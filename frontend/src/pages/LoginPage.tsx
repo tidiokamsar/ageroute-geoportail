@@ -27,7 +27,8 @@ export function LoginPage() {
       if (result?.requires2FA) {
         setChallengeToken(result.challengeToken);
       } else {
-        navigate("/", { replace: true });
+        // `apresConnexion` : l'arrivee apres connexion (un agent de terrain est alors conduit au mode terrain, voir AppLayout).
+        navigate("/", { replace: true, state: { apresConnexion: true } });
       }
     } catch (err) {
       setError(isAxiosError(err) ? err.response?.data?.error ?? "Connexion impossible" : "Connexion impossible");
@@ -43,7 +44,7 @@ export function LoginPage() {
     setSubmitting(true);
     try {
       await verifyTwoFa(challengeToken, code);
-      navigate("/", { replace: true });
+      navigate("/", { replace: true, state: { apresConnexion: true } });
     } catch (err) {
       setError(isAxiosError(err) ? err.response?.data?.error ?? "Code invalide" : "Code invalide");
     } finally {

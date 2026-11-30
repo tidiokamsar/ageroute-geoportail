@@ -105,8 +105,18 @@ export function routeUtiliseLaFile(pathname: string): boolean {
   return ROUTES_FILE_LOCALE.includes(cheminCanonique(pathname));
 }
 
-/** Hors ligne, seules les routes de la file locale fonctionnent (le reste a besoin du serveur). */
-export const routeDisponibleHorsLigne = routeUtiliseLaFile;
+/**
+ * Routes utilisables hors ligne SANS utiliser la file locale : l'accueil du mode terrain (`/terrain`, ajoute par le chantier
+ * « Simplification de la navigation »). Il ne demande rien au serveur et ne lit pas la file : il ne fait que mener aux ecrans de
+ * saisie. Il n'est donc PAS une route de la file (`routeUtiliseLaFile` reste fermee aux cinq ecrans de saisie) : l'ouvrir
+ * n'exige ni creation de PIN ni deverrouillage ; ce sont les ecrans vers lesquels il mene qui l'exigent, comme avant.
+ */
+export const ROUTES_HORS_LIGNE_SANS_FILE: readonly string[] = ["/terrain"];
+
+/** Hors ligne, seules les routes de la file locale et l'accueil du mode terrain fonctionnent (le reste a besoin du serveur). */
+export function routeDisponibleHorsLigne(pathname: string): boolean {
+  return routeUtiliseLaFile(pathname) || ROUTES_HORS_LIGNE_SANS_FILE.includes(cheminCanonique(pathname));
+}
 
 /** Ce que le mode hors ligne ne peut pas verifier (conception, section 9) : affiche tel quel dans le bandeau. */
 export const NON_VERIFIABLE_HORS_LIGNE: readonly string[] = [
