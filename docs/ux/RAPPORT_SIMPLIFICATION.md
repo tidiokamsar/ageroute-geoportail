@@ -15,7 +15,7 @@ Livrables : ce rapport ; `NAVIGATION.md` (carte de navigation et correspondance 
 | 2. Espaces à onglets | `913d075` | `EspaceOnglets`, `FilAriane`, `MenuUtilisateur`, `MenuDeroulant`, gabarit `PageEspace` ; e2e adaptés au menu du compte et aux onglets |
 | 3. Mode terrain et « À valider » | `2d06712` | `/terrain` utilisable hors ligne sans PIN, arrivée des agents sur `/terrain`, compteur « À valider », parcours e2e |
 | 4. Allègement | `22e815a` | `InfoMethodologie` (« À propos de ces chiffres ») ; avertissements déplacés sur 5 écrans |
-| Correctif | voir `git log` | Règle d'accessibilité du lint sur `MenuDeroulant` (`tabIndex={-1}` sur le menu) et documents |
+| Correctif et documents | `e381411` | Règle d'accessibilité du lint sur `MenuDeroulant` (`tabIndex={-1}` sur le menu) et documents |
 
 ### Architecture
 
