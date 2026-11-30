@@ -3,6 +3,9 @@
 Lot G1. Contrat commité AVANT le code. Si le code diverge de ce document, c'est le code qui est faux, sauf mention contraire dans
 `docs/reports/LOT-G1-RAPPORT.md`. Ce lot s'appuie sur `docs/terrain/CONTRAT-DERNIER-RELEVE.md` (lots F1 et F2) et ne le modifie pas.
 
+**Révision du 30/11/2026, en fin de lot : la section 9 liste ce qui a été précisé depuis la première version.** La règle d'arbitrage
+de la section 6.2 n'a pas changé ; le code, qui s'en était écarté, a été ramené à elle.
+
 ## 1. Ce que ce lot fait, en une page
 
 Dès qu'un agent ouvre un écran de terrain, l'application dit sur quel tronçon il se trouve, avec ses attributs, et le suit le long
@@ -46,7 +49,7 @@ Jeton valide, clé de module **`inspections`** (pas `geoportail` : un inspecteur
 |---|---|
 | Pas de jeton | 401 |
 | Pas le module `inspections` | 403 |
-| Rôle hors liste (`LECTEUR`...) | 403 `ROLE_INSUFFISANT` |
+| Rôle hors liste (`LECTEUR`...) | 403 (garde de rôle commune, sans `code`) |
 | `regionId` hors du périmètre du compte | 403 `HORS_PERIMETRE` |
 | Compte national sans `regionId` ni `missionId` | 400 `PERIMETRE_REQUIS` |
 | Mission inconnue, supprimée, hors périmètre, ou ni assignée ni créée par un `INSPECTEUR` | 404 `INTROUVABLE` (même réponse dans tous les cas) |
@@ -258,8 +261,18 @@ serveur, de la continuité locale (4.3) : le serveur vérifie sur sa géométrie
 il ne le croit pas sur parole.
 
 Sont enregistrés sur l'observation : `rattachementOrigine`, et `rattachementDetail` (JSON : `local`, `serveur`, `decision`,
-`ecart`). `confianceAppariement` et `pk` sont ceux du serveur. Le résultat de l'opération de synchronisation porte
-`rattachement: { decision, tronconId, ecart }` pour que l'appareil l'affiche.
+`tronconId`, `ecart`, `motif`, `arbitreLe`). `confianceAppariement` et `pk` sont ceux du serveur. Le résultat de l'opération de
+synchronisation porte `rattachement: { decision, tronconId, ecart, motif }` pour que l'appareil l'affiche.
+
+`motif` d'un `NON_RATTACHE` : `PRECISION_INSUFFISANTE`, `TRONCON_LOCAL_HORS_PORTEE` (à plus de 50 m sur la géométrie du serveur, ou
+tronçon inconnu), `TRONCON_LOCAL_DEVANCE` (à portée, mais un autre tronçon est mieux classé), `QUALITE_INSUFFISANTE` (premier candidat,
+mais sa qualité est sous 0,35 : position ou cap ne concordent pas), `TRONCON_SERVEUR_AUTRE_REGION`.
+
+**Région.** Le serveur n'adopte un tronçon différent de celui du téléphone que dans la MÊME région : le contrôle territorial de
+`sync/push` a jugé la région du tronçon proposé, et un compte régional ne doit pas écrire hors de son périmètre par ce détour.
+
+**Le serveur désigne aussi contre un choix de l'agent.** `CHOISI_PAR_L_AGENT` ne protège que d'une hésitation du serveur : s'il désigne
+franchement un autre tronçon, c'est le sien qui est enregistré, avec l'écart.
 
 Conséquence voulue : une proposition de mise à jour fondée sur une observation que le serveur a rattachée AILLEURS est refusée par
 la règle existante (`MISE_A_JOUR_REFUSEE:RELEVE_NON_RATTACHE`, retentable) ; elle reste visible sur l'appareil.
@@ -286,10 +299,52 @@ incomplet ou périmé (dit), hors réseau routier, précision insuffisante, ambi
 Changement de tronçon : annoncé dans une zone `aria-live`, vibration brève si l'appareil la propose. Liste des tronçons parcourus
 pendant la session d'écran, avec l'heure d'entrée (en mémoire, non envoyée).
 
+### 7.1 Ouverture des écrans : le GPS est demandé sans geste
+
+Demande de l'utilisateur (« dès qu'un agent ouvre l'application, que le système identifie immédiatement le tronçon ») : sur les cinq
+écrans, la position est demandée à l'ouverture. Avant ce lot, « Portions terrain » ne demandait rien tant que l'agent n'avait pas
+appuyé sur « Me localiser » (critère A1). Le navigateur affiche sa fenêtre d'autorisation à la première ouverture.
+
+**Une seule veille GPS par écran.** Quand l'écran suit déjà la position (enregistreur de roulage en cours, relevé d'un contour de
+défaut, suivi de « Portions terrain »), le bandeau s'en sert et n'ouvre pas la sienne. La veille propre au bandeau est suspendue quand
+la page est cachée et fermée au démontage.
+
+### 7.2 Par écran
+
+| Écran | Saisie directe | Particularité |
+|---|---|---|
+| Enregistrement en roulant | État, Photo, Défaut (le « Constat » est l'observation rapide déjà à l'écran, qui porte le rattachement) | carte embarquée : tronçon surligné, trace, ouvrages à venir ; positions retenues par l'enregistreur |
+| Observations terrain | État, Photo, Constat, Défaut | |
+| Défauts terrain | État, Photo, Constat | reçoit le pré-remplissage ; bouton « Utiliser ma position et ce tronçon » |
+| Portions terrain | État, Photo, Constat, Défaut | l'identification locale est confrontée à `current-context` ; l'écart est dit, le serveur fait foi |
+| Inspection terrain | AUCUNE | l'état s'y saisit dans l'inspection (état officiel, sans tiers) ; « Inspecter ce tronçon » reprend le tronçon et la position, sur un geste |
+
+### 7.3 Défauts : ce que porte le pré-remplissage
+
+Le défaut pré-rempli part avec la position ET `tronconId`, sans abscisse ni confiance (elles ne sont pas fabriquées pour une
+identification GPS). **Le serveur n'arbitre pas le rattachement d'un défaut** et le contrat des défauts ne porte pas l'origine : le
+tronçon vaut comme un tronçon choisi dans la liste, et l'écran le dit (« en enregistrant, vous le confirmez »). L'agent peut le retirer ;
+capturer une autre position le fait tomber.
+
 ## 8. Ce qui n'est PAS fait
 
 - pas de guidage, pas d'itinéraire, pas de tuiles hors ligne (la carte embarquée dessine sur fond vide sans réseau) ;
 - pas de rattachement automatique d'une inspection (elle garde son formulaire et son comportement) ;
 - pas d'extension du contrat des défauts (l'écran est pré-rempli, le rattachement y reste celui de l'écran existant) ;
 - pas de chiffrement du pack (données de référence) ;
-- pas d'identification en arrière-plan : page au premier plan, écran allumé, comme l'enregistreur de roulage.
+- pas d'identification en arrière-plan : page au premier plan, écran allumé, comme l'enregistreur de roulage ;
+- pas d'arbitrage du rattachement d'un défaut ni d'une portion par le serveur (7.3) ;
+- pas de conservation des écarts de rattachement sur l'appareil : ils sont montrés pendant la session d'écran, la trace durable est
+  sur le serveur (`rattachementDetail`), où le validateur la lit.
+
+## 9. Précisions apportées en fin de lot (30/11/2026)
+
+| Où | Précision |
+|---|---|
+| 2.1 | le refus de rôle est le 403 de la garde commune, sans `code` |
+| 6.2 | motifs d'un `NON_RATTACHE`, règle de région, désignation franche contre un choix de l'agent ; le résultat de synchronisation porte aussi `motif` |
+| 7.1 | le GPS est demandé à l'ouverture des cinq écrans (changement du critère A1 pour « Portions terrain ») ; une seule veille par écran |
+| 7.2 | pas de saisie directe sur « Inspection terrain » ; pas de bouton « Constat » répété sur l'enregistreur |
+| 7.3 | le rattachement d'un défaut pré-rempli n'est pas arbitré par le serveur |
+| 3 | lire l'état du pack ne crée pas la base ; tant que le stockage n'a pas répondu, le bandeau dit « lecture du pack », pas « pack absent » |
+| 4.3 | suivi arrêté par l'agent (« Portions terrain ») : le bandeau ne désigne plus rien et n'offre plus de saisie |
