@@ -1,4 +1,4 @@
-import { expect, passerLePin, seConnecter, test } from "../lib/fixtures";
+import { coupureReseau, expect, passerLePin, retablirReseau, seConnecter, test } from "../lib/fixtures";
 
 /**
  * Parcours de navigation (chantier « Simplification de la navigation », docs/ux/PROMPT_MAITRE_SIMPLIFICATION_NAVIGATION.md,
@@ -10,7 +10,15 @@ import { expect, passerLePin, seConnecter, test } from "../lib/fixtures";
  *   - INSPECTEUR : connexion -> /terrain -> « Enregistrer en roulant », sans que la navigation demonte la page de releve.
  */
 
-const menu = (page: import("@playwright/test").Page) => page.getByRole("navigation", { name: "Menu principal" });
+type Page = import("@playwright/test").Page;
+
+// Revue M2 : Playwright compare les noms en SOUS-CHAINE. Un meme libelle peut figurer dans le menu, dans la barre des pages de
+// l'espace et dans le fil d'Ariane (« À valider », « Rapports », « Mode terrain »). Chaque localisateur est donc limite a sa
+// zone (menu, pages de l'espace, fil d'Ariane, contenu) et, pour un nom entier, `exact: true`.
+const menu = (page: Page) => page.getByRole("navigation", { name: "Menu principal" });
+const pagesEspace = (page: Page, espace: string) => page.getByRole("navigation", { name: `Pages de l'espace ${espace}`, exact: true });
+const filAriane = (page: Page) => page.getByRole("navigation", { name: "Fil d'Ariane" });
+const contenu = (page: Page) => page.getByRole("main");
 
 test.describe("navigation par espaces", () => {
   test("LECTEUR : Accueil, Carte, Rapports ; menu court, aucun mode terrain", async ({ ouvrirProfil, run }) => {
@@ -19,47 +27,52 @@ test.describe("navigation par espaces", () => {
     await expect(page).toHaveURL(/\/$/);
     // Accueil, Carte, Patrimoine, Rapports (Travaux et budget : aucun module de ce compte). Pas de mode terrain.
     await expect(menu(page).getByRole("link")).toHaveText(["Accueil", "Carte", "Patrimoine", "Rapports"]);
-    await expect(page.getByRole("link", { name: "Passer en mode terrain" })).toHaveCount(0);
-    await expect(page.getByRole("link", { name: "Accueil" })).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("link", { name: "Passer en mode terrain", exact: true })).toHaveCount(0);
+    await expect(menu(page).getByRole("link", { name: "Accueil", exact: true })).toHaveAttribute("aria-current", "page");
 
-    await menu(page).getByRole("link", { name: "Carte" }).click();
+    await menu(page).getByRole("link", { name: "Carte", exact: true }).click();
     await expect(page).toHaveURL(/\/geoportail$/);
-    await expect(page.getByRole("link", { name: "Carte" })).toHaveAttribute("aria-current", "page");
+    await expect(menu(page).getByRole("link", { name: "Carte", exact: true })).toHaveAttribute("aria-current", "page");
 
-    await menu(page).getByRole("link", { name: "Rapports" }).click();
+    await menu(page).getByRole("link", { name: "Rapports", exact: true }).click();
     await expect(page).toHaveURL(/\/rapports$/);
-    const onglets = page.getByRole("tablist", { name: "Pages de l'espace Rapports" });
-    await expect(onglets.getByRole("tab", { name: "Rapports" })).toHaveAttribute("aria-selected", "true");
-    // Clavier : la fleche deplace le focus, Entree ouvre l'onglet.
-    await onglets.getByRole("tab", { name: "Rapports" }).focus();
+    const pages = pagesEspace(page, "Rapports");
+    await expect(pages.getByRole("link", { name: "Rapports", exact: true })).toHaveAttribute("aria-current", "page");
+    // Clavier : la fleche deplace le focus sans changer de page, Entree ouvre le lien.
+    await pages.getByRole("link", { name: "Rapports", exact: true }).focus();
     await page.keyboard.press("ArrowRight");
-    await expect(onglets.getByRole("tab", { name: "Rapport bailleur" })).toBeFocused();
+    await expect(pages.getByRole("link", { name: "Rapport bailleur", exact: true })).toBeFocused();
     await expect(page).toHaveURL(/\/rapports$/);
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/rapports\/bailleur$/);
+    await expect(filAriane(page).getByRole("link", { name: "Rapports", exact: true })).toHaveAttribute("href", "/rapports");
   });
 
   test("GESTIONNAIRE : À valider puis Relevés terrain à valider", async ({ ouvrirProfil, run }) => {
     const { page } = await ouvrirProfil();
     await seConnecter(page, run.comptes.gestionnaire);
     await expect(page).toHaveURL(/\/$/);
-    await page.getByRole("link", { name: /^À valider/ }).click();
+    // Le lien du menu peut porter un compteur (« À valider 3 … ») : le nom commence par « À valider ».
+    await menu(page).getByRole("link", { name: /^À valider/ }).click();
     await expect(page).toHaveURL(/\/inspections\/defauts\/validation$/);
-    await expect(page.getByRole("tab", { name: /^Relevés terrain à valider/ })).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByRole("heading", { level: 1, name: "Relevés terrain à valider" })).toBeVisible();
-    // Chaque onglet de l'espace est a un clic : les portions, puis retour.
-    await page.getByRole("tab", { name: /^Portions à valider/ }).click();
+    const pages = pagesEspace(page, "À valider");
+    await expect(pages.getByRole("link", { name: /^Relevés terrain à valider/ })).toHaveAttribute("aria-current", "page");
+    await expect(contenu(page).getByRole("heading", { level: 1, name: "Relevés terrain à valider", exact: true })).toBeVisible();
+    // Chaque page de l'espace est a un clic : les portions.
+    await pages.getByRole("link", { name: /^Portions à valider/ }).click();
     await expect(page).toHaveURL(/\/portions\/validation$/);
-    await expect(page.getByRole("link", { name: /^À valider/ })).toHaveAttribute("aria-current", "page");
+    await expect(menu(page).getByRole("link", { name: /^À valider/ })).toHaveAttribute("aria-current", "page");
+    // Le fil d'Ariane ramene a l'entree de l'espace.
+    await expect(filAriane(page).getByRole("link", { name: "À valider", exact: true })).toHaveAttribute("href", "/inspections/defauts/validation");
   });
 
-  test("INSPECTEUR : connexion, accueil du mode terrain, Enregistrer en roulant ; replier le menu ne demonte pas la page", async ({ ouvrirProfil, run }) => {
-    const { page } = await ouvrirProfil();
+  test("INSPECTEUR : connexion, accueil du mode terrain, Enregistrer en roulant ; ni la coupure du reseau ni le repli du menu ne demontent la page", async ({ ouvrirProfil, run }) => {
+    const { page, context } = await ouvrirProfil();
     await seConnecter(page, run.comptes.agentA);
     await expect(page).toHaveURL(/\/terrain$/);
-    await expect(page.getByRole("heading", { level: 1, name: "Mode terrain" })).toBeVisible();
+    await expect(contenu(page).getByRole("heading", { level: 1, name: "Mode terrain", exact: true })).toBeVisible();
     for (const tuile of ["Inspecter ici", "Enregistrer en roulant", "Qualifier ma portion", "Mes envois"]) {
-      const lien = page.getByRole("link", { name: new RegExp(`^${tuile}`) });
+      const lien = contenu(page).getByRole("link", { name: new RegExp(`^${tuile}`) });
       await expect(lien).toBeVisible();
       expect((await lien.boundingBox())!.height).toBeGreaterThanOrEqual(96);
     }
@@ -68,16 +81,24 @@ test.describe("navigation par espaces", () => {
     await expect(page).toHaveURL(/\/$/);
     await page.goto("/terrain");
 
-    await page.getByRole("link", { name: /^Enregistrer en roulant/ }).click();
+    await contenu(page).getByRole("link", { name: /^Enregistrer en roulant/ }).click();
     await expect(page).toHaveURL(/\/inspections\/releve\/enregistrer$/);
     // Ecran de la file locale : creation (ou saisie) du code PIN, comme a chaque premiere ouverture sur l'appareil.
     await passerLePin(page, run.comptes.agentA);
-    await expect(page.getByRole("heading", { name: "Enregistrer un relevé en roulant" })).toBeVisible();
-    // Marqueur pose sur le noeud de la page : s'il survit au repli du menu, la page n'a pas ete demontee.
-    await page.getByRole("heading", { name: "Enregistrer un relevé en roulant" }).evaluate((h) => { (h as HTMLElement).dataset.temoin = "1"; });
-    await page.getByRole("button", { name: "Réduire le menu" }).click();
-    await page.getByRole("button", { name: "Déplier le menu" }).click();
+    const titre = contenu(page).getByRole("heading", { name: "Enregistrer un relevé en roulant", exact: true });
+    await expect(titre).toBeVisible();
+    // Temoin pose sur le noeud de la page : un demontage le ferait disparaitre (React recree le noeud).
+    await titre.evaluate((h) => { (h as HTMLElement).dataset.temoin = "1"; });
+    // Revue m3 : le repli du menu seul ne prouvait rien (etat local du menu). On fait aussi ce qui re-rend toute la coquille :
+    // coupure du reseau (bandeaux, cloche et compteurs coupes, AppLayout re-rendu), puis retour du reseau.
+    await coupureReseau(context, page);
     await expect(page.locator('[data-temoin="1"]')).toHaveCount(1);
-    await expect(page.getByRole("link", { name: "Mode terrain" })).toHaveAttribute("href", "/terrain");
+    await page.getByRole("button", { name: "Réduire le menu", exact: true }).click();
+    await page.getByRole("button", { name: "Déplier le menu", exact: true }).click();
+    await retablirReseau(context, page);
+    await expect(page.locator('[data-temoin="1"]')).toHaveCount(1);
+    // Le fil d'Ariane ramene a l'accueil du mode terrain ; le menu porte « Passer en mode terrain » (noms distincts, zones distinctes).
+    await expect(filAriane(page).getByRole("link", { name: "Mode terrain", exact: true })).toHaveAttribute("href", "/terrain");
+    await expect(menu(page).getByRole("link", { name: "Passer en mode terrain", exact: true })).toHaveAttribute("aria-current", "page");
   });
 });

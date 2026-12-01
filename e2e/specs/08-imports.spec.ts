@@ -455,7 +455,10 @@ test.describe("lots d'import : droits", () => {
     // navigation). L'agent ouvre cet espace (sa page « Portions à valider » lui est ouverte) : l'onglet n'y figure pas.
     await page.goto("/portions/validation");
     await expect(page.getByRole("heading", { name: "Recevoir un lot de données" })).toHaveCount(0);
-    await expect(page.getByRole("tab", { name: "Imports de données" })).toHaveCount(0);
+    // Pour un agent, « À valider » n'a qu'une page (les portions) : pas de barre des pages. Si le filtre de role cassait, la barre
+    // apparaitrait avec ce lien.
+    await expect(page.getByRole("navigation", { name: "Pages de l'espace À valider", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Imports de données", exact: true })).toHaveCount(0);
     await expect(page.getByRole("link", { name: /Imports de données|Lots d'import/ })).toHaveCount(0);
     await page.goto("/imports");
     // La route est reservee a ADMIN et GESTIONNAIRE : l'application renvoie vers l'accueil, le formulaire n'apparait pas.
@@ -475,9 +478,10 @@ test.describe("lots d'import : droits", () => {
       const { page } = await ouvrirProfil();
       await seConnecter(page, run.comptes[nom]);
       // Menu « À valider », puis onglet « Imports de données » (ex-« Lots d'import »).
-      await page.getByRole("link", { name: /^À valider/ }).click();
-      await expect(page.getByRole("tab", { name: "Imports de données" })).toBeVisible();
-      await page.getByRole("tab", { name: "Imports de données" }).click();
+      await page.getByRole("navigation", { name: "Menu principal" }).getByRole("link", { name: /^À valider/ }).click();
+      const pages = page.getByRole("navigation", { name: "Pages de l'espace À valider", exact: true });
+      await expect(pages.getByRole("link", { name: "Imports de données", exact: true })).toBeVisible();
+      await pages.getByRole("link", { name: "Imports de données", exact: true }).click();
       await expect(page).toHaveURL(/\/imports/);
       await expect(page.getByRole("heading", { name: "Recevoir un lot de données" })).toBeVisible();
       const jeton = await jetonDe(run.comptes[nom], testInfo, `10.77.2.${nom === "admin" ? 1 : 2}`);

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { violationsAccessibilite } from "../../test/accessibilite";
 import { rendreA } from "../../test/rendreMenu";
 
@@ -21,16 +21,22 @@ import { FilAriane } from "./FilAriane";
 import { MODULES } from "../../lib/modules";
 
 const TOUS_MODULES = MODULES.map((m) => m.key);
-const onglets = () => screen.queryAllByRole("tab").map((t) => t.textContent);
-const selectionnes = () => screen.getAllByRole("tab").filter((t) => t.getAttribute("aria-selected") === "true").map((t) => t.textContent);
+// Barre des pages de l'espace : une navigation (revue m4), ses liens, et celui marque page courante.
+const barre = () => screen.queryByRole("navigation", { name: /^Pages de l'espace/ });
+const lien = (nom: string) => within(barre()!).getByRole("link", { name: nom });
+const onglets = () => (barre() ? within(barre()!).getAllByRole("link").map((t) => t.textContent) : []);
+const selectionnes = () => within(barre()!).getAllByRole("link").filter((t) => t.getAttribute("aria-current") === "page").map((t) => t.textContent);
 
 describe("EspaceOnglets : quels onglets, lequel est selectionne", () => {
   it("Travaux et budget pour un ADMIN : les sept pages, dans l'ordre, chacune vers sa route", () => {
     h.user = { id: "u", role: "ADMIN", modulesAutorises: [] };
     rendreA(<EspaceOnglets />, "/programmation/moteur");
-    expect(screen.getByRole("tablist", { name: "Pages de l'espace Travaux et budget" })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Pages de l'espace Travaux et budget" })).toBeInTheDocument();
+    // Plus de role « tab » : ces liens changent de page, ce ne sont pas des onglets ARIA (revue m4).
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.queryAllByRole("tab")).toHaveLength(0);
     expect(onglets()).toEqual(["Chantiers", "Ordres de travaux", "Marchés", "Programmation", "Priorités d'entretien", "Scénarios budgétaires", "Projets de voirie"]);
-    expect(screen.getByRole("tab", { name: "Scénarios budgétaires" })).toHaveAttribute("href", "/programmation/moteur");
+    expect(lien("Scénarios budgétaires")).toHaveAttribute("href", "/programmation/moteur");
     expect(selectionnes()).toEqual(["Scénarios budgétaires"]);
   });
 
@@ -46,7 +52,7 @@ describe("EspaceOnglets : quels onglets, lequel est selectionne", () => {
     h.user = { id: "u", role: "ADMIN", modulesAutorises: [] };
     rendreA(<EspaceOnglets />, chemin);
     expect(selectionnes()).toEqual([onglet]);
-    expect(screen.getByRole("tab", { name: onglet })).toHaveAttribute("aria-current", "page");
+    expect(lien(onglet)).toHaveAttribute("aria-current", "page");
   });
 
   it("un GESTIONNAIRE voit les six onglets de « À valider » ; un INSPECTEUR n'y voit que les portions, donc pas de barre", () => {
@@ -56,9 +62,9 @@ describe("EspaceOnglets : quels onglets, lequel est selectionne", () => {
     unmount();
     h.user = { id: "u", role: "INSPECTEUR", modulesAutorises: TOUS_MODULES };
     rendreA(<EspaceOnglets />, "/portions/validation");
-    expect(screen.queryByRole("tablist")).toBeNull();
-    expect(screen.queryByRole("tab", { name: "Imports de données" })).toBeNull();
-    expect(screen.queryByRole("tab", { name: "Mises à jour à valider" })).toBeNull();
+    expect(barre()).toBeNull();
+    expect(screen.queryByRole("link", { name: "Imports de données" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Mises à jour à valider" })).toBeNull();
   });
 
   it("un onglet dont le module est refuse n'apparait pas (Images satellite sans le module teledetection)", () => {
@@ -78,7 +84,7 @@ describe("EspaceOnglets : quels onglets, lequel est selectionne", () => {
     h.user = { id: "u", role: "ADMIN", modulesAutorises: [] };
     for (const chemin of ["/geoportail", "/terrain", "/inspections/terrain", "/inspections/releve/enregistrer", "/alertes", "/securite"]) {
       const { unmount } = rendreA(<EspaceOnglets />, chemin);
-      expect(screen.queryByRole("tablist"), chemin).toBeNull();
+      expect(barre(), chemin).toBeNull();
       unmount();
     }
   });
@@ -86,17 +92,18 @@ describe("EspaceOnglets : quels onglets, lequel est selectionne", () => {
   it("chaque onglet porte en infobulle la phrase du glossaire", () => {
     h.user = { id: "u", role: "ADMIN", modulesAutorises: [] };
     rendreA(<EspaceOnglets />, "/control-tower");
-    expect(screen.getByRole("tab", { name: "Synthèse d'exploitation" }).getAttribute("title")).toMatch(/périmètre/);
+    expect(lien("Synthèse d'exploitation").getAttribute("title")).toMatch(/périmètre/);
   });
 });
 
 describe("EspaceOnglets : clavier", () => {
-  it("un seul onglet dans l'ordre de tabulation ; fleches, Debut et Fin deplacent le focus sans changer de page", () => {
+  it("chaque lien est atteignable par Tab ; fleches, Debut et Fin deplacent le focus sans changer de page", () => {
     h.user = { id: "u", role: "ADMIN", modulesAutorises: [] };
     rendreA(<EspaceOnglets />, "/marches");
-    const tabs = screen.getAllByRole("tab");
-    expect(tabs.filter((t) => t.tabIndex === 0).map((t) => t.textContent)).toEqual(["Marchés"]);
-    const marches = screen.getByRole("tab", { name: "Marchés" });
+    const liens = within(barre()!).getAllByRole("link");
+    // Chaque lien est dans l'ordre de tabulation (motif navigation, pas d'index mobile).
+    expect(liens.every((t) => t.tabIndex === 0)).toBe(true);
+    const marches = lien("Marchés");
     marches.focus();
     fireEvent.keyDown(marches, { key: "ArrowRight" });
     expect(document.activeElement).toHaveTextContent("Programmation");
@@ -112,6 +119,16 @@ describe("EspaceOnglets : clavier", () => {
     expect(document.activeElement).toHaveTextContent("Projets de voirie");
     // Le focus a bouge, la selection non : aucune navigation.
     expect(selectionnes()).toEqual(["Marchés"]);
+  });
+
+  it("l'anneau de focus n'est pas rogne par le defilement horizontal : marge interieure autour des liens", () => {
+    h.user = { id: "u", role: "ADMIN", modulesAutorises: [] };
+    rendreA(<EspaceOnglets />, "/marches");
+    const liste = within(barre()!).getByRole("list");
+    expect(liste.className).toMatch(/overflow-x-auto/);
+    // 4 px en haut, a gauche, a droite (p-1) ; en bas, chaque element porte pb-1 : l'anneau (2 px + decalage 2 px) tient dedans.
+    expect(liste.className).toMatch(/(^|\s)p-1(\s|$)/);
+    for (const li of within(liste).getAllByRole("listitem")) expect(li.className).toMatch(/pb-1/);
   });
 
   it("passe axe", async () => {
