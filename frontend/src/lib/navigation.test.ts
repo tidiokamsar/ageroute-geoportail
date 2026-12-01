@@ -11,7 +11,7 @@ import type { Role } from "../types";
 
 /**
  * Navigation declarative (chantier « Simplification de la navigation »). Ce que ces tests defendent :
- *   - EXHAUSTIVITE : chacune des 48 entrees de l'ancien menu (Sidebar.tsx au commit 8347ef1, 45 liens en 6 sections plus 3 liens
+ *   - EXHAUSTIVITE : chacune des 48 entrees de l'ancien menu (Sidebar.tsx au base release/vague3-terrain, 45 liens en 6 sections plus 3 liens
  *     d'administration ; le cahier en annoncait 41) reste atteignable depuis la nouvelle navigation ;
  *   - AUCUNE URL CHANGEE : les routes de App.tsx sont celles d'avant, plus `/terrain` et rien d'autre ;
  *   - AUCUN DROIT INVENTE : chaque onglet porte exactement la garde de sa route dans App.tsx (lue dans le fichier) ;
@@ -21,7 +21,7 @@ import type { Role } from "../types";
 const FRONT = path.resolve(__dirname, "../..");
 const SOURCE_APP = fs.readFileSync(path.join(FRONT, "src/App.tsx"), "utf8");
 
-/** L'ancien menu, fige tel qu'il etait au depart du chantier (commit 8347ef1, frontend/src/components/layout/Sidebar.tsx). */
+/** L'ancien menu, fige tel qu'il etait au depart du chantier (base release/vague3-terrain, frontend/src/components/layout/Sidebar.tsx). */
 const ANCIEN_MENU: readonly [string, string][] = [
   ["/", "Tableau de bord"], ["/control-tower", "Control Tower"], ["/geoportail", "Géoportail"], ["/alertes", "Alertes"],
   ["/rapports", "Rapports"], ["/rapports/bailleur", "Rapport bailleur"], ["/decision", "Aide à la décision"],
@@ -44,7 +44,7 @@ const ANCIEN_MENU: readonly [string, string][] = [
   ["/utilisateurs", "Utilisateurs"], ["/administration", "Paramètres"], ["/gouvernance", "Validateurs"],
 ];
 
-/** Les `path` de App.tsx au depart du chantier (commit 8347ef1), tries. La route `index` (« / ») n'a pas d'attribut `path`. */
+/** Les `path` de App.tsx au depart du chantier (base release/vague3-terrain), tries. La route `index` (« / ») n'a pas d'attribut `path`. */
 const PATHS_AVANT = [
   "administration", "administration/baremes", "alertes", "carte", "chantiers", "control-tower", "decision", "documents",
   "embed/carte", "exploitation/info-route", "exploitation/main-courante", "exploitation/patrouilles", "geoportail", "gouvernance", "imports",
