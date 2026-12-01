@@ -71,7 +71,7 @@ describe("image", () => {
   it("uniforme : tous les pixels égaux à 2 près ; une image sombre mais texturée n'est pas uniforme", () => {
     const noir = new Uint8ClampedArray(16 * 16 * 4).fill(0);
     expect(imageUniforme(noir)).toBe(true);
-    const nuit = noir.map((v, i) => (i % 4 === 3 ? 255 : (i * 7) % 23));
+    const nuit = noir.map((_v, i) => (i % 4 === 3 ? 255 : (i * 7) % 23));
     expect(imageUniforme(nuit)).toBe(false);
   });
   it("réduite à 1 280 px au plus, proportions gardées, jamais agrandie", () => {

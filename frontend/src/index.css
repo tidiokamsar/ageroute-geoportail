@@ -141,8 +141,8 @@ aside :is(a[href], button, input, select, textarea, [role="button"], [tabindex]:
 }
 .mode-route button,
 .mode-route [role="button"],
-.mode-route a.bouton,
-.mode-route label[for],
+.mode-route a,
+.mode-route label,
 .mode-route select,
 .mode-route input[type="text"],
 .mode-route input[type="number"],
@@ -155,6 +155,17 @@ aside :is(a[href], button, input, select, textarea, [role="button"], [tabindex]:
   color: #000000;
   background-color: #ffffff;
   border: 2px solid #000000;
+}
+/* Un survol (Tailwind `hover:`) ne doit pas changer le fond sous un texte noir : le contraste de 7:1 tient aussi au doigt. */
+.mode-route button:hover,
+.mode-route [role="button"]:hover {
+  color: #000000;
+  background-color: #ffffff;
+}
+.mode-route a {
+  display: inline-flex;
+  align-items: center;
+  color: #000000;
 }
 .mode-route button:disabled {
   color: #000000;
@@ -172,7 +183,8 @@ aside :is(a[href], button, input, select, textarea, [role="button"], [tabindex]:
 .mode-route .text-amber-900 {
   color: #000000;
 }
-.mode-route .barre-pouce button {
+.mode-route .barre-pouce button,
+.mode-route .barre-pouce button:hover {
   background-color: #ffd400;
   font-weight: 700;
 }

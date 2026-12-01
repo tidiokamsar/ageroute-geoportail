@@ -80,9 +80,13 @@ export function CaptureTerrainPanneau(p: Props) {
   });
   const secousses = useSecousses(p.position ? { tMs: p.position.tMs, lat: p.position.lat, lon: p.position.lon, precisionM: p.position.precisionM, vitesseKmH: p.position.vitesseKmH } : null);
 
-  // --- Note vocale à un point.
+  // --- Note vocale à un point. Les props sont lues par une référence : l'écran hôte reconstruit la position à chaque rendu, et une
+  // fonction qui en dépendrait changerait d'identité à chaque fois (boucle de rendus avec l'écran hôte via `surActions`).
   const [erreurNote, setErreurNote] = useState<string | null>(null);
+  const propsRef = useRef(p);
+  propsRef.current = p;
   const enregistrerNote = useCallback(async (note: NoteEnregistree) => {
+    const p = propsRef.current;
     setErreurNote(null);
     const v = verdictNote({ octets: note.blob.size, dureeMs: note.dureeMs });
     if (!v.ok) { setErreurNote(v.message); return; }
@@ -100,12 +104,13 @@ export function CaptureTerrainPanneau(p: Props) {
     } catch (e) {
       setErreurNote(messageStockageLocal(e, "enregistrer") ?? "La note vocale n'a pas pu être conservée sur ce téléphone.");
     }
-  }, [p.userId, p.position, p.missionId, p.tronconId, p.rattachement]);
+  }, []);
   const note = useNoteVocale((n) => { void enregistrerNote(n); });
+  const { etat: etatNote, arreter: arreterNote, demarrer: demarrerNote } = note;
   const basculerNote = useCallback(() => {
-    if (note.etat === "ENREGISTRE") void note.arreter().then((n) => { if (n) void enregistrerNote(n); });
-    else if (note.etat === "PRET" || note.etat === "REFUSE") void note.demarrer();
-  }, [note, enregistrerNote]);
+    if (etatNote === "ENREGISTRE") void arreterNote().then((n) => { if (n) void enregistrerNote(n); });
+    else if (etatNote === "PRET" || etatNote === "REFUSE") void demarrerNote();
+  }, [etatNote, arreterNote, demarrerNote, enregistrerNote]);
 
   // --- Ouvrage à l'approche (pack G1 seulement : état OFFICIEL).
   const approche = useRef<EtatApproche>(APPROCHE_INITIALE);

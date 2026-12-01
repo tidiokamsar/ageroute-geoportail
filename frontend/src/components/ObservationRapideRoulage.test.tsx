@@ -213,3 +213,44 @@ describe("observation rapide : photo facultative", () => {
   });
 });
 
+
+describe("note vocale jointe (lot G2)", () => {
+  class FauxEnregistreur {
+    static isTypeSupported = (t: string) => t.startsWith("audio/webm");
+    private ecouteurs: Record<string, Array<(e: unknown) => void>> = {};
+    constructor(public flux: unknown, public options: { mimeType: string }) {}
+    addEventListener(nom: string, f: (e: unknown) => void) { (this.ecouteurs[nom] ??= []).push(f); }
+    start() { /* rien */ }
+    stop() {
+      for (const f of this.ecouteurs.dataavailable ?? []) f({ data: new Blob([new Uint8Array(2000)], { type: "audio/webm" }) });
+      for (const f of this.ecouteurs.stop ?? []) f({});
+    }
+  }
+  beforeEach(() => {
+    Object.defineProperty(window, "MediaRecorder", { configurable: true, value: FauxEnregistreur });
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: vi.fn(async () => ({ getTracks: () => [{ stop: vi.fn() }] })) } });
+  });
+
+  it("non proposée par défaut (écran hôte qui ne la demande pas, ou rôle qui ne saisit pas)", async () => {
+    rendre();
+    fireEvent.click(screen.getByRole("button", { name: "Dégradation" }));
+    expect(screen.queryByRole("button", { name: /Note vocale/ })).not.toBeInTheDocument();
+  });
+
+  it("demandée : enregistrée puis jointe comme média AUDIO de l'observation", async () => {
+    const now = vi.spyOn(Date, "now");
+    now.mockReturnValue(1_000_000);
+    rendre({ noteVocale: true });
+    fireEvent.click(screen.getByRole("button", { name: "Dégradation" }));
+    fireEvent.click(screen.getByRole("button", { name: /Note vocale/ }));
+    const arreter = await screen.findByRole("button", { name: /Arrêter la note/ });
+    now.mockReturnValue(1_004_000);
+    fireEvent.click(arreter);
+    expect(await screen.findByText(/0 photo\(s\) et 1 note\(s\) vocale\(s\) jointe\(s\)/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Forte" }));
+    await waitFor(() => expect(h.appels).toHaveLength(1));
+    const photos = (h.appels[0].saisie as { photos: Array<Record<string, unknown>> }).photos;
+    expect(photos[0]).toMatchObject({ nature: "AUDIO", dureeMs: 4000 });
+    now.mockRestore();
+  });
+});

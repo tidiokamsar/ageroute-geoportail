@@ -44,14 +44,14 @@ interface Props {
   tronconLibelle?: string | null;
   /** Observations rapides déjà enregistrées pendant cette session (compteur d'écran). */
   onEnregistree?: () => void;
-  /** Lot G2 : la note vocale n'est proposée qu'aux rôles qui saisissent. Absent : proposée (comportement de l'écran hôte). */
+  /** Lot G2 : note vocale proposée seulement si l'écran hôte le demande (rôle qui saisit, écran de roulage). Absent : non proposée. */
   noteVocale?: boolean;
 }
 
 /** Au-delà, la position est dite ancienne dans la description. */
 export const AGE_POSITION_ANCIENNE_MS = 15_000;
 
-export function ObservationRapideRoulage({ position, userId, sessionId, missionId, rattachement, tronconLibelle, onEnregistree, noteVocale = true }: Props) {
+export function ObservationRapideRoulage({ position, userId, sessionId, missionId, rattachement, tronconLibelle, onEnregistree, noteVocale = false }: Props) {
   const [type, setType] = useState<TypeObservation | null>(null);
   const [enCours, setEnCours] = useState(false);
   const [nombre, setNombre] = useState(0);

@@ -107,7 +107,7 @@ test("3. mode route : commandes d'au moins 64 px, gardé après un rechargement,
 
   await page.getByRole("button", { name: /Mode route/ }).click();
   await expect(page.getByRole("button", { name: "Quitter le mode route" })).toHaveAttribute("aria-pressed", "true");
-  const hauteurs = await page.locator(".mode-route button:visible").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
+  const hauteurs = await page.locator(".mode-route button:visible, .mode-route label:visible, .mode-route a:visible").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
   expect(hauteurs.length).toBeGreaterThan(3);
   for (const hauteur of hauteurs) expect(hauteur).toBeGreaterThanOrEqual(64);
   // Aucune information retirée : les mêmes titres restent affichés.

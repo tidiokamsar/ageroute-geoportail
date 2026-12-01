@@ -65,7 +65,8 @@ import { CLE_MODE_ROUTE } from "../capture/modeRoute";
  *
  * CE QU'IL NE FAIT PAS, ET QUE LA PAGE DIT : il ne tourne qu'au PREMIER PLAN avec l'ecran ALLUME (limite du
  * navigateur : l'application native, hors de portee ici, n'a pas cette limite) ; il ne mesure ni l'IRI ni
- * l'etat de la chaussee ; il ne prend pas de photo. Rien n'a ete mesure sur un vrai telephone : la latence du
+ * l'etat de la chaussee. CAPTURE (lot G2, docs/terrain/CONTRAT-CAPTURE-TERRAIN.md) : photos automatiques tous les N metres (jamais un
+ * constat), secousses par section (indicatif, jamais envoye), note vocale, ouvrage a l'approche, et le mode route (gros boutons). Rien n'a ete mesure sur un vrai telephone : la latence du
  * geste, la precision en roulant et la tenue de l'ecran restent a verifier (docs/roulage/COLLECTE-ROULAGE.md).
  */
 
