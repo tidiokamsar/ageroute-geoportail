@@ -4,7 +4,7 @@ import { AlertTriangle, CloudRain, Maximize2, Minimize2, Radio, ShieldAlert, Use
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { titre } from "../lib/glossaire";
-import { PageEspace } from "../components/layout/PageEspace";
+import { BadgeEtat, PageEspace } from "../components/layout/PageEspace";
 import { InfoMethodologie } from "../components/InfoMethodologie";
 import { Button } from "../components/ui/Button";
 
@@ -118,6 +118,9 @@ export function CelluleVeillePage() {
               Mode normal{data.mode.declare ? "" : " (aucun mode déclaré)"}
             </span>
           )}
+          {/* Revue M3 : la mention conditionne un geste (appeler l'astreinte) ; badge compact DANS le bloc, donc visible aussi en
+              mode mural, ou le tiroir « À propos de ces chiffres » est hors d'atteinte. Le detail reste dans le tiroir. */}
+          <BadgeEtat>Aucune notification envoyée : les escalades sont seulement affichées</BadgeEtat>
           {data.mode.declare && data.mode.declarePar && (
             <span className="text-sm text-gray-600">
               déclaré par {data.mode.declarePar.nomComplet}{data.mode.motif ? ` — ${data.mode.motif}` : ""}
