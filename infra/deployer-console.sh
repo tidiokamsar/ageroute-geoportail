@@ -53,7 +53,7 @@ ARCHIVE_LOCALE="${3:-}"
 # Le conteneur GDAL (infra/geoconv) n'est PAS deploye : aucun fichier de production ne le reference.
 # Rappel : deux couples d'horodatages identiques (20261027100000, 20261027110000) se rejouent dans l'ordre alphabetique du nom de dossier.
 # A REVERIFIER le jour du deploiement : si la production a change depuis le 30/11, ce nombre est faux et le script s'arrete a l'etape 5.
-ATTENDUES_EN_ATTENTE=9
+ATTENDUES_EN_ATTENTE=0
 # Seuil de disque libre en %. Defaut 15. L'operateur peut le passer consciemment
 # (ex. SEUIL_DISQUE=13) quand il a verifie le besoin transient du build (~1,6 Go :
 # dump, code-avant, couches d'image) et que l'arrondi de df arrete a tort.
