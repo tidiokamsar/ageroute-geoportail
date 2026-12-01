@@ -38,6 +38,19 @@ export const schemaRattachement = z.object({
 
 export type RattachementLocal = z.infer<typeof schemaRattachement>;
 
+/**
+ * Lot G2 (« capture sur le telephone »), EXTENSION ADDITIVE : la nature de capture d'une observation. Contrat :
+ * docs/terrain/CONTRAT-CAPTURE-TERRAIN.md, section 8.1. FACULTATIF et seulement a la creation : sans lui, la charge est celle d'avant.
+ * `PHOTOS_AUTO` : l'observation ne fait que porter un LOT DE PHOTOS AUTOMATIQUES prises en roulant. Ce n'est pas un constat : ni type
+ * qualifie, ni gravite (refuse ici, et la base le refuse aussi).
+ */
+export const NATURES_CAPTURE = ["PHOTOS_AUTO"] as const;
+export type NatureCapture = (typeof NATURES_CAPTURE)[number];
+export const schemaCapture = z.object({ nature: z.enum(NATURES_CAPTURE) }).strict();
+
+/** Roles qui peuvent ecrire une capture du lot G2 (lot de photos automatiques, note vocale). Contrat G2, section 2. */
+export const ROLES_CAPTURE: readonly string[] = ["ADMIN", "GESTIONNAIRE", "INSPECTEUR"];
+
 const creationObservation = champsObservation.extend({
   type: z.enum([
     "DEGRADATION", "CHAUSSEE", "ASSAINISSEMENT", "SIGNALISATION", "OUVRAGE",
@@ -45,7 +58,11 @@ const creationObservation = champsObservation.extend({
   ]),
   observeA: z.string().datetime(),
   rattachement: schemaRattachement.optional(),
+  capture: schemaCapture.optional(),
 }).superRefine((v, ctx) => {
+  // Une photo n'est jamais un constat : un lot de photos automatiques ne porte ni type qualifie ni gravite.
+  if (v.capture && v.type !== "AUTRE") ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["type"], message: "un lot de photos automatiques est de type AUTRE" });
+  if (v.capture && v.gravite != null) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["gravite"], message: "un lot de photos automatiques n'a pas de gravite" });
   if (!v.rattachement) return;
   // Le troncon propose est UN : celui du bloc et celui de l'observation ne peuvent pas diverger.
   if (v.tronconId !== v.rattachement.tronconId) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["rattachement", "tronconId"], message: "tronconId incoherent" });

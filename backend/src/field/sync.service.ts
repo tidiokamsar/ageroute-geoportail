@@ -4,7 +4,7 @@ import { appliquerPortionSync, refusDefinitif } from "./portions.sync";
 import { deriveGeomFromTroncon, deriveGeomFromTronconAbscisse, setPointGeom, synchroniserGeomObservation } from "../lib/geo";
 import { logAuditTransactionnelle } from "../utils/audit";
 import { preparerDefautSync, type PreparationDefautSync } from "./defauts.sync";
-import { preparerPayloadObservationSync, schemaRattachement } from "./observation-sync-payload";
+import { preparerPayloadObservationSync, ROLES_CAPTURE, schemaCapture, schemaRattachement } from "./observation-sync-payload";
 import { arbitrageEnregistre, arbitrerRattachement, champsArbitresModifies, type Arbitrage } from "../terrain-direct/rattachement";
 import { ecrireEmprise } from "./defauts.emprise";
 import { decider, delaiAvantReessai, type Decision, type OperationEntrante } from "./sync";
@@ -630,6 +630,21 @@ async function appliquerUneFois(
       }
     }
 
+    /**
+     * UN LOT DE PHOTOS AUTOMATIQUES NE DEVIENT PAS UN CONSTAT PAR UNE MODIFICATION (contrat G2, section 8.3). Une operation `UPDATE` qui
+     * pose une gravite ou un autre type que AUTRE sur un lot `PHOTOS_AUTO` est refusee ICI, avant les branches de conflit (un conflit
+     * porterait sinon une gravite que la base refuserait a l'arbitrage). Refus definitif, trace sans contenu. La base le refuse aussi.
+     */
+    if (op.entityType === "Observation" && op.operation === "UPDATE" && (decision.action === "APPLIQUER" || decision.action === "CONFLIT")) {
+      // Comme pour l'arbitrage G1 : seule une observation de ce compte, non supprimee ; les autres suivent les regles d'avant.
+      const lot = await tx.observation.findUnique({ where: { id: op.entityId }, select: { natureCapture: true, agentId: true, deletedAt: true } });
+      if (lot && !lot.deletedAt && lot.agentId === contexte.userId && lot.natureCapture === "PHOTOS_AUTO" && devientConstat(op.payload)) {
+        const motif = "CAPTURE_AUTO_NON_CONSTAT";
+        await trace("REJETE", { derniereErreur: motif }, { redacted: true });
+        return { operationId: op.operationId, statut: "REJETE" as const, motif };
+      }
+    }
+
     if (decision.action === "CONFLIT" && op.entityType === "MiseAJourTerrain") {
       /**
        * PAS DE CONFLIT POUR UNE PROPOSITION (revue F1, M6). Une proposition ne se modifie pas et `sync/resolve` ne sait pas arbitrer ce
@@ -684,7 +699,23 @@ async function appliquerUneFois(
           }
         }
         // `rattachement` (lot G1) n'est pas une colonne : c'est ce que le telephone PROPOSE. Il sort de la charge avant l'ecriture.
-        const { rattachement: rattachementBrut, ...observationPayload } = op.payload as Record<string, unknown>;
+        // `capture` (lot G2) non plus : il devient la colonne `natureCapture`, apres le controle du role.
+        const { rattachement: rattachementBrut, capture: captureBrute, ...observationPayload } = op.payload as Record<string, unknown>;
+        const capture = captureBrute === undefined ? null : schemaCapture.safeParse(captureBrute);
+        if (capture?.success) {
+          /**
+           * UN LOT DE PHOTOS AUTOMATIQUES EXIGE UN ROLE QUI ECRIT (contrat G2, sections 2 et 8.1). La decision D-C1-6 (un LECTEUR dote du
+           * module `inspections` ecrit en collecte V2) n'est pas changee ici pour les observations ordinaires ; elle l'est pour ce que G2
+           * ajoute. Refus DEFINITIF : rejouer la meme charge avec le meme compte donnerait le meme verdict.
+           */
+          const compte = await tx.user.findUnique({ where: { id: contexte.userId }, select: { role: true } });
+          if (!compte || !ROLES_CAPTURE.includes(compte.role)) {
+            const motif = "CAPTURE_REFUSEE:ROLE_INSUFFISANT";
+            await trace("REJETE", { derniereErreur: motif }, { redacted: true });
+            return { operationId: op.operationId, statut: "REJETE" as const, motif };
+          }
+          observationPayload.natureCapture = capture.data.nature;
+        }
         if (typeof observationPayload.observeA === "string") {
           observationPayload.observeA = new Date(observationPayload.observeA);
         }
@@ -994,3 +1025,8 @@ export async function statutAppareil(appareilId: string) {
 
 /** Pour les tests : expose la decision sans rejouer la lecture. */
 export type { Decision };
+
+/** Vrai si une modification ferait d'un lot de photos automatiques un constat : une gravite, ou un type autre que AUTRE. */
+export function devientConstat(payload: Record<string, unknown>): boolean {
+  return (payload.gravite !== undefined && payload.gravite !== null) || (payload.type !== undefined && payload.type !== "AUTRE");
+}

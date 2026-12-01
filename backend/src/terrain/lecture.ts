@@ -139,7 +139,8 @@ interface Medias { n: number; mediaId: string | null; fichier: string | null }
 
 /**
  * Photos et propositions de mise a jour d'un lot de releves, en TROIS requetes au plus quel que soit le nombre de releves
- * (observations, defauts, propositions). Les inspections portent leurs photos dans la ligne.
+ * (observations, defauts, propositions). Les inspections portent leurs photos dans la ligne. Seuls les medias `PHOTO` d'une observation
+ * sont des photos : une note vocale (lot G2, `AUDIO`) n'entre ni dans `nbPhotos` ni dans la vignette.
  */
 export async function enrichir(lignes: readonly LigneReleve[], options: { rattachement: "CONFIRME" | "A_CONFIRMER"; maintenant: Date; portee: Pick<Portee, "gestion" | "userId"> }): Promise<ReleveResume[]> {
   const idsObservations = [...new Set(lignes.flatMap((l) => (l.nature === "OBSERVATION" ? [l.id] : l.nature === "PORTION" && l.observationPhotosId ? [l.observationPhotosId] : [])))];
@@ -150,7 +151,7 @@ export async function enrichir(lignes: readonly LigneReleve[], options: { rattac
       SELECT m."observationId" AS "id", count(*)::int AS "n",
              (array_agg(m."id" ORDER BY m."createdAt", m."id"))[1] AS "mediaId",
              (array_agg(m."chemin" ORDER BY m."createdAt", m."id"))[1] AS "fichier"
-        FROM "medias_observation" m WHERE m."observationId" = ANY(${idsObservations}::text[]) GROUP BY m."observationId"`,
+        FROM "medias_observation" m WHERE m."observationId" = ANY(${idsObservations}::text[]) AND m."type" = 'PHOTO' GROUP BY m."observationId"`,
     idsDefauts.length === 0 ? [] : prisma.$queryRaw<Array<{ id: string } & Medias>>`
       SELECT m."defautId" AS "id", count(*)::int AS "n",
              (array_agg(m."id" ORDER BY m."createdAt", m."id"))[1] AS "mediaId",

@@ -1,11 +1,16 @@
 import { Router } from "express";
 import { existsSync } from "fs";
+import { extname } from "path";
 import { requireAuth } from "../../middleware/auth.middleware";
 import { prisma } from "../../lib/prisma";
 import { photoAbsolutePath } from "../../lib/photos";
 import { modulesAutorisesDe, moduleAutorise } from "../../lib/access";
 import type { ModuleKey } from "../../lib/modules";
 import { ApiError } from "../../middleware/error.middleware";
+import { EXTENSIONS_AUDIO } from "../../middleware/upload-audio.middleware";
+
+/** Lot G2 : une note vocale est servie avec SON type audio, fixe par le serveur a l'ecriture, pas deduit au hasard d'une table. */
+const TYPE_PAR_EXTENSION_AUDIO: Readonly<Record<string, string>> = Object.fromEntries(Object.entries(EXTENSIONS_AUDIO).map(([type, ext]) => [ext, type]));
 
 // P1-02 — Chaîne d'autorisation du service de fichiers photo.
 //
@@ -84,6 +89,8 @@ photosRouter.get("/:filename", async (req, res, next) => {
     const modules = await modulesAutorisesDe(req.user);
     if (!moduleAutorise(modules, module)) throw new ApiError(404, "Photo introuvable");
     if (!existsSync(absolute)) throw new ApiError(404, "Photo introuvable");
+    const typeAudio = TYPE_PAR_EXTENSION_AUDIO[extname(absolute).toLowerCase()];
+    if (typeAudio) res.type(typeAudio);
     res.sendFile(absolute);
   } catch (err) { next(err); }
 });

@@ -40,7 +40,11 @@ function bornes(o: OptionsBranche, constat: Prisma.Sql, id: Prisma.Sql): Prisma.
 
 const distance = (o: OptionsBranche) => o.distance ?? Prisma.sql`NULL::float8`;
 
-/** Les observations « conteneurs » d'un defaut sont exclues (NOT EXISTS) : le defaut les represente, les compter ferait compter DEUX FOIS le meme constat. */
+/**
+ * Les observations « conteneurs » d'un defaut sont exclues (NOT EXISTS) : le defaut les represente, les compter ferait compter DEUX FOIS le
+ * meme constat. Les lots de photos automatiques (lot G2, `natureCapture`) sont exclus aussi : une photo n'est jamais un constat, un lot
+ * ne devient ni le dernier releve d'un troncon, ni une epingle de la carte, ni un candidat a confirmer.
+ */
 export function brancheObservation(o: OptionsBranche): Prisma.Sql {
   return Prisma.sql`(SELECT 'OBSERVATION'::text AS "nature", o."id", o."observeA" AS "constateLe", o."createdAt" AS "ecritLe",
          o."agentId" AS "auteurId", u."nomComplet" AS "auteurNom", o."type"::text AS "libelle", o."gravite"::text AS "gravite",
@@ -53,7 +57,7 @@ export function brancheObservation(o: OptionsBranche): Prisma.Sql {
     LEFT JOIN "ouvrages" ou ON ou."id" = o."ouvrageId"
     LEFT JOIN "chantiers" ch ON ch."id" = o."chantierId"
     LEFT JOIN "missions" mi ON mi."id" = o."missionId"
-   WHERE o."deletedAt" IS NULL AND o."statut" NOT IN ('BROUILLON', 'REJETEE')
+   WHERE o."deletedAt" IS NULL AND o."statut" NOT IN ('BROUILLON', 'REJETEE') AND o."natureCapture" IS NULL
      AND NOT EXISTS (SELECT 1 FROM "defauts" dc WHERE dc."observationId" = o."id")
      AND ${o.ou}
    ${bornes(o, Prisma.sql`o."observeA"`, Prisma.sql`o."id"`)})`;
