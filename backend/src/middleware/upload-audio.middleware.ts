@@ -33,6 +33,25 @@ export function typeAudioNu(mimetype: string | undefined): string {
   return (mimetype ?? "").split(";")[0].trim().toLowerCase();
 }
 
+/**
+ * SIGNATURE DU CONTENU (revue du lot G2, mineur 1). Le type de la partie multipart est DECLARE par le client : la route lit aussi les
+ * premiers octets et refuse un contenu qui n'a pas la signature du type annonce (415 `FORMAT_AUDIO_REFUSE`). Signatures :
+ * WebM (EBML `1A 45 DF A3`), Ogg (`OggS`), MP4 (`ftyp` a l'octet 4), AAC (trame ADTS `FFF`, ou `ADIF`), MP3 (`ID3`, ou trame `FFE`).
+ * Ce n'est pas un decodage : un fichier a la bonne signature mais corrompu passe. La DUREE (120 s) n'est pas verifiee ici : elle
+ * l'est sur l'appareil seulement (contrat G2, 14.6) ; la taille (5 Mo) l'est par multer.
+ */
+export function signatureAudioValide(type: string, o: Uint8Array): boolean {
+  const ascii = (debut: number, texte: string) => texte.split("").every((c, i) => o[debut + i] === c.charCodeAt(0));
+  switch (typeAudioNu(type)) {
+    case "audio/webm": return o.length >= 4 && o[0] === 0x1a && o[1] === 0x45 && o[2] === 0xdf && o[3] === 0xa3;
+    case "audio/ogg": return o.length >= 4 && ascii(0, "OggS");
+    case "audio/mp4": return o.length >= 8 && ascii(4, "ftyp");
+    case "audio/aac": return o.length >= 4 && ((o[0] === 0xff && (o[1] & 0xf0) === 0xf0) || ascii(0, "ADIF"));
+    case "audio/mpeg": return o.length >= 3 && (ascii(0, "ID3") || (o[0] === 0xff && (o[1] & 0xe0) === 0xe0));
+    default: return false;
+  }
+}
+
 class FormatAudioRefuse extends Error {}
 
 const multerAudio = multer({

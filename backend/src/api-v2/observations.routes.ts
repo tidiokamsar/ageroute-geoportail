@@ -15,8 +15,8 @@ import { et, filtreRegionObservation, regionsVisibles } from "../territoire/terr
 import { requireRole } from "../middleware/rbac.middleware";
 import { apparier, type Appariement } from "../geo/appariement";
 import { uploadPhoto } from "../middleware/upload-photo.middleware";
-import { uploadAudio, typeAudioNu } from "../middleware/upload-audio.middleware";
-import { ROLES_CAPTURE } from "../field/observation-sync-payload";
+import { uploadAudio, typeAudioNu, signatureAudioValide } from "../middleware/upload-audio.middleware";
+import { ROLES_COLLECTE, estRoleCollecte } from "../field/observation-sync-payload";
 import { plafondPhotos } from "../middleware/quota-photos.middleware";
 import { photoAbsolutePath } from "../lib/photos";
 
@@ -343,8 +343,8 @@ observationsV2Router.post("/:id/photos", requireAuth, requireModuleAccess("inspe
       await supprimerTemporaire(fichier.path);
       return res.status(404).json({ message: "Observation introuvable." });
     }
-    // Lot G2 : ce qui est propre a la capture (lot de photos automatiques) exige un role qui ecrit. D-C1-6 reste inchangee ailleurs.
-    if (observation.natureCapture === "PHOTOS_AUTO" && !ROLES_CAPTURE.includes(user.role)) {
+    // Lot G2 : un lot de photos automatiques exige un role de collecte (liste fermee ; le LECTEUR en est depuis D-C1-6, 01/12/2026).
+    if (observation.natureCapture === "PHOTOS_AUTO" && !estRoleCollecte(user.role)) {
       await supprimerTemporaire(fichier.path);
       return res.status(403).json({ code: "ROLE_INSUFFISANT", message: "Rôle insuffisant pour ajouter des photos automatiques." });
     }
@@ -355,7 +355,8 @@ observationsV2Router.post("/:id/photos", requireAuth, requireModuleAccess("inspe
     if (existante) {
       await supprimerTemporaire(fichier.path);
       if (existante.observationId !== observation.id) {
-        return res.status(409).json({ message: "Cette photo est déjà rattachée à une autre preuve." });
+        // Code TYPE (revue G2, MOYEN 1) : c'est le seul 409 que le telephone lit comme « octets deja sauvegardes sur le serveur ».
+        return res.status(409).json({ code: "PHOTO_DEJA_RATTACHEE", message: "Cette photo est déjà rattachée à une autre preuve." });
       }
       return res.status(200).json(existante);
     }
@@ -388,7 +389,7 @@ observationsV2Router.post("/:id/photos", requireAuth, requireModuleAccess("inspe
     } catch (err) {
       await supprimerTemporaire(photoAbsolutePath(fichier.filename));
       if (typeof err === "object" && err !== null && "code" in err && (err as { code?: string }).code === "P2002") {
-        return res.status(409).json({ message: "Cette photo a déjà été enregistrée." });
+        return res.status(409).json({ code: "PHOTO_DEJA_RATTACHEE", message: "Cette photo a déjà été enregistrée." });
       }
       throw err;
     }
@@ -403,10 +404,11 @@ observationsV2Router.post("/:id/photos", requireAuth, requireModuleAccess("inspe
  *
  * Meme discipline que les photos (route ci-dessus) : envoyee APRES la creation de l'observation par `/sync/push`, plafond de medias par
  * objet et de disque AVANT l'ecriture, empreinte SHA-256 unique (un renvoi apres une reponse perdue rend la ligne existante, 200), un 404
- * identique pour « n'existe pas » et « n'est pas a vous », controle territorial, ecriture auditee. EN PLUS : le role (un LECTEUR n'ecrit
- * pas de note vocale), et un intergiciel qui n'accepte que l'audio et fixe l'extension. Aucune transcription : l'audio est conserve.
+ * identique pour « n'existe pas » et « n'est pas a vous », controle territorial, ecriture auditee. EN PLUS : un role de collecte (liste
+ * fermee ; le LECTEUR en est depuis D-C1-6, 01/12/2026), un intergiciel qui n'accepte que l'audio et fixe l'extension, et la signature du
+ * contenu. Aucune transcription : l'audio est conserve.
  */
-observationsV2Router.post("/:id/audio", requireAuth, requireModuleAccess("inspections"), requireRole("ADMIN", "GESTIONNAIRE", "INSPECTEUR"), territoireObservation, plafondPhotos(compterPhotosObservation), uploadAudio, async (req, res, next) => {
+observationsV2Router.post("/:id/audio", requireAuth, requireModuleAccess("inspections"), requireRole(...ROLES_COLLECTE), territoireObservation, plafondPhotos(compterPhotosObservation), uploadAudio, async (req, res, next) => {
   try {
     if (!req.user) return res.status(401).json({ message: "Authentification requise." });
     if (!req.file) return res.status(400).json({ code: "AUDIO_MANQUANT", message: "Note vocale manquante (champ « audio »)." });
@@ -434,6 +436,11 @@ observationsV2Router.post("/:id/audio", requireAuth, requireModuleAccess("inspec
     }
 
     const octets = await readFile(fichier.path);
+    // Le type annonce par le client ne suffit pas : le contenu doit en porter la signature (revue G2, mineur 1).
+    if (!signatureAudioValide(fichier.mimetype, octets)) {
+      await supprimerTemporaire(fichier.path);
+      return res.status(415).json({ code: "FORMAT_AUDIO_REFUSE", message: "Le contenu reçu n'est pas une note vocale du format annoncé." });
+    }
     const sha256 = createHash("sha256").update(octets).digest("hex");
     const existante = await prisma.mediaObservation.findUnique({ where: { sha256 } });
     if (existante) {

@@ -538,7 +538,10 @@ describe("Workflow concessionnaire, referents, taches, preuves et recolement (/a
 
 describe("Dernier releve de terrain et mises a jour depuis un releve (/api/v2/terrain, lot F1)", () => {
   const terrain = lignes.filter((l) => l.chemin.startsWith("/api/v2/terrain"));
-  const ROLES_TERRAIN = ["ADMIN", "GESTIONNAIRE", "INSPECTEUR"];
+  // CONTRAT MODIFIE (decision D-C1-6 de l'utilisateur, 01/12/2026) : le LECTEUR lit SES releves et propose depuis eux. La portee « les siens
+  // et ceux de ses missions » est prouvee par `terrain/lecture.portee.test.ts` et le banc capture-terrain (section L). Trancher reste ADMIN et
+  // GESTIONNAIRE (assertion suivante, inchangee).
+  const ROLES_TERRAIN = ["ADMIN", "GESTIONNAIRE", "INSPECTEUR", "LECTEUR"];
 
   it("expose exactement neuf routes (cinq lectures, proposer, valider, rejeter) : aucune suppression ni modification directe d'une colonne officielle", () => {
     expect(terrain.map(cle).sort()).toEqual([
@@ -562,7 +565,7 @@ describe("Dernier releve de terrain et mises a jour depuis un releve (/api/v2/te
     }
   });
 
-  it("roles : lectures de releves et propositions ADMIN, GESTIONNAIRE, INSPECTEUR ; valider et rejeter ADMIN et GESTIONNAIRE seulement ; la superposition est ouverte a tout compte du module", () => {
+  it("roles : lectures de releves et propositions ADMIN, GESTIONNAIRE, INSPECTEUR, LECTEUR (D-C1-6) ; valider et rejeter ADMIN et GESTIONNAIRE seulement ; la superposition est ouverte a tout compte du module", () => {
     const roles = (m: string, c: string) => lignes.find((l) => cle(l) === `${m} /api/v2/terrain${c}`)!.roles;
     for (const [m, c] of [["GET", "/carte"], ["GET", "/mises-a-jour"], ["GET", "/mises-a-jour/:id"], ["GET", "/troncons/:id/dernier-releve"], ["GET", "/troncons/:id/dernier-releve/actifs"], ["POST", "/mises-a-jour"]] as const) {
       expect(roles(m, c), `${m} ${c}`).toEqual([ROLES_TERRAIN]);
@@ -623,7 +626,8 @@ describe("Gardes structurelles : aucune route ne passe sans qu'on ait decide de 
       /^POST \/api\/auth\//,
       /^POST \/api\/gouvernance\//,          // droit peutDeleguerValidation, dans le handler
       // Collecte de terrain : module `inspections` ou `geoportail`, portee par agent (perimetreDefauts, perimetreObservations),
-      // validation par delegation (governance/delegation.service). D-C1-6 : un LECTEUR qui a le module peut ecrire.
+      // validation par delegation (governance/delegation.service). D-C1-6, TRANCHEE par l'utilisateur le 01/12/2026 : un LECTEUR qui a le
+      // module collecte et propose ; il ne valide rien (governance/validation.ts) et ne touche pas a la saisie d'autrui (sync.service.ts).
       /^\w+ \/api\/v2\/(sync|devices|defauts|observations|portions|geo|field)(\/|$)/,
       /^POST \/api\/v2\/missions\/:id\/statut$/,   // portee par affectation et region dans le handler
       /^POST \/api\/v2\/exploitation\/(main-courante|veille\/escalades\/evaluer)/, // D-C1-4 : ecriture ouverte a tout compte par decision documentee (exploitation.routes.ts, veille.routes.ts)
@@ -640,5 +644,20 @@ describe("Gardes structurelles : aucune route ne passe sans qu'on ait decide de 
       .filter((l) => !LIBRE.some((p) => p.test(cle(l))))
       .map(cle);
     expect(sansRole, `Ecritures sans garde de role et sans exception documentee :\n${sansRole.join("\n")}`).toEqual([]);
+  });
+});
+
+describe("D-C1-6 (01/12/2026) : le LECTEUR collecte, il ne tranche pas", () => {
+  const roles = (c: string) => lignes.find((l) => cle(l) === c)?.roles;
+  it("la note vocale est ouverte aux quatre roles de collecte (liste fermee)", () => {
+    expect(roles("POST /api/v2/observations/:id/audio")?.map((r) => [...r].sort())).toEqual([["ADMIN", "GESTIONNAIRE", "INSPECTEUR", "LECTEUR"]]);
+  });
+  it("les decisions restent fermees au LECTEUR : trancher une proposition, confirmer un rattachement, valider une inspection, creer une inspection", () => {
+    for (const c of ["POST /api/v2/terrain/mises-a-jour/:id/valider", "POST /api/v2/terrain/mises-a-jour/:id/rejeter", "POST /api/v2/observations/:id/appariement/confirmation", "POST /api/v2/inspections/:id/validation", "POST /api/inspections"]) {
+      const r = roles(c);
+      expect(r, c).toBeDefined();
+      expect(r!.length, c).toBeGreaterThan(0);
+      expect(r!.every((g) => !g.includes("LECTEUR")), c).toBe(true);
+    }
   });
 });

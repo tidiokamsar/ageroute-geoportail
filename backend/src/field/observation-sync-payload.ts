@@ -48,8 +48,14 @@ export const NATURES_CAPTURE = ["PHOTOS_AUTO"] as const;
 export type NatureCapture = (typeof NATURES_CAPTURE)[number];
 export const schemaCapture = z.object({ nature: z.enum(NATURES_CAPTURE) }).strict();
 
-/** Roles qui peuvent ecrire une capture du lot G2 (lot de photos automatiques, note vocale). Contrat G2, section 2. */
-export const ROLES_CAPTURE: readonly string[] = ["ADMIN", "GESTIONNAIRE", "INSPECTEUR"];
+/**
+ * Roles qui ECRIVENT en collecte de terrain (observations, photos, lots de photos automatiques, notes vocales, propositions de mise a
+ * jour). DECISION D-C1-6 DE L'UTILISATEUR (01/12/2026, docs/terrain/DECISIONS-RELEVE-ET-VISION.md ; contrat G2, section 14.1) : un
+ * LECTEUR dote du module `inspections` collecte et propose ; il ne valide rien, ne modifie aucune donnee officielle, ne touche pas a la
+ * saisie d'autrui (gardes de validation et d'auteur, inchangees). Liste FERMEE : un role inconnu reste refuse.
+ */
+export const ROLES_COLLECTE = ["ADMIN", "GESTIONNAIRE", "INSPECTEUR", "LECTEUR"] as const;
+export const estRoleCollecte = (role: string | null | undefined): boolean => !!role && (ROLES_COLLECTE as readonly string[]).includes(role);
 
 const creationObservation = champsObservation.extend({
   type: z.enum([

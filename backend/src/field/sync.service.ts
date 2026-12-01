@@ -4,7 +4,7 @@ import { appliquerPortionSync, refusDefinitif } from "./portions.sync";
 import { deriveGeomFromTroncon, deriveGeomFromTronconAbscisse, setPointGeom, synchroniserGeomObservation } from "../lib/geo";
 import { logAuditTransactionnelle } from "../utils/audit";
 import { preparerDefautSync, type PreparationDefautSync } from "./defauts.sync";
-import { preparerPayloadObservationSync, ROLES_CAPTURE, schemaCapture, schemaRattachement } from "./observation-sync-payload";
+import { preparerPayloadObservationSync, estRoleCollecte, schemaCapture, schemaRattachement } from "./observation-sync-payload";
 import { arbitrageEnregistre, arbitrerRattachement, champsArbitresModifies, type Arbitrage } from "../terrain-direct/rattachement";
 import { ecrireEmprise } from "./defauts.emprise";
 import { decider, delaiAvantReessai, type Decision, type OperationEntrante } from "./sync";
@@ -704,12 +704,12 @@ async function appliquerUneFois(
         const capture = captureBrute === undefined ? null : schemaCapture.safeParse(captureBrute);
         if (capture?.success) {
           /**
-           * UN LOT DE PHOTOS AUTOMATIQUES EXIGE UN ROLE QUI ECRIT (contrat G2, sections 2 et 8.1). La decision D-C1-6 (un LECTEUR dote du
-           * module `inspections` ecrit en collecte V2) n'est pas changee ici pour les observations ordinaires ; elle l'est pour ce que G2
-           * ajoute. Refus DEFINITIF : rejouer la meme charge avec le meme compte donnerait le meme verdict.
+           * UN LOT DE PHOTOS AUTOMATIQUES EXIGE UN ROLE DE COLLECTE (contrat G2, 14.1, decision D-C1-6 du 01/12/2026 : le LECTEUR en est).
+           * La liste est fermee : un role inconnu est refuse. Refus DEFINITIF : rejouer la meme charge avec le meme compte donnerait le
+           * meme verdict.
            */
           const compte = await tx.user.findUnique({ where: { id: contexte.userId }, select: { role: true } });
-          if (!compte || !ROLES_CAPTURE.includes(compte.role)) {
+          if (!compte || !estRoleCollecte(compte.role)) {
             const motif = "CAPTURE_REFUSEE:ROLE_INSUFFISANT";
             await trace("REJETE", { derniereErreur: motif }, { redacted: true });
             return { operationId: op.operationId, statut: "REJETE" as const, motif };
@@ -792,7 +792,8 @@ async function appliquerUneFois(
         }
         const compte = await tx.user.findUnique({ where: { id: contexte.userId }, select: { id: true, role: true } });
         try {
-          if (!compte || !["ADMIN", "GESTIONNAIRE", "INSPECTEUR"].includes(compte.role)) throw new ErreurTerrain("ROLE_INSUFFISANT", "Rôle insuffisant pour proposer une mise à jour.");
+          // D-C1-6 (01/12/2026) : un LECTEUR propose aussi (constat non valide) ; seuls ADMIN et GESTIONNAIRE tranchent, en ligne.
+          if (!compte || !estRoleCollecte(compte.role)) throw new ErreurTerrain("ROLE_INSUFFISANT", "Rôle insuffisant pour proposer une mise à jour.");
           const r = await proposer(tx, { id: op.entityId, clientOperationId: op.operationId, proposition: proposition.data }, compte);
           await trace("SYNCHRONISE");
           return r.cree

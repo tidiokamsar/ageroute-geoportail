@@ -28,7 +28,7 @@ import {
   calculerTauxConfirmation, ageEnJours, codeMissionTeledetection, codeProduitCatalogue, compterSourcesParEtat, construireConstatRef,
   estDefinitif, evaluerRattachement, verifierChangementEtatSource, verifierDepecheVerification, verifierDeuxDates,
   verifierPerimetreProposition, verifierProduit, verifierProduitCatalogue, verifierPropositionDeposee, verifierTracabilite,
-  verifierTransition,
+  verifierConstatNonAutomatique, verifierTransition,
   type CandidatTroncon, type ChangementEtatSource, type PerimetreEo, type ProduitCatalogueSaisi, type ProduitSaisi,
   type StatutProposition, type TracabiliteProduit, type TypeProposition, type Verdict,
 } from "./teledetection.noyau";
@@ -396,7 +396,8 @@ export async function changerStatut(depot: DepotTeledetection, d: DemandeChangem
     exiger(verifierTransition({ de, vers: d.vers, motif: d.motif, commentaire: d.commentaire, motifAttente: d.motifAttente, constatRef: d.constatRef, observationIds: d.observationIds }));
     const vers = d.vers as StatutProposition;
     const ids = d.observationIds ?? [];
-    await exigerObservations(tx, ids, d.perimetre);
+    const naturesCitees = await exigerObservations(tx, ids, d.perimetre);
+    exiger(verifierConstatNonAutomatique({ vers, constatRef: d.constatRef, naturesCitees }));
 
     const transitionId = randomUUID();
     const motif = d.motif.trim();
@@ -439,21 +440,23 @@ export async function changerStatut(depot: DepotTeledetection, d: DemandeChangem
  * L'observation INEXISTANTE et l'observation HORS PERIMETRE donnent la MEME reponse (404, meme code, meme texte, aucun identifiant dans
  * le message) : sinon la reponse dirait au compte quelles observations d'autres regions existent.
  */
-async function exigerObservations(tx: ClientTx, ids: readonly string[], perimetre?: PerimetreEo): Promise<void> {
-  if (ids.length === 0) return;
+async function exigerObservations(tx: ClientTx, ids: readonly string[], perimetre?: PerimetreEo): Promise<(string | null)[]> {
+  if (ids.length === 0) return [];
   const uniques = [...new Set(ids)];
-  let visibles: { id: string }[];
+  // `natureCapture` est rendue pour que l'appelant refuse un verdict fonde sur des photos automatiques seules (revue G2, MOYEN 2).
+  let visibles: { id: string; natureCapture: string | null }[];
   if (perimetre && !perimetre.national) {
-    visibles = await tx.$queryRaw<{ id: string }[]>`
-      SELECT o."id" FROM "observations" o
+    visibles = await tx.$queryRaw<{ id: string; natureCapture: string | null }[]>`
+      SELECT o."id", o."natureCapture" FROM "observations" o
        WHERE o."id" = ANY(${uniques}::text[]) AND o."deletedAt" IS NULL AND ${observationDansPortee("o", [...perimetre.regions])}`;
   } else {
-    visibles = await tx.observation.findMany({ where: { id: { in: uniques }, deletedAt: null }, select: { id: true } });
+    visibles = await tx.observation.findMany({ where: { id: { in: uniques }, deletedAt: null }, select: { id: true, natureCapture: true } });
   }
   const connues = new Set(visibles.map((o) => o.id));
   if (uniques.some((i) => !connues.has(i))) {
     throw new RefusTeledetection("OBSERVATION_INEXISTANTE", "Observation de terrain introuvable.", 404);
   }
+  return visibles.map((o) => o.natureCapture ?? null);
 }
 
 /**

@@ -6,7 +6,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  *   - sans bloc, la charge est celle d'avant (rien d'ecrit dans `natureCapture`) ;
  *   - un lot de photos automatiques est de type AUTRE, sans gravite : sinon `PAYLOAD_INVALIDE:Observation`, rien de cree, rien de
  *     conserve du contenu ;
- *   - un LECTEUR ne cree pas de lot : `CAPTURE_REFUSEE:ROLE_INSUFFISANT`, definitif (pas de `reessayerDansMs`), rien de cree ;
+ *   - D-C1-6 (01/12/2026) : un LECTEUR cree un lot comme un INSPECTEUR ; un role hors de la liste fermee (inconnu, compte absent) est
+ *     refuse `CAPTURE_REFUSEE:ROLE_INSUFFISANT`, definitif (pas de `reessayerDansMs`), rien de cree ;
  *   - le bloc est refuse sur `UPDATE` (schema strict d'avant) ;
  *   - une modification qui poserait une gravite ou un autre type sur un lot est refusee `CAPTURE_AUTO_NON_CONSTAT`, avant tout conflit.
  */
@@ -122,7 +123,7 @@ describe("creation d'un lot de photos automatiques", () => {
     expect(h.observationCreated).not.toHaveProperty("natureCapture");
   });
 
-  it.each(["LECTEUR", null])("role %s : CAPTURE_REFUSEE:ROLE_INSUFFISANT, definitif, rien de cree, contenu non conserve", async (role) => {
+  it.each(["VISITEUR", null])("role %s (hors liste fermee) : CAPTURE_REFUSEE:ROLE_INSUFFISANT, definitif, rien de cree, contenu non conserve", async (role) => {
     h.role = role;
     const r = await creation(LOT);
     expect(r).toMatchObject({ statut: "REJETE", motif: "CAPTURE_REFUSEE:ROLE_INSUFFISANT" });
@@ -131,8 +132,13 @@ describe("creation d'un lot de photos automatiques", () => {
     expect(h.operationsTracees.at(-1)?.payload).toEqual({ redacted: true });
   });
 
-  it("un LECTEUR garde la regle d'avant pour une observation ordinaire (D-C1-6 inchangee par ce lot)", async () => {
+  it("D-C1-6 : un LECTEUR cree un lot de photos automatiques (marque, sans gravite) et une observation ordinaire", async () => {
     h.role = "LECTEUR";
+    const lot = await creation(LOT);
+    expect(lot.statut).toBe("SYNCHRONISE");
+    expect(h.observationCreated).toMatchObject({ type: "AUTRE", natureCapture: "PHOTOS_AUTO", statut: "PROPOSEE" });
+    expect(h.observationCreated).not.toHaveProperty("gravite");
+    h.observationCreated = null;
     const r = await creation({ type: "CHAUSSEE", observeA: "2026-12-01T09:00:00.000Z" });
     expect(r.statut).toBe("SYNCHRONISE");
   });

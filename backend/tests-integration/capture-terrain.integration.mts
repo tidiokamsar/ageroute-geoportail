@@ -7,13 +7,18 @@
 // 20261201100000_observations_capture_terrain. RIEN n'est simule.
 //
 // CE QU'IL PROUVE :
-//   - un lot de photos automatiques cree par `sync/push` porte `natureCapture = PHOTOS_AUTO` ; un LECTEUR est refuse ; un lot avec une
+//   - un lot de photos automatiques cree par `sync/push` porte `natureCapture = PHOTOS_AUTO` ; un lot avec une
 //     gravite est refuse ; la BASE refuse aussi un lot qui deviendrait un constat (contrainte) ;
 //   - un lot n'est jamais le « dernier releve » d'un troncon, ni une epingle de la carte ; il ne fonde aucune proposition d'etat ; il ne
 //     se VALIDE pas (422), il se REJETTE ;
 //   - une note vocale televersee devient un media AUDIO, servie avec un type audio, et n'est PAS comptee parmi les photos d'un releve ;
-//     un LECTEUR ne peut pas en deposer ; le meme fichier renvoye ne cree rien ;
-//   - chaque ecriture est auditee.
+//     le meme fichier renvoye ne cree rien ; un contenu sans signature audio est refuse ;
+//   - chaque ecriture est auditee ;
+//   - REVUE DU LOT (01/12/2026) : un lot n'entre ni dans l'historique d'une section ni dans le classement « a controler » (MAJEUR 1) ; le
+//     doublon d'une photo porte le code PHOTO_DEJA_RATTACHEE (MOYEN 1) ; une proposition fondee sur un lot (ecrite hors de l'API) n'est
+//     pas affichee par la superposition (mineur 5) ;
+//   - D-C1-6 (01/12/2026) : la matrice du LECTEUR, ce qu'il peut (observation, lot, photo, note, proposition, lecture de SES releves) et
+//     ce qu'il ne peut pas (valider, trancher, inspection, saisie d'autrui, rattachement, arbitrage), base relue.
 // CE QU'IL NE PROUVE PAS : un telephone (camera, capteur de mouvement, micro), ni les volumes de production.
 import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
@@ -84,8 +89,7 @@ async function main() {
   const auditLot = await sql<{ n: bigint }>(`SELECT count(*) n FROM audit_logs WHERE "entityType" = 'Observation' AND "entityId" = $1 AND action = 'CREATE'`, lotId);
   verifier("A1 la creation est auditee", Number(auditLot[0].n) === 1);
 
-  r = await push(T.lecteur, devLecteur.id, [opLot(randomUUID(), randomUUID(), { ...chargeLot, missionId: undefined })]);
-  verifier("A2 LECTEUR : REJETE CAPTURE_REFUSEE:ROLE_INSUFFISANT, definitif", r.body.resultats?.[0]?.statut === "REJETE" && r.body.resultats[0].motif === "CAPTURE_REFUSEE:ROLE_INSUFFISANT" && r.body.resultats[0].reessayerDansMs === undefined, r.body);
+  // A2 (refus du LECTEUR) est remplace par la section L (D-C1-6 de l'utilisateur, 01/12/2026) : le LECTEUR cree un lot.
   r = await push(T.agent, devAgent.id, [opLot(randomUUID(), randomUUID(), { ...chargeLot, gravite: "FORTE" })]);
   verifier("A3 un lot avec une gravite : PAYLOAD_INVALIDE:Observation", r.body.resultats?.[0]?.motif === "PAYLOAD_INVALIDE:Observation", r.body);
   r = await push(T.agent, devAgent.id, [opLot(randomUUID(), randomUUID(), { ...chargeLot, type: "DEGRADATION" })]);
@@ -147,9 +151,15 @@ async function main() {
     .attach("audio", son, { filename: "note.webm", contentType: "audio/webm" }) as unknown as Rep;
   verifier("D2 le meme fichier renvoye : 200, la ligne existante, rien de cree", rejeu.status === 200 && rejeu.body.id === up.body.id
     && Number((await sql<{ n: bigint }>(`SELECT count(*) n FROM medias_observation WHERE type = 'AUDIO'`))[0].n) === 1, rejeu.body);
+  // CONTRAT MODIFIE (D-C1-6, 01/12/2026) : le LECTEUR n'est plus refuse par son role ; la note sur l'observation d'AUTRUI reste refusee (404).
   const parLecteur = await request(app).post(`/api/v2/observations/${constat.id}/audio`).set("Authorization", `Bearer ${T.lecteur}`)
-    .attach("audio", Buffer.from(`autre-${randomUUID()}`), { filename: "n.webm", contentType: "audio/webm" }) as unknown as Rep;
-  verifier("D3 un LECTEUR : 403", parLecteur.status === 403, parLecteur.body);
+    .attach("audio", Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.from(`autre-${randomUUID()}`)]), { filename: "n.webm", contentType: "audio/webm" }) as unknown as Rep;
+  verifier("D3 un LECTEUR sur l'observation d'autrui : 404, rien de cree", parLecteur.status === 404
+    && Number((await sql<{ n: bigint }>(`SELECT count(*) n FROM medias_observation WHERE type = 'AUDIO'`))[0].n) === 1, parLecteur.body);
+  const fauxSon = await request(app).post(`/api/v2/observations/${constat.id}/audio`).set("Authorization", `Bearer ${T.agent}`)
+    .attach("audio", Buffer.from(`<html>pas-un-son-${randomUUID()}</html>`), { filename: "n.webm", contentType: "audio/webm" }) as unknown as Rep;
+  verifier("D4 un contenu annonce audio/webm sans la signature WebM : 415 FORMAT_AUDIO_REFUSE, rien de cree (revue, mineur 1)", fauxSon.status === 415 && fauxSon.body.code === "FORMAT_AUDIO_REFUSE"
+    && Number((await sql<{ n: bigint }>(`SELECT count(*) n FROM medias_observation WHERE type = 'AUDIO'`))[0].n) === 1, fauxSon.body);
   const image = await request(app).post(`/api/v2/observations/${constat.id}/audio`).set("Authorization", `Bearer ${T.agent}`)
     .attach("audio", jpeg("x"), { filename: "n.webm", contentType: "image/jpeg" }) as unknown as Rep;
   verifier("D4 une image envoyee comme note : 415 FORMAT_AUDIO_REFUSE", image.status === 415 && image.body.code === "FORMAT_AUDIO_REFUSE", image.body);
@@ -160,7 +170,92 @@ async function main() {
 
   r = await get(T.chef, `/api/v2/terrain/troncons/${T1}/dernier-releve`);
   verifier("D6 la note vocale n'est pas comptee parmi les photos du releve (nbPhotos 0, aucune vignette)", r.body.dernierReleve?.id === constat.id && r.body.dernierReleve.nbPhotos === 0 && r.body.dernierReleve.vignette === null, r.body.dernierReleve);
+
+  // ================================================================ R. Corrections de la revue du lot G2 (01/12/2026)
+  console.log("\n== R. revue du lot G2 ==");
+  const tronconLot = (await sql<{ tronconId: string | null }>(`SELECT "tronconId" FROM observations WHERE id = $1`, lotId))[0].tronconId;
+  verifier("R0 le lot est bien rattache a T1 (sinon les verifications suivantes ne prouveraient rien)", tronconLot === T1, tronconLot);
+  const histo = await get(T.chef, `/api/v2/fiche-360/troncons/${T1}/constats`);
+  verifier("R1 (MAJEUR 1) l'historique de T1 ne compte que le constat, pas le lot (total 1, liste sans le lot)", histo.status === 200 && histo.body.historique?.total === 1
+    && !(histo.body.liste ?? []).some((c: { id: string }) => c.id === lotId) && (histo.body.liste ?? []).some((c: { id: string }) => c.id === constat.id), { statut: histo.status, total: histo.body.historique?.total, liste: histo.body.liste?.map((c: { id: string }) => c.id) });
+  const classement = await get(T.chef, `/api/v2/fiche-360/a-controler?limite=100`);
+  verifier("R1 (MAJEUR 1) le classement « a controler » ne lit que le constat de T1 (constatsLus 1)", classement.status === 200 && classement.body.constatsLus === 1, { statut: classement.status, lus: classement.body.constatsLus });
+  const autreObs = await prisma.observation.create({ data: { clientOperationId: randomUUID(), agentId: agent.id, type: "CHAUSSEE", observeA: J(1), tronconId: T1, missionId: mission.id } });
+  const photoDouble = jpeg("double");
+  const premiere = await request(app).post(`/api/v2/observations/${lotId}/photos`).set("Authorization", `Bearer ${T.agent}`).attach("photo", photoDouble, { filename: "auto-2.jpg", contentType: "image/jpeg" }) as unknown as Rep;
+  if (premiere.body?.chemin) fichiersEcrits.push(premiere.body.chemin);
+  const doublon = await request(app).post(`/api/v2/observations/${autreObs.id}/photos`).set("Authorization", `Bearer ${T.agent}`).attach("photo", photoDouble, { filename: "auto-2.jpg", contentType: "image/jpeg" }) as unknown as Rep;
+  verifier("R2 (MOYEN 1) le meme fichier sur une AUTRE observation : 409 au code type PHOTO_DEJA_RATTACHEE", premiere.status === 201 && doublon.status === 409 && doublon.body.code === "PHOTO_DEJA_RATTACHEE", doublon.body);
+  // Une proposition fondee sur un lot ne peut pas naitre par l'API (C3) ; ecrite directement en base, la superposition ne l'affiche pas.
+  await sql(`INSERT INTO mises_a_jour_terrain (id, "clientOperationId", "entityType", "tronconId", champ, "valeurProposee", "releveType", "releveId", "releveAuteurId", "auteurId", "constateLe")
+    VALUES ($1, $2, 'Troncon', $3, 'etat', 'CRITIQUE', 'Observation', $4, $5, $5, now())`, randomUUID(), randomUUID(), T1, lotId, agent.id);
+  const sup = await get(T.chef, "/api/v2/terrain/superposition");
+  const eT1 = (sup.body.elements ?? []).find((e: { id: string }) => e.id === T1);
+  verifier("R3 (mineur 5) une proposition fondee sur un lot n'est pas affichee comme constat par la superposition", sup.status === 200 && (eT1 === undefined || eT1.champs?.etat?.valeurConstatee !== "CRITIQUE"), eT1);
+
+  // ================================================================ L. D-C1-6 : le LECTEUR en collecte (01/12/2026)
+  console.log("\n== L. D-C1-6 : le LECTEUR ==");
+  const lObs = randomUUID(); const lLot = randomUUID(); const lObs2 = randomUUID();
+  r = await push(T.lecteur, devLecteur.id, [
+    opLot(randomUUID(), lObs, { type: "CHAUSSEE", gravite: "FORTE", description: "Nid de poule (lecteur)", observeA: J(0.05).toISOString(), lat: 9.64, lon: -13.585, tronconId: T1 }),
+    opLot(randomUUID(), lLot, { ...chargeLot, missionId: undefined, observeA: J(0.04).toISOString() }),
+    opLot(randomUUID(), lObs2, { type: "ASSAINISSEMENT", description: "Fosse bouchee (lecteur)", observeA: J(0.03).toISOString(), lat: 9.64, lon: -13.584, tronconId: T1 }),
+  ]);
+  verifier("L1 PEUT : un LECTEUR cree une observation ordinaire, un lot de photos automatiques et une anomalie (SYNCHRONISE x3)", (r.body.resultats ?? []).length === 3 && r.body.resultats.every((x: { statut: string }) => x.statut === "SYNCHRONISE"), r.body);
+  const lignesL = await sql<{ id: string; natureCapture: string | null; statut: string; agentId: string }>(`SELECT id, "natureCapture", statut::text, "agentId" FROM observations WHERE id = ANY($1::text[])`, [lObs, lLot, lObs2]);
+  verifier("L1 PEUT : en base, trois observations PROPOSEE du LECTEUR, le lot marque PHOTOS_AUTO", lignesL.length === 3 && lignesL.every((l) => l.statut === "PROPOSEE" && l.agentId === lecteur.id) && lignesL.find((l) => l.id === lLot)?.natureCapture === "PHOTOS_AUTO", lignesL);
+  const photoL = await request(app).post(`/api/v2/observations/${lObs}/photos`).set("Authorization", `Bearer ${T.lecteur}`).attach("photo", jpeg("lecteur"), { filename: "p.jpg", contentType: "image/jpeg" }) as unknown as Rep;
+  if (photoL.body?.chemin) fichiersEcrits.push(photoL.body.chemin);
+  const photoLot = await request(app).post(`/api/v2/observations/${lLot}/photos`).set("Authorization", `Bearer ${T.lecteur}`).attach("photo", jpeg("lecteur-lot"), { filename: "auto.jpg", contentType: "image/jpeg" }) as unknown as Rep;
+  if (photoLot.body?.chemin) fichiersEcrits.push(photoLot.body.chemin);
+  const noteL = await request(app).post(`/api/v2/observations/${lObs}/audio`).set("Authorization", `Bearer ${T.lecteur}`)
+    .attach("audio", Buffer.concat([Buffer.from("OggS"), Buffer.from(`lecteur-${randomUUID()}`)]), { filename: "n.ogg", contentType: "audio/ogg" }) as unknown as Rep;
+  if (noteL.body?.chemin) fichiersEcrits.push(noteL.body.chemin);
+  verifier("L2 PEUT : photo de son observation, photo de son lot, note vocale (201 x3)", photoL.status === 201 && photoLot.status === 201 && noteL.status === 201, [photoL.status, photoLot.status, noteL.status]);
+  const propL = await post(T.lecteur, "/api/v2/terrain/mises-a-jour", { clientOperationId: randomUUID(), cible: { type: "TRONCON", id: T1 }, champ: "etat", valeur: "MAUVAIS", releve: { type: "OBSERVATION", id: lObs } });
+  verifier("L3 PEUT : proposer une correction depuis SON releve (201, A_VALIDER)", propL.status === 201 && propL.body.statut === "A_VALIDER", propL.body);
+  const propSync = await push(T.lecteur, devLecteur.id, [{ operationId: randomUUID(), entityType: "MiseAJourTerrain", entityId: randomUUID(), operation: "CREATE", baseVersion: null, payload: { cible: { type: "TRONCON", id: T1 }, champ: "revetement", valeur: "LATERITE", releve: { type: "OBSERVATION", id: lObs2 } } }]);
+  verifier("L3 PEUT : proposer par la synchronisation (SYNCHRONISE)", propSync.body.resultats?.[0]?.statut === "SYNCHRONISE", propSync.body);
+  verifier("L3 l'etat officiel de T1 n'a pas bouge (BON) : une proposition n'est pas officielle", (await sql<{ etat: string }>(`SELECT etat::text FROM troncons WHERE id = $1`, T1))[0].etat === "BON");
+  const dernierL = await get(T.lecteur, `/api/v2/terrain/troncons/${T1}/dernier-releve`);
+  verifier("L4 PEUT : consulter SON dernier releve sur T1 (le sien, jamais le constat de l'agent)", dernierL.status === 200 && [lObs, lObs2].includes(dernierL.body.dernierReleve?.id), dernierL.body.dernierReleve?.id);
+  const carteL = await get(T.lecteur, `/api/v2/terrain/carte?bbox=-13.61,9.63,-13.57,9.65&limite=500`);
+  const idsCarteL = (carteL.body.epingles ?? []).map((e: { id: string }) => e.id);
+  verifier("L4 PEUT : la carte des releves ne lui montre que les siens (jamais le constat ni le lot de l'agent)", carteL.status === 200 && idsCarteL.includes(lObs) && !idsCarteL.includes(constat.id) && !idsCarteL.includes(lotId), idsCarteL);
+  const mesProps = await get(T.lecteur, "/api/v2/terrain/mises-a-jour?statut=A_VALIDER&limite=100");
+  verifier("L4 PEUT : suivre le statut de SES propositions (et seulement les siennes)", mesProps.status === 200 && (mesProps.body.items ?? []).length >= 2 && mesProps.body.items.every((m: { auteur: { id: string } }) => m.auteur.id === lecteur.id), (mesProps.body.items ?? []).map((m: { auteur: { id: string } }) => m.auteur.id));
+  const mesObs = await get(T.lecteur, "/api/v2/observations?limite=100");
+  const listeObs = (mesObs.body.observations ?? mesObs.body.items ?? []) as { id: string; agentId: string; statut: string }[];
+  verifier("L4 PEUT : lister SES observations avec leur statut (jamais celles de l'agent)", mesObs.status === 200 && listeObs.length > 0 && listeObs.every((o) => o.agentId === lecteur.id) && listeObs.some((o) => o.id === lObs && o.statut === "PROPOSEE"), { statut: mesObs.status, n: listeObs.length });
+
+  const valObs = await post(T.lecteur, `/api/v2/observations/${constat.id}/validate`, { decision: "VALIDEE" });
+  verifier("L5 NE PEUT PAS : valider une observation (403 ROLE_INSUFFISANT), statut inchange", valObs.status === 403
+    && (await sql<{ statut: string }>(`SELECT statut::text FROM observations WHERE id = $1`, constat.id))[0].statut === "PROPOSEE", valObs.body);
+  const trancheV = await post(T.lecteur, `/api/v2/terrain/mises-a-jour/${propL.body.id}/valider`, {});
+  const trancheR = await post(T.lecteur, `/api/v2/terrain/mises-a-jour/${propL.body.id}/rejeter`, { motif: "je retire" });
+  verifier("L5 NE PEUT PAS : valider ou rejeter une proposition, meme la sienne (403 x2), toujours A_VALIDER", trancheV.status === 403 && trancheR.status === 403
+    && (await sql<{ statut: string }>(`SELECT statut::text FROM mises_a_jour_terrain WHERE id = $1`, propL.body.id))[0].statut === "A_VALIDER", [trancheV.status, trancheR.status]);
+  const insp = await post(T.lecteur, "/api/inspections", { tronconId: T1, dateInspection: new Date().toISOString(), etatConstate: "MAUVAIS" });
+  verifier("L6 NE PEUT PAS : creer une inspection (elle ecrit l'etat officiel) : 403", insp.status === 403, insp.status);
+  const avantConstat = (await sql<{ version: number; description: string | null; deletedAt: Date | null }>(`SELECT version, description, "deletedAt" FROM observations WHERE id = $1`, constat.id))[0];
+  const majAutrui = await push(T.lecteur, devLecteur.id, [
+    { operationId: randomUUID(), entityType: "Observation", entityId: constat.id, operation: "UPDATE", baseVersion: avantConstat.version, payload: { description: "modifie par le lecteur" } },
+    { operationId: randomUUID(), entityType: "Observation", entityId: constat.id, operation: "DELETE", baseVersion: avantConstat.version, payload: {} },
+  ]);
+  const apresConstat = (await sql<{ version: number; description: string | null; deletedAt: Date | null }>(`SELECT version, description, "deletedAt" FROM observations WHERE id = $1`, constat.id))[0];
+  verifier("L7 NE PEUT PAS : modifier ni supprimer l'observation d'autrui (REJETE OPERATION_NON_AUTORISEE x2), base inchangee", (majAutrui.body.resultats ?? []).length === 2
+    && majAutrui.body.resultats.every((x: { statut: string; motif: string }) => x.statut === "REJETE" && x.motif === "OPERATION_NON_AUTORISEE")
+    && JSON.stringify(avantConstat) === JSON.stringify(apresConstat), majAutrui.body);
+  const confirmation = await post(T.lecteur, `/api/v2/observations/${lObs}/appariement/confirmation`, { tronconId: T1 });
+  verifier("L8 NE PEUT PAS : confirmer un rattachement (403)", confirmation.status === 403, confirmation.status);
+  const conflits = await get(T.lecteur, "/api/v2/sync/conflits");
+  verifier("L8 NE PEUT PAS : lister les conflits a arbitrer (403)", conflits.status === 403, conflits.status);
+  const propAutrui = await post(T.lecteur, "/api/v2/terrain/mises-a-jour", { clientOperationId: randomUUID(), cible: { type: "TRONCON", id: T1 }, champ: "etat", valeur: "CRITIQUE", releve: { type: "OBSERVATION", id: constat.id } });
+  verifier("L9 NE PEUT PAS : proposer depuis le releve d'autrui (404 INTROUVABLE, reference releve)", propAutrui.status === 404 && propAutrui.body.reference === "releve", propAutrui.body);
+  const auditsL = await sql<{ n: bigint }>(`SELECT count(*) n FROM audit_logs WHERE "userId" = $1 AND action = 'CREATE'`, lecteur.id);
+  verifier("L10 toute ecriture du LECTEUR est auditee (observations, medias, propositions : au moins 7 lignes CREATE)", Number(auditsL[0].n) >= 7, Number(auditsL[0].n));
 }
+
 
 try {
   await main();

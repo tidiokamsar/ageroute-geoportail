@@ -20,7 +20,7 @@ vi.mock("./upload-photo.middleware", async () => {
   return { PHOTOS_UPLOAD_DIR: dossier.chemin };
 });
 
-import { uploadAudio, typeAudioNu, AUDIO_TAILLE_MAX_OCTETS, EXTENSIONS_AUDIO } from "./upload-audio.middleware";
+import { uploadAudio, typeAudioNu, signatureAudioValide, AUDIO_TAILLE_MAX_OCTETS, EXTENSIONS_AUDIO } from "./upload-audio.middleware";
 
 const app = express();
 app.post("/audio", uploadAudio, (req, res) => res.status(201).json({ fichier: req.file?.filename ?? null, type: req.file?.mimetype ?? null }));
@@ -72,3 +72,23 @@ describe("uploadAudio", () => {
 
 // mkdtempSync, tmpdir et join servent au mock (importes dynamiquement) ; references pour l'analyse statique.
 void mkdtempSync; void tmpdir; void join;
+
+describe("signatureAudioValide (revue G2, mineur 1)", () => {
+  const b = (...o: number[]) => Uint8Array.from(o);
+  const t = (s: string) => Uint8Array.from(Buffer.from(s));
+  it("reconnait la signature de chaque type accepte, parametres ignores", () => {
+    expect(signatureAudioValide("audio/webm;codecs=opus", b(0x1a, 0x45, 0xdf, 0xa3, 0))).toBe(true);
+    expect(signatureAudioValide("audio/ogg", t("OggS\0\0"))).toBe(true);
+    expect(signatureAudioValide("audio/mp4", Uint8Array.from([0, 0, 0, 0x20, ...Buffer.from("ftypM4A ")]))).toBe(true);
+    expect(signatureAudioValide("audio/aac", b(0xff, 0xf1, 0x50, 0x80))).toBe(true);
+    expect(signatureAudioValide("audio/mpeg", t("ID3\x04"))).toBe(true);
+    expect(signatureAudioValide("audio/mpeg", b(0xff, 0xfb, 0x90, 0))).toBe(true);
+  });
+  it("refuse un contenu d'un autre format, trop court, ou un type hors liste", () => {
+    expect(signatureAudioValide("audio/webm", t("OggS\0\0"))).toBe(false);
+    expect(signatureAudioValide("audio/ogg", t("<html>"))).toBe(false);
+    expect(signatureAudioValide("audio/mp4", t("ftyp"))).toBe(false);
+    expect(signatureAudioValide("audio/webm", b(0x1a))).toBe(false);
+    expect(signatureAudioValide("image/jpeg", b(0xff, 0xd8, 0xff, 0xe0))).toBe(false);
+  });
+});

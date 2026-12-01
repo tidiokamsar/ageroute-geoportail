@@ -32,7 +32,12 @@ import {
 
 export const terrainV2Router = Router();
 
-const ROLES_TERRAIN = ["ADMIN", "GESTIONNAIRE", "INSPECTEUR"] as const;
+/**
+ * Lire ses releves, proposer depuis son releve, suivre ses propositions. DECISION D-C1-6 (01/12/2026, contrat G2, 14.1) : le LECTEUR
+ * en est. La portee de lecture d'un role hors gestion est « ses releves et ceux de ses missions » (`porteeDeReleves`), et seuls ADMIN et
+ * GESTIONNAIRE tranchent (gardes de `/valider` et `/rejeter`, inchangees).
+ */
+const ROLES_TERRAIN = ["ADMIN", "GESTIONNAIRE", "INSPECTEUR", "LECTEUR"] as const;
 
 const ID = /^[A-Za-z0-9._:-]{1,128}$/;
 const idParam = z.string().regex(ID);

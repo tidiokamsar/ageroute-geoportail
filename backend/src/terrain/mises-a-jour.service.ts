@@ -294,7 +294,8 @@ export async function lirePropositionsEnAttente(client: Client, cibles: Readonly
            COALESCE(o."tronconId", d."tronconId", i."tronconId", p."tronconId") AS "releveTronconId",
            COALESCE(o."ouvrageId", d."ouvrageId", i."ouvrageId") AS "releveOuvrageId",
            o."chantierId" AS "releveChantierId",
-           COALESCE(p."origine"::text = 'SAISIE_TERRAIN', TRUE) AS "releveDeTerrain"
+           -- Lot G2 (revue, mineur 5) : un lot de photos automatiques n'est pas un releve de terrain, comme dans lireReleves.
+           COALESCE(p."origine"::text = 'SAISIE_TERRAIN', o."natureCapture" IS NULL) AS "releveDeTerrain"
       FROM "mises_a_jour_terrain" m
       JOIN "users" u ON u."id" = m."auteurId"
       LEFT JOIN "observations" o ON m."releveType" = 'Observation' AND o."id" = m."releveId"

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  verifierConstatNonAutomatique,
   ECHELLE_ETAT_SOURCE, ETATS_SOURCE, SEUIL_ECHANTILLON_TAUX, STATUTS_PROPOSITION, TRANSITIONS_AUTORISEES,
   GRAVITE_COHERENCE, ageEnJours, calculerTauxConfirmation, codeMissionTeledetection, codeProduitCatalogue, compterSourcesParEtat, construireConstatRef,
   estDefinitif, evaluerRattachement, graviteCoherence, verifierChangementEtatSource, verifierDepecheVerification, verifierDeuxDates, verifierPerimetreProposition,
@@ -390,5 +391,16 @@ describe("Gravite des regles de coherence (reportee du lot 17)", () => {
     const regles = [...vue.matchAll(/SELECT pt\."id"(?: AS "propositionId")?, '([A-Z_]+)'/g)].map((m) => m[1]);
     expect(regles.length).toBe(8);
     for (const r of regles) expect(Object.keys(GRAVITE_COHERENCE)).toContain(r);
+  });
+});
+
+describe("verifierConstatNonAutomatique (revue G2, MOYEN 2)", () => {
+  it("un verdict definitif sans reference, fonde sur des lots seuls, est refuse ; tout autre cas passe", () => {
+    expect(code(verifierConstatNonAutomatique({ vers: "CONFIRMEE", naturesCitees: ["PHOTOS_AUTO"] }))).toBe("CONSTAT_CAPTURE_AUTOMATIQUE");
+    expect(code(verifierConstatNonAutomatique({ vers: "INFIRMEE", constatRef: "  ", naturesCitees: ["PHOTOS_AUTO", "PHOTOS_AUTO"] }))).toBe("CONSTAT_CAPTURE_AUTOMATIQUE");
+    expect(code(verifierConstatNonAutomatique({ vers: "CONFIRMEE", naturesCitees: ["PHOTOS_AUTO", null] }))).toBe("OK");
+    expect(code(verifierConstatNonAutomatique({ vers: "CONFIRMEE", constatRef: "mission:V", naturesCitees: ["PHOTOS_AUTO"] }))).toBe("OK");
+    expect(code(verifierConstatNonAutomatique({ vers: "NON_CONCLUANTE", naturesCitees: ["PHOTOS_AUTO"] }))).toBe("OK");
+    expect(code(verifierConstatNonAutomatique({ vers: "CONFIRMEE", naturesCitees: [] }))).toBe("OK");
   });
 });
