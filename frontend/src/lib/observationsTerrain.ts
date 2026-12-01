@@ -56,6 +56,26 @@ export interface PhotoSaisie {
   lat?: number;
   lon?: number;
   precisionM?: number;
+  /** Cap de déplacement au moment de la prise ; absent quand le GPS n'en donne pas. */
+  cap?: number;
+  /** Lot G2 : `AUDIO` pour une note vocale (même liste, même plafond de cinq médias, envoi par `/audio`). */
+  nature?: "PHOTO" | "AUDIO";
+  dureeMs?: number;
+  /** Lot G2 : photo automatique. */
+  auto?: boolean;
+}
+
+/** Lot G2 : types de note vocale acceptés par le serveur (paramètres `;codecs=` ignorés) et taille maximale. */
+export const AUDIO_TYPES_ACCEPTES = ["audio/webm", "audio/ogg", "audio/mp4", "audio/aac", "audio/mpeg"] as const;
+export const AUDIO_TAILLE_MAX_OCTETS = 5 * 1024 * 1024;
+
+/** Dit pourquoi une note vocale ne sera pas acceptée, AVANT qu'on la garde. */
+export function motifRefusAudio(note: { name: string; blob: Blob }): string | null {
+  const type = note.blob.type.split(";")[0].trim().toLowerCase();
+  if (!(AUDIO_TYPES_ACCEPTES as readonly string[]).includes(type)) return `${note.name} : format de note vocale non accepté (WebM, Ogg, MP4, AAC ou MP3).`;
+  if (note.blob.size > AUDIO_TAILLE_MAX_OCTETS) return `${note.name} : la note vocale dépasse 5 Mo.`;
+  if (note.blob.size === 0) return `${note.name} : la note vocale est vide.`;
+  return null;
 }
 
 /** Dit pourquoi une photo ne sera pas acceptee, AVANT qu'on la garde : le serveur la refuserait au retour du reseau, trop tard. */
@@ -74,6 +94,8 @@ export interface SaisieObservation {
   lon?: number | null;
   precisionM?: number | null;
   tronconId?: string;
+  /** Lot G2 : constat sur un ouvrage du pack (ouvrage à l'approche). */
+  ouvrageId?: string;
   missionId?: string;
   photos?: PhotoSaisie[];
   /**
@@ -81,6 +103,11 @@ export interface SaisieObservation {
    * peuvent pas diverger) et la position est alors obligatoire : le serveur rejoue l'appariement sur elle.
    */
   rattachement?: RattachementLocal | null;
+  /**
+   * Lot G2 : l'observation n'est que le porteur d'un lot de photos automatiques (aucun constat). Type AUTRE, sans gravité : le serveur
+   * refuse tout autre cas.
+   */
+  capture?: { nature: "PHOTOS_AUTO" } | null;
 }
 
 export type ResultatConstruction =
@@ -163,6 +190,7 @@ export function construireObservation(
     erreurs.push("La précision doit être un nombre de mètres positif.");
   }
   if (saisie.tronconId && saisie.tronconId.length > 128) erreurs.push("L'identifiant du tronçon est trop long.");
+  if (saisie.ouvrageId !== undefined && (saisie.ouvrageId.length === 0 || saisie.ouvrageId.length > 128)) erreurs.push("L'identifiant de l'ouvrage n'est pas valide.");
   const rattachement = saisie.rattachement ?? null;
   if (rattachement) {
     if (saisie.tronconId && saisie.tronconId !== rattachement.tronconId) erreurs.push("Le tronçon de l'observation et celui du rattachement diffèrent.");
@@ -171,15 +199,22 @@ export function construireObservation(
   }
   if (saisie.missionId && !estUuid(saisie.missionId)) erreurs.push("L'identifiant de mission n'est pas valide.");
 
+  const capture = saisie.capture ?? null;
+  if (capture) {
+    // Une photo n'est jamais un constat : un lot de photos automatiques ne porte ni type qualifié ni gravité.
+    if (saisie.type !== "AUTRE") erreurs.push("Un lot de photos automatiques est de type « Autre » : ce n'est pas un constat.");
+    if (saisie.gravite) erreurs.push("Un lot de photos automatiques n'a pas de gravité : ce n'est pas un constat.");
+  }
+
   const photos = saisie.photos ?? [];
-  if (photos.length > PHOTOS_MAX_PAR_OBSERVATION) erreurs.push(`Cinq photos au maximum peuvent être jointes à une observation.`);
+  if (photos.length > PHOTOS_MAX_PAR_OBSERVATION) erreurs.push(`Cinq photos au maximum (note vocale comprise) peuvent être jointes à une observation.`);
   for (const p of photos) {
-    const motif = motifRefusPhoto(p);
+    const motif = p.nature === "AUDIO" ? motifRefusAudio(p) : motifRefusPhoto(p);
     if (motif) erreurs.push(motif);
     if ((p.lat === undefined) !== (p.lon === undefined)) erreurs.push(`${p.name} : la position d'une photo va par paire (latitude et longitude).`);
   }
 
-  if (!description && !aLat && !saisie.tronconId && !rattachement) {
+  if (!description && !aLat && !saisie.tronconId && !saisie.ouvrageId && !rattachement) {
     erreurs.push("Décrivez l'observation, ou localisez-la (position GPS ou tronçon) : une observation sans rien ne se retrouve pas.");
   }
   if (erreurs.length > 0 || !type) return { ok: false, erreurs };
@@ -194,11 +229,13 @@ export function construireObservation(
   if (aLat && aLon) { payload.lat = lat; payload.lon = lon; }
   if (precisionM !== undefined && precisionM !== null) payload.precisionM = precisionM;
   if (saisie.tronconId) payload.tronconId = saisie.tronconId;
+  if (saisie.ouvrageId) payload.ouvrageId = saisie.ouvrageId;
   if (rattachement) {
     payload.tronconId = rattachement.tronconId;
     payload.rattachement = nettoyerRattachement(rattachement);
   }
   if (saisie.missionId) payload.missionId = saisie.missionId;
+  if (capture) payload.capture = { nature: capture.nature };
 
   return {
     ok: true,

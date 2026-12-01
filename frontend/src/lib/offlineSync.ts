@@ -997,6 +997,38 @@ async function syncOneMiseAJour(item: PendingMiseAJour, userId: string): Promise
   }
 }
 
+type MediaObservationLocal = NonNullable<PendingObservation["photos"]>[number];
+
+/** Vrai si l'erreur est un 409 du serveur : le meme fichier (meme empreinte SHA-256) est deja enregistre. */
+function estDejaEnregistre(err: unknown): boolean {
+  return typeof err === "object" && err !== null && (err as { response?: { status?: number } }).response?.status === 409;
+}
+
+/**
+ * Envoie UN media d'une observation acceptee par le serveur : photo (`/photos`) ou note vocale (`/audio`, lot G2). Position par paire,
+ * precision et cap seulement quand ils sont connus (jamais inventes). Leve l'erreur du serveur, sauf un cas : une photo AUTOMATIQUE que le
+ * serveur dit deja enregistree (409, meme empreinte sur une autre observation : image identique) est consideree comme passee, ses octets
+ * sont sur le serveur, rien n'est perdu ; la regle d'avant (arret du lot) reste celle des photos prises a la main.
+ */
+async function envoyerMediaObservation(observationId: string, media: MediaObservationLocal): Promise<void> {
+  const audio = media.nature === "AUDIO";
+  const form = new FormData();
+  form.append(audio ? "audio" : "photo", media.blob, media.name);
+  form.append("capturedA", media.capturedA);
+  if (media.lat !== undefined && media.lon !== undefined) {
+    form.append("lat", String(media.lat));
+    form.append("lon", String(media.lon));
+  }
+  if (media.precisionM !== undefined) form.append("precisionM", String(media.precisionM));
+  if (!audio && media.cap !== undefined && Number.isFinite(media.cap) && media.cap >= 0 && media.cap <= 360) form.append("cap", String(media.cap));
+  try {
+    await api.post(`/v2/observations/${observationId}/${audio ? "audio" : "photos"}`, form);
+  } catch (err) {
+    if (media.auto && estDejaEnregistre(err)) return;
+    throw err;
+  }
+}
+
 /**
  * Synchronise une observation saisie hors ligne (`POST /v2/sync/push`, entityType `Observation`, CREATE).
  *
@@ -1014,6 +1046,8 @@ async function syncOneMiseAJour(item: PendingMiseAJour, userId: string): Promise
  */
 async function syncOneObservation(item: PendingObservation, userId: string): Promise<boolean> {
   if (item.status === "abandonnee" || item.status === STATUT_REFUS_DROITS || arretActif()) return false;
+  // Un lot de photos automatiques encore ouvert appartient a la capture : rien ne part avant sa fermeture (contrat G2, 3.4).
+  if (item.captureOuverte) return false;
   const tentatives = (item.tentatives ?? 0) + 1;
   // L'etat qui AVANCE (photos deja confirmees retirees) : c'est lui qu'on conserve apres un echec, pas l'etat de depart.
   let etat: PendingObservation = item;
@@ -1033,16 +1067,8 @@ async function syncOneObservation(item: PendingObservation, userId: string): Pro
       if (etat.photos?.length) await updatePendingObservation(etat);
       while (etat.photos?.length) {
         if (utilisateurSyncId !== userId) return false;
-        const photo = etat.photos[0];
-        const form = new FormData();
-        form.append("photo", photo.blob, photo.name);
-        form.append("capturedA", photo.capturedA);
-        if (photo.lat !== undefined && photo.lon !== undefined) {
-          form.append("lat", String(photo.lat));
-          form.append("lon", String(photo.lon));
-        }
-        if (photo.precisionM !== undefined) form.append("precisionM", String(photo.precisionM));
-        await api.post(`/v2/observations/${etat.serverId}/photos`, form);
+        const media = etat.photos[0];
+        await envoyerMediaObservation(etat.serverId as string, media);
         etat = { ...etat, photos: etat.photos.slice(1) };
         await updatePendingObservation(etat);
       }
@@ -1245,6 +1271,9 @@ export async function syncPendingOfflineData(options?: OptionsSynchronisation): 
       if (utilisateurSyncId !== userId || arretActif()) break;
       if (leger.ownerUserId !== userId) continue;
       if (leger.status === "abandonnee" || leger.status === STATUT_REFUS_DROITS) continue;
+      // Lot G2 : un lot de photos automatiques encore alimente par la capture ne part pas ; un lot a envoi differe n'est envoye que sur
+      // un GESTE de l'agent (« Synchroniser »), pour ne pas consommer ses donnees mobiles a chaque retour du reseau.
+      if (leger.captureOuverte || (leger.envoiDiffere && !gesteManuel)) continue;
       const item = await completer(leger, (id) => getPendingObservation(id));
       if (item) await syncOneObservation(item, userId);
     }

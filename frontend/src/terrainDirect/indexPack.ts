@@ -50,6 +50,11 @@ export interface IndexPack {
   parId: Map<string, number>;
   grille: Map<number, number[]>;
   ouvragesParTroncon: Map<string, OuvragePack[]>;
+  /**
+   * Lot G2 (ouvrage a l'approche) : TOUS les ouvrages positionnes du pack, y compris ceux sans troncon (que `ouvragesParTroncon` ne
+   * range pas). En memoire seulement : le stockage, le format et l'empreinte du pack ne changent pas.
+   */
+  ouvragesPositionnes: OuvragePack[];
   /** Troncons du pack ecartes parce que leur trace ne se decode pas. Jamais passes sous silence. */
   tracesIllisibles: number;
 }
@@ -76,7 +81,7 @@ function ranger(grille: Map<number, number[]>, cle: number, entree: number): voi
 export function construireIndex(enTete: Pick<EnTetePack, "version" | "empreinte">, troncons: readonly TronconPack[], ouvrages: readonly OuvragePack[]): IndexPack | null {
   if (enTete.version !== VERSION_PACK_LUE) return null;
   const index: IndexPack = {
-    version: enTete.version, empreinte: enTete.empreinte, troncons: [], parId: new Map(), grille: new Map(), ouvragesParTroncon: new Map(), tracesIllisibles: 0,
+    version: enTete.version, empreinte: enTete.empreinte, troncons: [], parId: new Map(), grille: new Map(), ouvragesParTroncon: new Map(), ouvragesPositionnes: [], tracesIllisibles: 0,
   };
   for (const pack of troncons) {
     const coords = decoderPolyligne(pack.trace);
@@ -120,6 +125,7 @@ export function construireIndex(enTete: Pick<EnTetePack, "version" | "empreinte"
     }
   }
   for (const o of ouvrages) {
+    if (Number.isFinite(o.lat) && Number.isFinite(o.lon)) index.ouvragesPositionnes.push(o);
     if (!o.tronconId || o.abscisseM === null) continue;
     const liste = index.ouvragesParTroncon.get(o.tronconId);
     if (liste) liste.push(o); else index.ouvragesParTroncon.set(o.tronconId, [o]);

@@ -280,11 +280,11 @@ La route des photos d'observation refuse en plus (403) un rôle hors liste quand
 ### 8.4 Migration
 
 `20261201100000_observations_capture_terrain` : une colonne NULLABLE `observations."natureCapture"` (texte contraint :
-`PHOTOS_AUTO`), et une contrainte : un lot `PHOTOS_AUTO` est de type `AUTRE` sans gravité. Une contrainte sur
-`medias_observation."type"` (`PHOTO` ou `AUDIO`) est posée seulement si aucune ligne existante ne la viole (garde dans la
-migration). Descente : `backend/prisma/descentes/20261201100000_observations_capture_terrain.sql`, avec garde (refus si une
-observation porte la nature, ou si un média `AUDIO` existe). Aucune ligne existante modifiée. Une application antérieure ignore la
-colonne.
+`PHOTOS_AUTO`), et une contrainte : un lot `PHOTOS_AUTO` est de type `AUTRE` sans gravité. Aucune contrainte n'est posée sur
+`medias_observation."type"` (texte libre d'avant, `PHOTO` jusqu'ici, `AUDIO` désormais) : le code est la seule garde, éprouvée par les
+tests de la route. Descente : `backend/prisma/descentes/20261201100000_observations_capture_terrain.sql`, avec garde (refus si une
+observation porte la nature). Aucune ligne existante modifiée. Une application antérieure ignore la colonne ; elle compterait une
+note vocale parmi les photos d'un relevé (`nbPhotos`), sans autre effet.
 
 ## 9. Sécurité et audit
 
@@ -319,3 +319,16 @@ G1 sert l'approche d'ouvrage ; les secousses ne demandent rien au réseau. L'eff
 | Lots de photos automatiques dans la file de validation des observations | visibles et marqués ; non validables ; à déplacer vers la photothèque (étape 3) |
 | Pas par défaut, plafonds locaux, seuils de secousses, rayon d'alerte | valeurs de départ provisoires, à réviser après un essai sur RN1 |
 | Envoi différé par défaut | activé ; à confirmer par AGEROUTE selon le coût des données mobiles |
+
+## 13. Précisions apportées pendant le lot (01/12/2026)
+
+Le contrat a été commité avant le code (`fd380f4`). Ce qui a été précisé ensuite, sans changer une règle :
+
+| Où | Précision |
+|---|---|
+| 8.4 | aucune contrainte n'est posée sur `medias_observation."type"` : une contrainte conditionnelle aurait donné un schéma différent selon les bases ; le code est la seule garde, éprouvée par les tests de la route et le banc |
+| 3.4 | la photo prise par « Photo maintenant » (barre du pouce, mode route) est une photo du LOT courant, aux mêmes règles (lieu, plafond, aucun constat) ; ce n'est pas la photo d'observation du lot G1 |
+| 3.5 | le décompte local des octets d'un lot est celui de ses photos à la prise ; il ne baisse qu'à la fin de l'envoi du lot (le plafond peut donc rester atteint pendant un envoi en cours) |
+| 4 | l'ancienne case « Mesurer les irrégularités (accéléromètre) » et l'indice `indice-irregularite-1` affiché en fin de session sont retirés de l'écran : la case « Mesurer les secousses » les remplace. La fonction v1 reste dans `roulage/indices.ts` pour ses tests |
+| 7.4 | le constat d'ouvrage porte `ouvrageId` et la position, SANS le rattachement G1 au tronçon du bandeau : il porte sur l'ouvrage. La région vient de l'ouvrage (premier lien jugé par le contrôle territorial) |
+| 8.3 | l'écran de validation marque le lot (« Photos automatiques, aucun constat ») et rend « Valider » inactif ; une note vocale s'y écoute (lecteur audio), elle n'est pas affichée comme une photo |

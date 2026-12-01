@@ -3,7 +3,7 @@ import {
   SUIVI_INITIAL, choisirTroncon, doitRecalculer, identifier, noterPassage, prochainsOuvrages, retirerChoix,
   type EtatSuivi, type Identification, type OuvrageAVenir, type Passage, type PositionCalculee,
 } from "../terrainDirect/identification";
-import type { PositionDirecte } from "../terrainDirect/types";
+import type { OuvragePack, PositionDirecte } from "../terrainDirect/types";
 import { RESUME_ABSENT, chargerIndexPack, etatPack, surChangementPack, verifierFraicheurPack, type PackCharge, type ResumePack } from "../lib/packTroncons";
 
 /**
@@ -55,6 +55,8 @@ export interface TronconEnDirect {
   traceDe: (tronconId: string) => [number, number][] | null;
   /** Position des ouvrages a venir, pour la carte embarquee. */
   positionOuvrage: (ouvrageId: string) => [number, number] | null;
+  /** Lot G2 : tous les ouvrages positionnes du pack (etat OFFICIEL), pour l'alerte d'ouvrage a l'approche. Vide sans pack. */
+  ouvragesPack: readonly OuvragePack[];
 }
 
 const fini = (v: number | null | undefined): v is number => typeof v === "number" && Number.isFinite(v);
@@ -197,10 +199,11 @@ export function useTronconEnDirect(options: OptionsTronconEnDirect = {}): Tronco
   }, [index, tronconTrouve]);
 
   const packCharge = useMemo(() => (index ? { version: index.version, empreinte: index.empreinte } : null), [index]);
+  const ouvragesPack = useMemo<readonly OuvragePack[]>(() => index?.ouvragesPositionnes ?? [], [index]);
 
   // Objet STABLE tant que rien ne change : un ecran hote qui le recoit (`surChangement`) ne doit pas etre reveille a chaque rendu.
   return useMemo(
-    () => ({ gps, position, identification, pack: resume, packLu, packCharge, ouvrages, passages, annonce, choisir, retirerChoix: retirer, traceDe, positionOuvrage }),
-    [gps, position, identification, resume, packLu, packCharge, ouvrages, passages, annonce, choisir, retirer, traceDe, positionOuvrage],
+    () => ({ gps, position, identification, pack: resume, packLu, packCharge, ouvrages, passages, annonce, choisir, retirerChoix: retirer, traceDe, positionOuvrage, ouvragesPack }),
+    [gps, position, identification, resume, packLu, packCharge, ouvrages, passages, annonce, choisir, retirer, traceDe, positionOuvrage, ouvragesPack],
   );
 }

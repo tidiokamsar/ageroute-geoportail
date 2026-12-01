@@ -1,9 +1,11 @@
 import { useRef, useState } from "react";
-import { Camera, MapPinned, X } from "lucide-react";
+import { Camera, MapPinned, Mic, Square, X } from "lucide-react";
 import { GRAVITES_OBSERVATION, TYPES_OBSERVATION, type RattachementLocal, type TypeObservation } from "../lib/offlineDb";
 import { LIBELLES_GRAVITE, LIBELLES_TYPE, PHOTOS_MAX_PAR_OBSERVATION, enregistrerObservation, motifRefusPhoto, type PhotoSaisie } from "../lib/observationsTerrain";
 import { toast } from "../lib/toast";
 import { AlerteStockageLocal, messageStockageLocal } from "./AlerteStockageLocal";
+import { useNoteVocale, type NoteEnregistree } from "../hooks/useCaptureTerrain";
+import { extensionNote, verdictNote } from "../capture/plafonds";
 
 /**
  * Observation RAPIDE pendant l'enregistrement : deux appuis (le type, puis la gravité), sans formulaire.
@@ -42,12 +44,14 @@ interface Props {
   tronconLibelle?: string | null;
   /** Observations rapides déjà enregistrées pendant cette session (compteur d'écran). */
   onEnregistree?: () => void;
+  /** Lot G2 : la note vocale n'est proposée qu'aux rôles qui saisissent. Absent : proposée (comportement de l'écran hôte). */
+  noteVocale?: boolean;
 }
 
 /** Au-delà, la position est dite ancienne dans la description. */
 export const AGE_POSITION_ANCIENNE_MS = 15_000;
 
-export function ObservationRapideRoulage({ position, userId, sessionId, missionId, rattachement, tronconLibelle, onEnregistree }: Props) {
+export function ObservationRapideRoulage({ position, userId, sessionId, missionId, rattachement, tronconLibelle, onEnregistree, noteVocale = true }: Props) {
   const [type, setType] = useState<TypeObservation | null>(null);
   const [enCours, setEnCours] = useState(false);
   const [nombre, setNombre] = useState(0);
@@ -55,6 +59,23 @@ export function ObservationRapideRoulage({ position, userId, sessionId, missionI
   // Ecriture refusee par le stockage local : l'observation n'est PAS conservee. Reste affichee (un toast s'efface en 6 s).
   const [erreurStockage, setErreurStockage] = useState<string | null>(null);
   const champPhoto = useRef<HTMLInputElement>(null);
+
+  // Lot G2 : NOTE VOCALE jointe à l'observation, comme une photo (même liste, même plafond de cinq médias, envoi après l'observation).
+  const ajouterNote = (n: NoteEnregistree) => {
+    const v = verdictNote({ octets: n.blob.size, dureeMs: n.dureeMs });
+    if (!v.ok) { toast.error(v.message); return; }
+    const capturedA = new Date().toISOString();
+    setPhotos((courantes) => {
+      if (courantes.length >= PHOTOS_MAX_PAR_OBSERVATION) { toast.error("Cinq médias au plus par observation (photos et note vocale)."); return courantes; }
+      return [...courantes, {
+        name: `note-${capturedA.replace(/[:.]/g, "-")}.${extensionNote(n.type)}`, blob: n.blob, capturedA, nature: "AUDIO" as const, dureeMs: n.dureeMs,
+        ...(position ? { lat: position.lat, lon: position.lon, ...(position.precisionM !== null ? { precisionM: position.precisionM } : {}) } : {}),
+      }];
+    });
+  };
+  const note = useNoteVocale(ajouterNote);
+  const nbNotes = photos.filter((m) => m.nature === "AUDIO").length;
+  const nbPhotos = photos.length - nbNotes;
 
   function ajouterPhotos(fichiers: FileList | null) {
     if (!fichiers) return;
@@ -134,14 +155,14 @@ export function ObservationRapideRoulage({ position, userId, sessionId, missionI
           <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
             {GRAVITES_OBSERVATION.map((g) => (
               <button
-                key={g} type="button" onClick={() => void enregistrer(g)}
+                key={g} type="button" onClick={() => void enregistrer(g)} disabled={note.etat === "ENREGISTRE"}
                 className="min-h-12 rounded-lg border border-gray-300 bg-white px-2 text-sm font-semibold text-navy hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold/60"
               >
                 {LIBELLES_GRAVITE[g]}
               </button>
             ))}
             <button
-              type="button" onClick={() => void enregistrer(undefined)}
+              type="button" onClick={() => void enregistrer(undefined)} disabled={note.etat === "ENREGISTRE"}
               className="min-h-12 rounded-lg border border-gray-300 bg-white px-2 text-sm text-gray-700 hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold/60"
             >
               Sans gravité
@@ -158,14 +179,26 @@ export function ObservationRapideRoulage({ position, userId, sessionId, missionI
             >
               <Camera className="h-4 w-4" aria-hidden="true" />Prendre une photo (facultatif)
             </label>
+            {noteVocale && note.etat !== "INDISPONIBLE" && (
+              <button
+                type="button" disabled={note.etat === "DEMANDE"}
+                onClick={() => { if (note.etat === "ENREGISTRE") void note.arreter().then((n) => { if (n) ajouterNote(n); }); else void note.demarrer(); }}
+                className="inline-flex min-h-12 items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-navy hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold/60"
+              >
+                {note.etat === "ENREGISTRE"
+                  ? <><Square className="h-4 w-4" aria-hidden="true" />Arrêter la note ({Math.round(note.dureeMs / 1000)} s)</>
+                  : <><Mic className="h-4 w-4" aria-hidden="true" />Note vocale (facultatif)</>}
+              </button>
+            )}
+            {note.etat === "REFUSE" && <span role="alert" className="text-sm text-red-900">Micro refusé pour ce site.</span>}
             {photos.length > 0 && (
               <span className="flex items-center gap-1 text-sm" role="status">
-                {photos.length} photo(s) jointe(s)
+                {nbPhotos} photo(s){nbNotes > 0 ? ` et ${nbNotes} note(s) vocale(s)` : ""} jointe(s)
                 <button type="button" onClick={() => setPhotos([])} aria-label="Retirer les photos" className="rounded p-1 text-gray-700 hover:bg-gray-100"><X className="h-4 w-4" aria-hidden="true" /></button>
               </span>
             )}
           </div>
-          <button type="button" onClick={() => { setType(null); setPhotos([]); }} className="mt-2 text-xs text-gray-700 underline">Changer de type</button>
+          <button type="button" onClick={() => { note.annuler(); setType(null); setPhotos([]); }} className="mt-2 text-xs text-gray-700 underline">Changer de type</button>
         </>
       )}
       <AlerteStockageLocal message={erreurStockage} className="mt-2" />

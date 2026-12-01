@@ -125,3 +125,58 @@ body.printing-fiche [role="dialog"] button {
 aside :is(a[href], button, input, select, textarea, [role="button"], [tabindex]:not([tabindex="-1"])):focus-visible {
   outline-color: var(--sidebar-ring) !important;
 }
+
+/*
+ * MODE ROUTE (lot G2, docs/terrain/CONTRAT-CAPTURE-TERRAIN.md, section 5). Couleurs : src/capture/modeRoute.ts (contraste eprouve
+ * par un test). Ne retire rien : toute l'information de l'ecran reste affichee, seules la taille et le contraste changent.
+ */
+.mode-route {
+  color: #000000;
+  font-size: 1.125rem;
+}
+.mode-route .text-xs,
+.mode-route .text-sm {
+  font-size: 1.125rem;
+  line-height: 1.5;
+}
+.mode-route button,
+.mode-route [role="button"],
+.mode-route a.bouton,
+.mode-route label[for],
+.mode-route select,
+.mode-route input[type="text"],
+.mode-route input[type="number"],
+.mode-route summary {
+  min-height: 64px;
+  font-size: 1.125rem;
+}
+.mode-route button,
+.mode-route [role="button"] {
+  color: #000000;
+  background-color: #ffffff;
+  border: 2px solid #000000;
+}
+.mode-route button:disabled {
+  color: #000000;
+  opacity: 0.55;
+}
+.mode-route input[type="checkbox"],
+.mode-route input[type="radio"] {
+  width: 32px;
+  height: 32px;
+}
+.mode-route .text-gray-500,
+.mode-route .text-gray-600,
+.mode-route .text-gray-700,
+.mode-route .text-amber-800,
+.mode-route .text-amber-900 {
+  color: #000000;
+}
+.mode-route .barre-pouce button {
+  background-color: #ffd400;
+  font-weight: 700;
+}
+.mode-route button:focus-visible {
+  outline: 4px solid #000000;
+  outline-offset: 2px;
+}

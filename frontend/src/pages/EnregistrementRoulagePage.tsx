@@ -39,7 +39,8 @@ import {
 import { chargerMissionsDeLAgent, chargerVocabulairesQualification, type VocabulairesChargement } from "../lib/referentielsQualification";
 import { chargerReferentielsDefautsTerrain, etatPackMission, type EtatPack } from "../lib/defautsTerrain";
 import { evaluerCompletude } from "../roulage/completude";
-import { indiceIrregularite, type EchantillonAccel } from "../roulage/indices";
+import { CaptureTerrainPanneau, ROLES_CAPTURE, type ActionsCapture } from "../components/capture/CaptureTerrainPanneau";
+import { CLE_MODE_ROUTE } from "../capture/modeRoute";
 
 /**
  * Enregistrer un releve en roulant, DANS LE NAVIGATEUR (paragraphe 7.13).
@@ -293,13 +294,12 @@ export function EnregistrementRoulagePage() {
   // Pack de mission (phase 2 SMART FIELD) : ce qui est sur le telephone AVANT de partir.
   const [pack, setPack] = useState<EtatPack>(() => etatPackMission());
   const [packEnCours, setPackEnCours] = useState(false);
-  // Phase 3 : l'accelerometre est un module OPTIONNEL que l'agent active avant de partir.
-  // Les echantillons ne quittent jamais le telephone. L'INDICE agrege n'est QUE AFFICHE en fin de session : il n'est
-  // pas dans la charge envoyee au serveur (le contrat de session n'a pas de champ pour lui). Il porte le mot « experimental ».
-  const [accelActif, setAccelActif] = useState(false);
-  const accelEchantillons = useRef<EchantillonAccel[]>([]);
-  // Calcule a l'ARRET, AVANT que les echantillons soient liberes avec le GPS : calcule apres, il serait toujours vide.
-  const [indiceAccel, setIndiceAccel] = useState<ReturnType<typeof indiceIrregularite> | null>(null);
+  // Lot G2 : l'ancien module accelerometre (indice v1, axe z suppose vertical) est remplace par les SECOUSSES par section de 100 m du
+  // panneau « Capture sur le telephone » (indice-secousses-2, norme du vecteur, orientation inconnue). Rien n'est envoye au serveur.
+  // MODE ROUTE (contrat G2, section 5) : reglage de l'appareil, garde par compte, actif jusqu'au geste qui l'arrete.
+  const [modeRoute, setModeRoute] = useState(() => lireStockageLocal(CLE_MODE_ROUTE) === "oui");
+  const basculerModeRoute = () => setModeRoute((m) => { const v = !m; ecrireStockageLocal(CLE_MODE_ROUTE, v ? "oui" : "non"); return v; });
+  const [actionsCapture, setActionsCapture] = useState<ActionsCapture | null>(null);
 
   // Vocabulaires de qualification et missions : demandes a l'ouverture (en ligne, avant de partir). Un echec n'empeche
   // pas d'enregistrer : les segments partent alors sans qualification, et l'ecran le dit.
@@ -416,25 +416,8 @@ export function EnregistrementRoulagePage() {
     if (suivi.current !== null) { navigator.geolocation.clearWatch(suivi.current); suivi.current = null; }
     void veille.current?.liberer();
     veille.current = null;
-    accelEchantillons.current = [];
   }, []);
 
-  /** Phase 3 : lecture de l'accelerometre vertical, ACTIF seulement si l'agent l'a
-   *  active. Chaque echantillon reste local ; l'indice agrege seul est affiche. */
-  useEffect(() => {
-    if (!accelActif || typeof window === "undefined" || !("DeviceMotionEvent" in window)) return undefined;
-    const ecouter = (e: DeviceMotionEvent) => {
-      const acc = e.accelerationIncludingGravity;
-      if (acc && typeof acc.z === "number" && Number.isFinite(acc.z)) {
-        // gravite ~9.81 soustraite : le pic est ce qui reste.
-        accelEchantillons.current.push({ tMs: Date.now(), zMs2: acc.z - 9.81 });
-        // Plafond memoire : 30 min a 10 Hz = 18 000 ; on garde la fin.
-        if (accelEchantillons.current.length > 18_000) accelEchantillons.current = accelEchantillons.current.slice(-9_000);
-      }
-    };
-    window.addEventListener("devicemotion", ecouter);
-    return () => window.removeEventListener("devicemotion", ecouter);
-  }, [accelActif]);
 
   // Un releve ACTIF (en cours, ni en pause ni arrete) empeche le verrou d'inactivite de fermer le coffre : le journal chiffre
   // s'ecrit avec la cle de donnees, et l'agent qui roule ne touche pas l'ecran. Decision de conduite PROVISOIRE
@@ -604,7 +587,6 @@ export function EnregistrementRoulagePage() {
       garderIntitule(id, "");
       oublierEnvoi(id);
     }
-    setIndiceAccel(null);
     setRepriseRefusee(null);
     setConfirmerSuppression(false);
     setIntitule("");
@@ -673,7 +655,6 @@ export function EnregistrementRoulagePage() {
       return;
     }
     setChoixArret(false);
-    if (accelActif) setIndiceAccel(indiceIrregularite(accelEchantillons.current));
     arreterSuivi();
     rafraichir();
     annoncerAuBadge();
@@ -793,8 +774,11 @@ export function EnregistrementRoulagePage() {
   const ageDernierMs = dernierEchantillon && vue.phase !== "arretee" ? Math.max(0, Date.now() - dernierEchantillon.tMs) : null;
   const tonClasse = { neutre: "border-gray-300 bg-white text-gray-900", ok: "border-green-300 bg-green-50 text-green-900", attention: "border-amber-300 bg-amber-50 text-amber-950", erreur: "border-red-300 bg-red-50 text-red-900" }[libelleEtat.ton];
 
+  const peutCapturer = !!user?.role && (ROLES_CAPTURE as readonly string[]).includes(user.role);
+  const positionCapture = suiviParSession && positionDirecte ? positionDirecte : null;
+
   return (
-    <div className="space-y-6">
+    <div className={`space-y-6 ${modeRoute ? "mode-route pb-40" : ""}`}>
       <header>
         <h1 className="text-2xl font-semibold">Enregistrer un relevé en roulant</h1>
         <p className="mt-1 text-sm text-gray-700">
@@ -803,9 +787,23 @@ export function EnregistrementRoulagePage() {
         </p>
       </header>
 
+      <button
+        type="button" aria-pressed={modeRoute} onClick={basculerModeRoute}
+        className="min-h-12 rounded-md border-2 border-gray-900 bg-white px-4 text-sm font-semibold text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold"
+      >
+        {modeRoute ? "Quitter le mode route" : "Mode route (gros boutons, fort contraste)"}
+      </button>
+
       <BandeauTronconEnDirect
         userId={userId} missionId={missionId || null} positionExterne={positionDirecte} gpsExterne={gpsDirect}
         sansConstat={vue.phase === "en_cours" && !interrompue} surChangement={surTronconEnDirect}
+      />
+
+      <CaptureTerrainPanneau
+        userId={userId} role={user?.role} sessionEnCours={vue.phase === "en_cours" && !interrompue} sessionId={etatBrut?.sessionId ?? null}
+        missionId={missionId || null} position={positionCapture} tronconId={tronconDirect?.tronconId ?? null} tronconCode={tronconDirect?.code ?? null}
+        rattachement={direct?.lieu.rattachement ?? null} ouvrages={direct?.direct.ouvragesPack ?? []} packLe={direct?.direct.pack.telechargeLe ?? null}
+        surActions={setActionsCapture}
       />
 
       <section aria-labelledby="limites" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
@@ -814,7 +812,7 @@ export function EnregistrementRoulagePage() {
           <li><strong>Page ouverte au premier plan, écran allumé.</strong> Si l'écran s'éteint ou si vous changez d'application, le navigateur peut arrêter la position : le trou est noté dans la trace, jamais comblé.</li>
           <li><strong>Un passager manipule le téléphone, pas le conducteur.</strong></li>
           <li>Fixer le téléphone, activer le GPS en haute précision et brancher le chargeur.</li>
-          <li>Cette fonction ne mesure ni l'IRI ni l'état de la chaussée, et ne prend pas de photo.</li>
+          <li>Cette fonction ne mesure ni l'IRI ni l'état de la chaussée. Les photos automatiques (si vous les activez) ne sont pas des constats.</li>
           <li>Elle n'a pas encore été essayée sur un téléphone en roulant : la précision et la tenue de l'écran sont à vérifier lors d'un premier essai.</li>
         </ul>
       </section>
@@ -899,16 +897,6 @@ export function EnregistrementRoulagePage() {
             <Button type="button" variant="secondary" disabled={packEnCours} onClick={() => void telechargerPack()}>
               <Download className="h-4 w-4" aria-hidden="true" /> {packEnCours ? "Téléchargement…" : (pack.troncons > 0 ? "Actualiser le pack" : "Télécharger le pack de mission")}
             </Button>
-            <label className="flex items-center gap-2 text-sm text-gray-700" title="Module optionnel : les pics d'accélération deviennent un indice expérimental, jamais un défaut confirmé. Les mesures ne quittent pas le téléphone.">
-              <input
-                type="checkbox" checked={accelActif}
-                onChange={(e) => setAccelActif(e.target.checked)}
-              />
-              Mesurer les irrégularités (accéléromètre)
-            </label>
-            <p className="basis-full text-xs text-gray-600">
-              Indice expérimental : il suppose le téléphone posé à plat, écran vers le haut. Fixé à la verticale, il n'a pas de sens. Il n'est qu'affiché, jamais envoyé au serveur.
-            </p>
           </div>
           <CapacitesAppareilPanel />
         </Card>
@@ -1056,13 +1044,6 @@ export function EnregistrementRoulagePage() {
               </ul>
             </section>
           )}
-          {vue.phase === "arretee" && indiceAccel && !indiceAccel.capteurAbsent && indiceAccel.totalPics > 0 && (
-            <section aria-labelledby="indice" className="rounded-lg border border-gray-200 bg-white p-3">
-              <h3 id="indice" className="text-sm font-semibold text-navy">Indice d'irrégularité ({indiceAccel.version})</h3>
-              <p className="mt-1 text-sm">{indiceAccel.totalPics} pic(s) d'accélération sur {indiceAccel.fenetres.length} fenêtre(s) de 30 s.</p>
-              <p className="mt-1 text-xs text-amber-800">{indiceAccel.avertissement}</p>
-            </section>
-          )}
           <p className="text-xs text-gray-600">La distance est une estimation faite sur les positions retenues, sans rapprochement au réseau routier : ce n'est pas une mesure exacte.</p>
           <p className="text-xs text-gray-600">
             {r.rejetsTotal} position(s) écartée(s) (précision insuffisante, saut ou doublon) · {r.trous} trou(s) de signal · {r.marqueurs} repère(s) · {r.evenementsClos} segment(s) clos
@@ -1146,14 +1127,15 @@ export function EnregistrementRoulagePage() {
                 )}
               </fieldset>
               {vue.phase === "en_cours" && user && etatBrut && (
-                <ObservationRapideRoulage
+                <div id="observation-rapide"><ObservationRapideRoulage
                   position={dernierEchantillon ? { lat: dernierEchantillon.lat, lon: dernierEchantillon.lon, precisionM: dernierEchantillon.precisionM, ageMs: ageDernierMs ?? 0 } : null}
                   userId={user.id}
                   sessionId={etatBrut.sessionId}
                   missionId={missionId || null}
                   rattachement={direct?.lieu.rattachement ?? null}
                   tronconLibelle={tronconDirect?.code ?? null}
-                />
+                  noteVocale={peutCapturer}
+                /></div>
               )}
               <div className="flex flex-wrap gap-2">
                 <Button onClick={poserRepere} disabled={vue.phase !== "en_cours"}><Flag className="h-4 w-4" aria-hidden="true" />Poser un repère ici</Button>
@@ -1245,6 +1227,24 @@ export function EnregistrementRoulagePage() {
 
       {/* Pas pendant l'enregistrement : rien ne doit distraire du trajet. */}
       {!enCours && <MesSessions />}
+      {modeRoute && vue.phase === "en_cours" && !interrompue && (
+        <nav aria-label="Actions à une main" className="barre-pouce fixed inset-x-0 bottom-0 z-40 border-t-2 border-black bg-white p-2">
+          <p className="px-1 text-sm font-semibold">Un passager saisit, jamais le conducteur.</p>
+          <div className="mt-1 grid grid-cols-2 gap-2">
+            <button type="button" onClick={poserRepere} className="rounded-md px-2">Repère ici</button>
+            <button type="button" disabled={!actionsCapture?.photoMaintenant} onClick={() => actionsCapture?.photoMaintenant?.()} className="rounded-md px-2">Photo maintenant</button>
+            <button type="button" disabled={!actionsCapture?.basculerNote} onClick={() => actionsCapture?.basculerNote?.()} className="rounded-md px-2">
+              {actionsCapture?.noteEnCours ? "Arrêter la note" : "Note vocale"}
+            </button>
+            <button
+              type="button" className="rounded-md px-2"
+              onClick={() => { const z = document.getElementById("observation-rapide"); z?.scrollIntoView({ block: "center" }); z?.querySelector<HTMLButtonElement>("button")?.focus(); }}
+            >
+              Constat
+            </button>
+          </div>
+        </nav>
+      )}
     </div>
   );
 }
