@@ -31,12 +31,13 @@ export function AppLayout() {
   // Arrivee apres connexion (section 6 du cahier) : un INSPECTEUR qui a les ecrans de terrain arrive sur l'accueil du mode terrain.
   // La redirection ne joue QUE sur l'arrivee marquee par la page de connexion (`apresConnexion`) : ouvrir « / » volontairement
   // (logo, lien, rechargement) reste toujours possible. `replace` : le retour arriere ne ramene pas sur « / ».
+  // Tant que la redirection est en attente, la page « / » n'est PAS rendue (revue m1) : le tableau de bord ne se monte pas et ne
+  // lance pas ses requetes pour rien. Ce cas n'existe qu'a l'arrivee sur « / » : aucun releve ne peut etre en cours.
   const apresConnexion = (location.state as { apresConnexion?: boolean } | null)?.apresConnexion === true;
+  const arriveeTerrain = apresConnexion && location.pathname === "/" && user?.role === "INSPECTEUR" && modeTerrainDisponible(user);
   useEffect(() => {
-    if (apresConnexion && location.pathname === "/" && user?.role === "INSPECTEUR" && modeTerrainDisponible(user)) {
-      navigate("/terrain", { replace: true });
-    }
-  }, [apresConnexion, location.pathname, user, navigate]);
+    if (arriveeTerrain) navigate("/terrain", { replace: true });
+  }, [arriveeTerrain, navigate]);
 
   // Ferme le tiroir mobile a chaque changement de page (l'utilisateur a navigue).
   useEffect(() => setSidebarOpen(false), [location.pathname]);
@@ -60,7 +61,7 @@ export function AppLayout() {
               demonte jamais la page (un releve de roulage en cours continue). */}
           <FilAriane titrePage={title} />
           <EspaceOnglets compteurs={compteurs.onglets} />
-          {indisponible ? <IndisponibleHorsLigne /> : <Outlet />}
+          {indisponible ? <IndisponibleHorsLigne /> : arriveeTerrain ? null : <Outlet />}
         </main>
       </div>
     </div>

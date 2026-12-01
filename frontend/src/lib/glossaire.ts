@@ -65,7 +65,7 @@ export const GLOSSAIRE = {
   // ---- Alertes (cloche de l'en-tete) ----
   "/alertes": { libelle: "Alertes", description: "Ouvrages critiques, chantiers en retard et tronçons critiques jamais inspectés." },
   // ---- Mode terrain ----
-  "/terrain": { libelle: "Mode terrain", description: "Les quatre gestes du terrain, en gros boutons, utilisables sans réseau." },
+  "/terrain": { libelle: "Mode terrain", description: "Les quatre gestes du terrain, en gros boutons. Sans réseau, l'inspection, les défauts, les observations, la portion et l'enregistrement en roulant fonctionnent ; vos envois et l'import d'une trace GPS exigent le réseau." },
   "/inspections/terrain": { libelle: "Inspection terrain", description: "Inspecter le tronçon où vous êtes : défauts, observations, photos." },
   "/inspections/terrain/defauts": { libelle: "Défauts terrain", description: "Relever un défaut sur la route, avec sa position et sa photo." },
   "/inspections/terrain/observations": { libelle: "Observations terrain", description: "Noter une observation rapide sur la route, avec sa position." },

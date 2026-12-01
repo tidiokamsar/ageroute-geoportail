@@ -33,11 +33,25 @@ describe("TerrainAccueilPage", () => {
       expect(lien).toHaveAttribute("href", to);
       expect(lien.className).toContain("min-h-[96px]");
     }
-    expect(screen.getByRole("link", { name: "Relever un défaut" })).toHaveAttribute("href", "/inspections/terrain/defauts");
-    expect(screen.getByRole("link", { name: "Noter une observation" })).toHaveAttribute("href", "/inspections/terrain/observations");
-    expect(screen.getByRole("link", { name: "Importer une trace GPS" })).toHaveAttribute("href", "/inspections/releve");
+    expect(screen.getByRole("link", { name: /^Relever un défaut/ })).toHaveAttribute("href", "/inspections/terrain/defauts");
+    expect(screen.getByRole("link", { name: /^Noter une observation/ })).toHaveAttribute("href", "/inspections/terrain/observations");
+    expect(screen.getByRole("link", { name: /^Importer une trace GPS/ })).toHaveAttribute("href", "/inspections/releve");
     expect(screen.getByText("2 à synchroniser")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ouvrir la vue d'ensemble du réseau" })).toHaveAttribute("href", "/");
+  });
+
+  // Revue m2 : la page ne promet pas plus que ce qu'elle tient hors ligne. Les ecrans de saisie marchent sans reseau ; la liste des
+  // envois et l'import d'une trace GPS exigent le reseau, et la page le dit sur ces deux liens.
+  it("dit exactement ce qui marche sans reseau et ce qui exige le reseau", () => {
+    h.user = { id: "u", role: "INSPECTEUR", modulesAutorises: ["inspections", "dashboard"] };
+    rendreA(<TerrainAccueilPage />, "/terrain");
+    expect(screen.getByText(/exigent le réseau/)).toBeInTheDocument();
+    expect(screen.queryByText(/utilisables sans réseau\./)).toBeNull();
+    expect(screen.getByRole("link", { name: /^Mes envois/ })).toHaveTextContent("En ligne seulement");
+    expect(screen.getByRole("link", { name: /^Importer une trace GPS/ })).toHaveTextContent("En ligne seulement");
+    for (const nom of [/^Inspecter ici/, /^Enregistrer en roulant/, /^Qualifier ma portion/, /^Relever un défaut/, /^Noter une observation/]) {
+      expect(screen.getByRole("link", { name: nom })).not.toHaveTextContent("En ligne seulement");
+    }
   });
 
   it("ne demande rien au serveur (utilisable hors ligne)", () => {

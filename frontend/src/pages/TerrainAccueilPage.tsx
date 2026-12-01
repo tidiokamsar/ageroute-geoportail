@@ -6,6 +6,10 @@ import { PageEspace } from "../components/layout/PageEspace";
 import { hasModuleAccess } from "../lib/modules";
 import { tuilesTerrainVisibles, type TuileTerrain } from "../lib/navigation";
 import { SyncStatusBadge } from "../components/layout/SyncStatusBadge";
+import { routeDisponibleHorsLigne } from "../session/useSessionLocale";
+
+/** Mention portee par un lien dont l'ecran exige le reseau (revue m2 : ne pas promettre plus que ce que la page tient hors ligne). */
+const EN_LIGNE_SEULEMENT = "En ligne seulement";
 
 /**
  * Accueil du mode terrain (`/terrain`, route AJOUTEE par le chantier « Simplification de la navigation », section 4).
@@ -56,6 +60,7 @@ export function TerrainAccueilPage() {
                   <span className="min-w-0">
                     <span className="block text-xl font-bold leading-tight">{t.libelle}</span>
                     <span className="mt-1 block text-sm text-white/80">{t.description}</span>
+                    {!routeDisponibleHorsLigne(t.to) && <span className="mt-1 block text-xs font-semibold text-gold">{EN_LIGNE_SEULEMENT}</span>}
                   </span>
                 </Link>
                 {t.id === "envois" && (
@@ -73,6 +78,7 @@ export function TerrainAccueilPage() {
                         className="inline-flex min-h-[48px] items-center rounded-lg border border-navy bg-white px-4 text-sm font-semibold text-navy hover:bg-gray-50"
                       >
                         {s.libelle}
+                        {!routeDisponibleHorsLigne(s.to) && <span className="ml-2 text-xs font-normal text-gray-700">· {EN_LIGNE_SEULEMENT}</span>}
                       </Link>
                     ))}
                   </div>
