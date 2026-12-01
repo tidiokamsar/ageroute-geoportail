@@ -79,9 +79,16 @@ test.describe("navigation par espaces", () => {
     // Ouvrir « / » volontairement reste possible : la redirection ne joue qu'a l'arrivee apres connexion.
     await page.goto("/");
     await expect(page).toHaveURL(/\/$/);
+    await expect(contenu(page).getByRole("heading", { level: 1 }).first()).toBeVisible();
     await page.goto("/terrain");
+    // Chargement complet de /terrain (rechargement de l'application) : on attend la page avant d'agir, et l'echec dit ce qui manque.
+    await expect(page).toHaveURL(/\/terrain$/);
+    await expect(contenu(page).getByRole("heading", { level: 1, name: "Mode terrain", exact: true })).toBeVisible();
+    const tuileRoulant = contenu(page).getByRole("link", { name: /^Enregistrer en roulant/ });
+    await expect(tuileRoulant).toBeVisible();
+    await expect(tuileRoulant).toHaveAttribute("href", "/inspections/releve/enregistrer");
 
-    await contenu(page).getByRole("link", { name: /^Enregistrer en roulant/ }).click();
+    await tuileRoulant.click();
     await expect(page).toHaveURL(/\/inspections\/releve\/enregistrer$/);
     // Ecran de la file locale : creation (ou saisie) du code PIN, comme a chaque premiere ouverture sur l'appareil.
     await passerLePin(page, run.comptes.agentA);

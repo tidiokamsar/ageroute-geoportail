@@ -140,7 +140,8 @@ export async function preparerBase(): Promise<DonneesRun> {
     agentC: compte("e2e-agent-c", "Agent C E2E", "INSPECTEUR"),
     agentD: compte("e2e-agent-d", "Agent D E2E", "INSPECTEUR"),
     agentE: compte("e2e-agent-e", "Agent E E2E", "INSPECTEUR"),
-    lecteur: compte("e2e-lecteur", "Lecteur E2E", "LECTEUR"),
+    // Prefixe distinct de « e2e-lecteur », que la spec 30 seme elle-meme (contrainte users_email_key : la base e2e est partagee).
+    lecteur: compte("e2e-lecteur-navigation", "Lecteur Navigation E2E", "LECTEUR"),
   };
   const troncons: TronconRun[] = [];
 
