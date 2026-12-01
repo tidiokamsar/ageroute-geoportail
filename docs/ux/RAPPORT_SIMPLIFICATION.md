@@ -270,3 +270,18 @@ Contrôles après corrections (01/12/2026, tête de branche) :
 | e2e 30 « 1a » : `users_email_key` dans `semer` | **Test (ajout du chantier)** : le compte de test `lecteur` ajouté à `e2e/lib/donnees.ts` avait l'adresse `e2e-lecteur@…`, que la spec 30 sème elle-même ; la base e2e est partagée. | Préfixe distinct : `e2e-lecteur-navigation`. La spec 30 (de `main`) n'est pas modifiée. |
 | e2e 40:84 (INSPECTEUR) : tuile « Enregistrer en roulant » introuvable après rechargement de `/terrain` | **Non établie** sans exécution (Docker arrêté). Le nom accessible de la tuile commence bien par « Enregistrer en roulant » (pas de badge pour cette tuile, l'écran fonctionne hors ligne) et la tuile est dans `main` : la même requête réussit juste avant, après la connexion. | La spec attend maintenant, après `goto("/terrain")`, l'URL, le titre « Mode terrain » puis la tuile et son `href` avant de cliquer : l'échec, s'il se reproduit, dira ce qui manque. |
 | e2e 31:36 : aucune observation rattachée en 60 s | **Non établie** sans exécution. Aucun fichier du chemin G1 (bandeau, saisie directe, pack, file locale, synchronisation, session) ne diffère de `main` (`git diff 9536b40..HEAD`). Ce que la coquille change sur l'écran de roulage : fil d'Ariane, menu, cloche (sans requête pour un agent sans module alertes), compteur (une requête `GET /v2/portions`), menu du compte (mêmes dialogues de session, montés de la même façon) ; aucun démontage de l'écran. Hypothèse principale : effet de bord de l'échec de la spec 30, arrêtée dès son premier test en mode série sur la base partagée (12 tests non lancés) juste avant la 31. | Aucune correction de code faite à l'aveugle. À relancer : specs 30 puis 31 avec la correction du compte. |
+
+### 10.1 Cause établie des échecs 30 « 1b » et 31:36 (01/12/2026, e2e lancés sur `ux-postgis`)
+
+**Environnement, pas le code de la branche.** La trace Playwright de la spec 31 montre l'observation envoyée par la file avec
+sa position et son rattachement (`lat` 9.53, `lon` -13.68, `precisionM` 5, bloc `rattachement` complet) : `POST /api/v2/sync/push`
+répond **400 « Paramètre de requête invalide »**, c'est-à-dire une `PrismaClientValidationError` (`error.middleware.ts`).
+Le client Prisma généré dans `w-ux/backend/node_modules/.prisma/client` date du 30/11 à 21:42 ; le champ
+`Observation.regionSaisieId` a été ajouté au schéma à 21:49 (commit « fix(terrain-direct): revue du lot G1, le serveur fait foi
+aussi apres la creation »). Le serveur écrit ce champ à la création d'une observation rattachée (`field/sync.service.ts`) et le
+lit pour la suggestion d'appariement (`observations.routes.ts`, `observationAApparier`) : d'où le 400 de la spec 31 et l'absence
+de suggestion de la spec 30 « 1b ». Le témoin `w-ctrl` a un client généré le 01/12 à 06:49, qui contient ce champ.
+`w-ux/backend/node_modules` est un répertoire propre au worktree (pas une jonction). Correction : `npx prisma generate` dans
+`w-ux/backend`, non faite ici (consigne : ne rien modifier dans `node_modules`).
+
+Spec 40 lancée seule sur `ux-postgis` : **3 tests passés** (LECTEUR, GESTIONNAIRE, INSPECTEUR).
