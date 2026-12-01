@@ -29,7 +29,7 @@ import { verifier, conclure } from "./lib/verdict.ts";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 (BigInt.prototype as any).toJSON = function () { return this.toString(); };
 
-const banc = await ouvrirBancClone("essai_capture_terrain", { migrations: ["20261201100000_observations_capture_terrain"] });
+const banc = await ouvrirBancClone("essai_capture_terrain", { migrations: ["20261201100000_observations_capture_terrain", "20261201110000_configuration_collecte"] });
 process.env.RATE_LIMIT_V2_MAX = "0";
 const { prisma } = await banc.imp("lib/prisma");
 const { createApp } = await banc.imp("app");
@@ -254,6 +254,29 @@ async function main() {
   verifier("L9 NE PEUT PAS : proposer depuis le releve d'autrui (404 INTROUVABLE, reference releve)", propAutrui.status === 404 && propAutrui.body.reference === "releve", propAutrui.body);
   const auditsL = await sql<{ n: bigint }>(`SELECT count(*) n FROM audit_logs WHERE "userId" = $1 AND action = 'CREATE'`, lecteur.id);
   verifier("L10 toute ecriture du LECTEUR est auditee (observations, medias, propositions : au moins 7 lignes CREATE)", Number(auditsL[0].n) >= 7, Number(auditsL[0].n));
+
+  // ================================================================ P. Parametres de collecte administres (D-C1-4 « collecte », 01/12/2026)
+  console.log("\n== P. parametres de collecte ==");
+  const put = (token: string, corps: unknown): Promise<Rep> => request(app).put("/api/v2/parametres-collecte").set("Authorization", `Bearer ${token}`).send(corps as object) as unknown as Promise<Rep>;
+  let pc = await get(T.lecteur, "/api/v2/parametres-collecte");
+  verifier("P1 un LECTEUR lit les parametres ; sans version posee : DEFAUT, version 0, espacement 100 m, GPS 10/20/50, stockage 70/85", pc.status === 200 && pc.body.parametres?.version === 0 && pc.body.parametres.profil === "DEFAUT"
+    && pc.body.parametres.valeurs.espacementPhotoM === 100 && pc.body.parametres.valeurs.precisionGps.degradeeMaxM === 50 && pc.body.parametres.valeurs.stockage.critiquePct === 85, pc.body);
+  pc = await put(T.chef, { profil: "EXPERIMENTATION_RN1", justification: "Essai RN1 par un gestionnaire" });
+  verifier("P2 un GESTIONNAIRE ne pose pas les parametres (403), rien en base", pc.status === 403 && Number((await sql<{ n: bigint }>(`SELECT count(*) n FROM configuration_collecte`))[0].n) === 0, pc.status);
+  pc = await put(T.admin, { profil: "EXPERIMENTATION_RN1", justification: "Lancement de l'experimentation RN1" });
+  const hist = await sql<{ version: number; profil: string; justification: string }>(`SELECT version, profil, justification FROM configuration_collecte_historique ORDER BY id`);
+  const auditP = await sql<{ n: bigint }>(`SELECT count(*) n FROM audit_logs WHERE "entityType" = 'ConfigurationCollecte' AND action = 'UPDATE' AND "userId" = $1`, admin.id);
+  verifier("P3 un ADMIN applique le profil « Experimentation RN1 » : version 1, une ligne d'historique, une ligne d'audit", pc.status === 200 && pc.body.parametres?.profil === "EXPERIMENTATION_RN1" && pc.body.parametres.version === 1
+    && hist.length === 1 && hist[0].profil === "EXPERIMENTATION_RN1" && Number(auditP[0].n) === 1, { statut: pc.status, hist, audit: Number(auditP[0].n) });
+  pc = await put(T.admin, { valeurs: { espacementPhotoM: 50, precisionGps: { souhaiteeM: 10, acceptableM: 20, degradeeMaxM: 50 }, stockage: { alertePct: 60, critiquePct: 80 }, capaciteIndicative: { photos: 400, mo: 120 } }, justification: "Pas plus serre apres une semaine sur RN1" });
+  verifier("P4 un jeu personnalise : version 2, PERSONNALISE, relu par un INSPECTEUR", pc.status === 200 && (await get(T.agent, "/api/v2/parametres-collecte")).body.parametres?.valeurs?.espacementPhotoM === 50 && pc.body.parametres.profil === "PERSONNALISE" && pc.body.parametres.version === 2, pc.body);
+  pc = await put(T.admin, { profil: "DEFAUT", justification: "court" });
+  verifier("P5 justification trop courte : 422 JUSTIFICATION_REQUISE, version inchangee", pc.status === 422 && pc.body.code === "JUSTIFICATION_REQUISE" && (await sql<{ version: number }>(`SELECT version FROM configuration_collecte`))[0].version === 2, pc.body);
+  const effacer = await refuseParLaBase(`DELETE FROM configuration_collecte`);
+  const reecrire = await refuseParLaBase(`UPDATE configuration_collecte_historique SET justification = 'efface'`);
+  verifier("P6 la BASE refuse de supprimer les parametres et de reecrire leur historique (ajout seul)", effacer.refuse && reecrire.refuse, [effacer.message, reecrire.message]);
+  const h2 = await get(T.admin, "/api/v2/parametres-collecte/historique");
+  verifier("P7 l'historique est lisible par l'ADMIN, plus recent d'abord (2 puis 1)", h2.status === 200 && h2.body.historique?.map((l: { version: number }) => l.version).join(",") === "2,1", h2.body);
 }
 
 

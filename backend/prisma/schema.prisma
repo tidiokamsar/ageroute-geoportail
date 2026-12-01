@@ -391,6 +391,8 @@ model User {
   referentielsVoirieHistorique    ReferentielVoirieHistorique[] @relation("ReferentielVoirieHistoriqueActeur")
   configurationVoirieApprouvee    ConfigurationVoirie[]      @relation("ConfigurationVoirieApprobateur")
   configurationVoirieHistorique   ConfigurationVoirieHistorique[] @relation("ConfigurationVoirieHistoriqueActeur")
+  configurationCollecteApprouvee  ConfigurationCollecte[]    @relation("ConfigurationCollecteApprobateur")
+  configurationCollecteHistorique ConfigurationCollecteHistorique[] @relation("ConfigurationCollecteHistoriqueActeur")
   propositionsTeledetectionTransitions PropositionTeledetectionTransition[] @relation("PtTransitionAuteur")
   propositionsTeledetectionPreuves PropositionTeledetectionPreuve[] @relation("PtPreuveAjoutee")
   programmesBudgetairesCrees      ProgrammeBudgetaire[]      @relation("ProgrammationAuteur")
@@ -5632,4 +5634,42 @@ model MiseAJourTerrainHistorique {
 
   @@index([miseAJourId, createdAt])
   @@map("mises_a_jour_terrain_historique")
+}
+
+/// Parametres de collecte de terrain administres (decision D-C1-4 « collecte », 01/12/2026 ; contrat CONTRAT-CAPTURE-TERRAIN.md, 14.2).
+/// Une seule cle aujourd'hui (`PARAMETRES_COLLECTE`). Jamais supprimee (declencheur) ; chaque version est justifiee, historisee et auditee.
+model ConfigurationCollecte {
+  cle           String    @id
+  valeur        Json
+  /// DEFAUT, EXPERIMENTATION_RN1 ou PERSONNALISE (contrainte `cc_profil`).
+  profil        String
+  version       Int       @default(1)
+  approuveParId String?
+  approuvePar   User?     @relation("ConfigurationCollecteApprobateur", fields: [approuveParId], references: [id], onDelete: Restrict)
+  approuveLe    DateTime?
+  justification String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @default(now()) @updatedAt
+
+  historique ConfigurationCollecteHistorique[]
+
+  @@map("configuration_collecte")
+}
+
+/// Historique des parametres de collecte, en AJOUT SEUL (declencheur : UPDATE, DELETE et TRUNCATE refuses).
+model ConfigurationCollecteHistorique {
+  id            BigInt                @id @default(autoincrement())
+  cle           String
+  configuration ConfigurationCollecte @relation(fields: [cle], references: [cle], onDelete: Restrict)
+  version       Int
+  profil        String
+  avant         Json?
+  apres         Json
+  acteurId      String?
+  acteur        User?                 @relation("ConfigurationCollecteHistoriqueActeur", fields: [acteurId], references: [id], onDelete: Restrict)
+  justification String?
+  createdAt     DateTime              @default(now())
+
+  @@index([cle, createdAt])
+  @@map("configuration_collecte_historique")
 }

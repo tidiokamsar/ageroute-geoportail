@@ -391,9 +391,9 @@ nomme l'essai dans les données de l'appareil et dans l'historique), et `PERSONN
 
 | Route | Accès | Effet |
 |---|---|---|
-| `GET /api/v2/terrain/parametres-collecte` | jeton et module `inspections`, tout rôle | `{ parametres: { profil, valeurs, version, approuvePar, approuveLe, justification }, profils: [{ code, libelle, valeurs }] }` ; sans ligne en base : le profil `DEFAUT`, version 0 |
-| `PUT /api/v2/terrain/parametres-collecte` | ADMIN (et module `inspections`) | `{ profil: "DEFAUT" ou "EXPERIMENTATION_RN1", justification }` applique un profil ; `{ valeurs, justification }` pose un jeu `PERSONNALISE` ; exactement l'un des deux (400 `PARAMETRES_INVALIDES`) ; justification de 10 caractères au moins (422 `JUSTIFICATION_REQUISE`) ; valeurs hors bornes ou invariants violés : 400 `VALEUR_INVALIDE` ; version +1, ligne d'historique et audit `UPDATE` `ConfigurationCollecte` dans la même transaction |
-| `GET /api/v2/terrain/parametres-collecte/historique` | ADMIN (et module `inspections`) | les versions, plus récente d'abord (avant, après, acteur, justification, date) |
+| `GET /api/v2/parametres-collecte` | jeton et module `inspections`, tout rôle | `{ parametres: { profil, valeurs, version, approuvePar, approuveLe, justification }, profils: [{ code, libelle, valeurs }] }` ; sans ligne en base : le profil `DEFAUT`, version 0 |
+| `PUT /api/v2/parametres-collecte` | ADMIN (et module `inspections`) | `{ profil: "DEFAUT" ou "EXPERIMENTATION_RN1", justification }` applique un profil ; `{ valeurs, justification }` pose un jeu `PERSONNALISE` ; exactement l'un des deux (400 `PARAMETRES_INVALIDES`) ; justification de 10 caractères au moins (422 `JUSTIFICATION_REQUISE`) ; valeurs hors bornes ou invariants violés : 400 `VALEUR_INVALIDE` ; version +1, ligne d'historique et audit `UPDATE` `ConfigurationCollecte` dans la même transaction |
+| `GET /api/v2/parametres-collecte/historique` | ADMIN (et module `inspections`) | les versions, plus récente d'abord (avant, après, acteur, justification, date) |
 
 Écran ADMIN : « Paramètres de collecte » (`/administration/parametres-collecte`) : valeurs en vigueur, profil, application d'un
 profil ou saisie d'un jeu personnalisé avec justification, historique.

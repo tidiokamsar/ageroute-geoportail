@@ -298,3 +298,4 @@ terrainV2Router.post("/mises-a-jour/:id/rejeter", requireAuth, requireModuleAcce
     res.json(r.miseAJour);
   } catch (err) { repondreErreur(err, res, next); }
 });
+
