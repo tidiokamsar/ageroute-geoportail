@@ -42,8 +42,8 @@ beforeEach(() => {
 });
 
 describe("useCompteursAValider", () => {
-  it("GESTIONNAIRE : chaque onglet a son chiffre, « 102+ » quand une liste est tronquee, et le total de l'espace", async () => {
-    h.user = { id: "u", role: "GESTIONNAIRE", modulesAutorises: ["inspections"] };
+  it("GESTIONNAIRE (inspections + geoportail) : chaque onglet a son chiffre, « 102+ » quand une liste est tronquee, et le total", async () => {
+    h.user = { id: "u", role: "GESTIONNAIRE", modulesAutorises: ["inspections", "geoportail"] };
     const { result } = rendre();
     await waitFor(() => expect(result.current.espace).not.toBeNull());
     expect(result.current.onglets["/inspections/defauts/validation"]?.texte).toBe("102+");
@@ -56,15 +56,42 @@ describe("useCompteursAValider", () => {
     expect(reponses.appels.some((u) => u.includes("/imports") || u.includes("a-controler"))).toBe(false);
   });
 
-  it("INSPECTEUR : seule la liste des portions est demandee (les autres routes lui sont refusees)", async () => {
+  // Revue M1 : le serveur exige le module geoportail pour GET /v2/portions (portions.routes.ts). Sans lui, la requete rendrait
+  // 403 a chaque page, et le total de l'espace ne s'afficherait jamais.
+  it("GESTIONNAIRE sans geoportail : la liste des portions n'est PAS demandee, et le total de l'espace s'affiche quand meme", async () => {
+    h.user = { id: "u", role: "GESTIONNAIRE", modulesAutorises: ["inspections"] };
+    const { result } = rendre();
+    await waitFor(() => expect(result.current.espace?.texte).toBe("107+"));
+    expect(reponses.appels.some((u) => u.includes("/v2/portions"))).toBe(false);
+    expect(result.current.onglets["/portions/validation"]).toBeUndefined();
+  });
+
+  it("INSPECTEUR avec geoportail : seule la liste des portions est demandee (les autres routes lui sont refusees)", async () => {
+    h.user = { id: "u", role: "INSPECTEUR", modulesAutorises: ["inspections", "geoportail"] };
+    const { result } = rendre();
+    await waitFor(() => expect(result.current.espace?.texte).toBe("1"));
+    expect(reponses.appels.length).toBeGreaterThan(0);
+    expect(reponses.appels.every((u) => u.includes("/v2/portions"))).toBe(true);
+  });
+
+  it("INSPECTEUR sans geoportail : aucune requete, aucun compteur", async () => {
     h.user = { id: "u", role: "INSPECTEUR", modulesAutorises: ["inspections"] };
+    const { result } = rendre();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(reponses.appels).toEqual([]);
+    expect(result.current.espace).toBeNull();
+  });
+
+  it("chaque source suit la garde SERVEUR de sa route (module et role), en plus de la garde de route du frontend", async () => {
+    // LECTEUR avec tous les modules : seules les portions (geoportail, tout role) lui sont servies.
+    h.user = { id: "u", role: "LECTEUR", modulesAutorises: ["inspections", "geoportail"] };
     const { result } = rendre();
     await waitFor(() => expect(result.current.espace?.texte).toBe("1"));
     expect(reponses.appels.every((u) => u.includes("/v2/portions"))).toBe(true);
   });
 
   it("une source en erreur : pas de total d'espace (une somme partielle serait fausse)", async () => {
-    h.user = { id: "u", role: "GESTIONNAIRE", modulesAutorises: ["inspections"] };
+    h.user = { id: "u", role: "GESTIONNAIRE", modulesAutorises: ["inspections", "geoportail"] };
     reponses.map.delete("/v2/sync/conflits");
     const { result } = rendre();
     await waitFor(() => expect(result.current.onglets["/portions/validation"]?.texte).toBe("1"));
