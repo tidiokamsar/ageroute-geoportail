@@ -40,6 +40,9 @@ Sur l'écran **Enregistrer en roulant** (`/inspections/releve/enregistrer`), cin
 
 ## 2. Qui peut capturer
 
+> **Remplacé par la section 14.1 (décision D-C1-6 du 01/12/2026)** : un LECTEUR doté du module `inspections` capture aussi. Le texte
+> ci-dessous est l'état d'origine du lot, conservé pour l'historique.
+
 - L'écran est sous la clé de module `inspections` (inchangé).
 - Les fonctions qui ÉCRIVENT (photos automatiques, note vocale, constat d'ouvrage) ne sont proposées qu'aux rôles `ADMIN`,
   `GESTIONNAIRE`, `INSPECTEUR`. Un `LECTEUR` voit l'écran, le mode route, les secousses et les alertes d'ouvrage (lecture du pack),
@@ -97,6 +100,9 @@ règle d'avant (arrêt du lot) reste celle des photos prises à la main.
 
 ### 3.5 Plafonds
 
+> **Révisé par la section 14.3 (D-C1-2 collecte)** : 400 photos et 120 Mo ne sont plus que le repli quand l'appareil ne dit pas son
+> stockage ; sinon la capacité suit le stockage réel, avec les seuils administrés (14.2).
+
 | Plafond | Valeur | Au-delà |
 |---|---|---|
 | Photos automatiques en file sur l'appareil | **400** photos ou **120 Mo**, le premier atteint | la capture s'arrête et l'écran le dit (`role="alert"`) ; elle ne reprend que sur un geste, une fois la file redescendue |
@@ -108,6 +114,9 @@ règle d'avant (arrêt du lot) reste celle des photos prises à la main.
 Les saisies faites à la main ne sont jamais bloquées par le plafond des photos automatiques.
 
 ### 3.6 Données mobiles et batterie
+
+> **Remplacé par la section 14.4 (D-C1-3 collecte)** pour l'envoi : photos en Wi-Fi seulement par défaut, plus d'« envoi différé »
+> jusqu'au bouton.
 
 - Volume calculé (non mesuré sur un téléphone) : au pas de 100 m, 10 photos par km, de l'ordre de 1 à 3 Mo par km.
 - **Envoi différé, activé par défaut** : un lot fermé porte `envoiDiffere: true` ; la synchronisation AUTOMATIQUE (retour du réseau,
@@ -265,6 +274,8 @@ La route des photos d'observation refuse en plus (403) un rôle hors liste quand
 
 ### 8.3 Ce que chaque lecteur des observations fait d'un lot `PHOTOS_AUTO`
 
+> **Complété par la section 14.6** (historique de section, classement « à contrôler », télédétection, revue du 01/12/2026).
+
 | Lecteur | Verdict |
 |---|---|
 | Relevés de terrain (`terrain/releves.sql.ts` : dernier relevé, actifs, carte, candidats à confirmer) | **exclu** : un lot n'est pas un relevé, il ne devient jamais le « dernier relevé » d'un tronçon |
@@ -332,3 +343,135 @@ Le contrat a été commité avant le code (`fd380f4`). Ce qui a été précisé 
 | 4 | l'ancienne case « Mesurer les irrégularités (accéléromètre) » et l'indice `indice-irregularite-1` affiché en fin de session sont retirés de l'écran : la case « Mesurer les secousses » les remplace. La fonction v1 reste dans `roulage/indices.ts` pour ses tests |
 | 7.4 | le constat d'ouvrage porte `ouvrageId` et la position, SANS le rattachement G1 au tronçon du bandeau : il porte sur l'ouvrage. La région vient de l'ouvrage (premier lien jugé par le contrôle territorial) |
 | 8.3 | l'écran de validation marque le lot (« Photos automatiques, aucun constat ») et rend « Valider » inactif ; une note vocale s'y écoute (lecteur audio), elle n'est pas affichée comme une photo |
+
+## 14. Décisions de l'utilisateur du 01/12/2026 et revue indépendante du lot (lot « décisions de collecte »)
+
+Registre : `docs/terrain/DECISIONS-RELEVE-ET-VISION.md` (lignes du 01/12/2026). Revue : `REVUE-LOT-G2.md` (hors dépôt, 01/12/2026).
+Rapport : `docs/reports/LOT-DECISIONS-COLLECTE-RAPPORT.md`. Ce qui suit REMPLACE les règles d'origine qu'il nomme ; le reste du
+contrat est inchangé. Rappel : les identifiants D-C1-1 à D-C1-4 « (collecte) » ne sont pas ceux de `CONTROLE-ACCES.md`.
+
+### 14.1 D-C1-6 : le LECTEUR en collecte (remplace la section 2 et les refus de rôle des sections 8.1 et 8.2)
+
+Toute écriture de collecte exige le jeton, la clé de module `inspections` et le contrôle territorial existant. Les rôles qui
+écrivent en collecte sont désormais ADMIN, GESTIONNAIRE, INSPECTEUR **et LECTEUR** (`ROLES_COLLECTE`, liste fermée : un rôle
+inconnu reste refusé).
+
+| Un LECTEUR doté du module `inspections`... | Verdict | Où |
+|---|---|---|
+| crée une observation ordinaire, signale une anomalie, ajoute une photo | **oui** | `sync/push`, `POST /v2/observations/:id/photos` (inchangés) |
+| capture un lot de photos automatiques, une note vocale, un constat d'ouvrage à l'approche | **oui** | `sync/push` (`capture`), `POST /v2/observations/:id/audio`, photos d'un lot |
+| propose une correction depuis SON relevé (proposition F1, « constaté, non validé ») | **oui** | `POST /v2/terrain/mises-a-jour`, `sync/push` `MiseAJourTerrain` |
+| consulte le statut de ses observations et de ses propositions | **oui** | `GET /v2/terrain/carte`, `.../dernier-releve`, `.../actifs`, `GET /v2/terrain/mises-a-jour(/:id)`, `GET /v2/observations` |
+| voit les relevés d'autrui (photos, texte libre, auteur) | **non** : portée « les siens et ceux de ses missions », comme un INSPECTEUR ; la superposition reste ouverte (sans photo ni texte) | `terrain/lecture.ts` (`porteeDeReleves`) |
+| valide ou rejette une observation, une proposition, un défaut | **non** (403 `ROLE_INSUFFISANT`) | `governance/validation.ts`, gardes ADMIN/GESTIONNAIRE |
+| crée, modifie ou valide une inspection (elle écrit l'état officiel) | **non** (403) | `modules/inspections/inspections.routes.ts`, `/v2/inspections/:id/validation` |
+| modifie ou supprime l'observation d'autrui | **non** (`OPERATION_NON_AUTORISEE`) | `sync.service.ts` (auteur seul, `BROUILLON` ou `PROPOSEE`, suppression logique) |
+| confirme un rattachement, change l'état d'un défaut, arbitre un conflit | **non** | gardes existantes |
+
+Côté écran : la capture (photos automatiques, note vocale, constat d'ouvrage) est proposée au LECTEUR ; « Proposer une mise à
+jour » lui est proposé sur ses relevés ; les boutons de décision (« Trancher », « Valider », « Rejeter ») ne le sont jamais. La page
+« Mises à jour à valider » reste réservée aux responsables ; le LECTEUR suit ses propositions sur la carte et la fiche du tronçon
+(volet du relevé, statut de la proposition).
+
+### 14.2 D-C1-4 : paramètres de collecte administrés
+
+Un jeu UNIQUE de paramètres, servi par le serveur, sur le modèle de la configuration nationale des projets de voirie
+(`CONTRAT-TERRITOIRES.md`, 3.3), dans des tables propres (`configuration_collecte`, `configuration_collecte_historique`, ajout seul) :
+la configuration de la voirie est gardée par le module `projets-voirie`, que les agents n'ont pas.
+
+| Paramètre | Défaut (provisoire) | Bornes et invariants |
+|---|---|---|
+| `espacementPhotoM` | 100 | entier, 25 à 500 |
+| `precisionGps.souhaiteeM` / `acceptableM` / `degradeeMaxM` | 10 / 20 / 50 (au-delà : non fiable) | 1 à 200 ; souhaitée ≤ acceptable ≤ dégradée max |
+| `stockage.alertePct` / `critiquePct` | 70 / 85 | 1 à 99 ; alerte < critique |
+| `capaciteIndicative.photos` / `.mo` | 400 / 120 | repli quand l'appareil ne dit pas son stockage (14.3) ; 10 à 10 000 photos, 10 à 10 000 Mo |
+
+Profils : `DEFAUT` et `EXPERIMENTATION_RN1` (mêmes valeurs aujourd'hui : l'essai sur RN1 sert précisément à les réviser ; le profil
+nomme l'essai dans les données de l'appareil et dans l'historique), et `PERSONNALISE` pour un jeu saisi à la main.
+
+| Route | Accès | Effet |
+|---|---|---|
+| `GET /api/v2/terrain/parametres-collecte` | jeton et module `inspections`, tout rôle | `{ parametres: { profil, valeurs, version, approuvePar, approuveLe, justification }, profils: [{ code, libelle, valeurs }] }` ; sans ligne en base : le profil `DEFAUT`, version 0 |
+| `PUT /api/v2/terrain/parametres-collecte` | ADMIN (et module `inspections`) | `{ profil: "DEFAUT" ou "EXPERIMENTATION_RN1", justification }` applique un profil ; `{ valeurs, justification }` pose un jeu `PERSONNALISE` ; exactement l'un des deux (400 `PARAMETRES_INVALIDES`) ; justification de 10 caractères au moins (422 `JUSTIFICATION_REQUISE`) ; valeurs hors bornes ou invariants violés : 400 `VALEUR_INVALIDE` ; version +1, ligne d'historique et audit `UPDATE` `ConfigurationCollecte` dans la même transaction |
+| `GET /api/v2/terrain/parametres-collecte/historique` | ADMIN (et module `inspections`) | les versions, plus récente d'abord (avant, après, acteur, justification, date) |
+
+Écran ADMIN : « Paramètres de collecte » (`/administration/parametres-collecte`) : valeurs en vigueur, profil, application d'un
+profil ou saisie d'un jeu personnalisé avec justification, historique.
+
+Appareil : le jeu est lu à l'ouverture des écrans de collecte quand le réseau le permet et GARDÉ par compte (réglage préfixé du
+compte, effacé avec lui) : hors ligne, la dernière version lue s'applique ; jamais lue, les défauts du code (identiques à `DEFAUT`).
+Utilisation : `espacementPhotoM` est le pas proposé à l'ouverture de la capture (l'agent peut le changer pour la session ; son choix
+n'est plus gardé d'une session à l'autre) ; `degradeeMaxM` est la précision au-delà de laquelle une position ne compte pas pour le
+déclenchement des photos (remplace le seuil fixe de 50 m pour cette seule fonction ; l'approche d'ouvrage et les secousses gardent
+le seuil G1) ; la classe de précision (souhaitée, acceptable, dégradée, non fiable) est affichée sur l'écran de capture ; les seuils
+de stockage et la capacité indicative servent 14.3. La précision est stockée brute ; seul l'affichage la classe.
+
+### 14.3 D-C1-2 : capacité locale (remplace la section 3.5 pour les photos automatiques)
+
+- Le navigateur dit son stockage (`navigator.storage.estimate()`, quota et usage du site) : la part occupée est `usage / quota`. À
+  partir de `alertePct`, une alerte (`role="status"`) le dit et la capture continue ; à partir de `critiquePct`, la capture
+  automatique s'arrête (`role="alert"`) jusqu'à un geste de l'agent une fois la place revenue. **Aucun plafond de 400 photos** dans ce
+  cas ; l'écran donne une estimation des photos encore possibles avant le seuil critique (taille moyenne des photos en file, sinon
+  250 Ko). Le quota est celui que le navigateur accorde au site, pas l'espace libre du téléphone : l'erreur d'écriture reste le filet.
+- Le navigateur ne dit rien : repli prudent sur la capacité indicative (400 photos ou 120 Mo en file, le premier atteint).
+- Toujours : il faut au moins 50 Mo libres (quota moins usage) ; une écriture refusée par le stockage est dite, la photo n'est pas
+  gardée, rien d'autre n'est touché.
+- Le stockage persistant (`navigator.storage.persist()`) est demandé au démarrage de la capture et la réponse est dite : un stockage
+  non persistant peut être purgé par le navigateur quand l'appareil manque de place, seul chemin de suppression hors du code.
+- **Jamais** une photo non synchronisée n'est supprimée pour faire de la place. Une photo ne quitte l'appareil que sur la
+  confirmation du serveur : 201, 200 (déjà enregistrée sur CETTE observation), ou 409 au code typé `PHOTO_DEJA_RATTACHEE` pour une
+  photo automatique (14.6). Les saisies faites à la main ne sont jamais bloquées par ces seuils.
+
+### 14.4 D-C1-3 : envoi des photos (remplace la section 3.6 pour l'envoi)
+
+- Le réseau se lit dans `navigator.connection.type` : `wifi` et `ethernet` permettent l'envoi des photos. Tout autre type
+  (`cellular`, `bluetooth`, `wimax`, `other`, `mixed`, `unknown`), ou l'absence de l'API (iPhone, Firefox, la plupart des postes de
+  bureau), vaut « pas Wi-Fi » : prudence. `effectiveType` mesure un débit, pas un transport : il n'est pas lu.
+- Réglage par compte « Envoyer aussi les photos en données mobiles » (désactivé par défaut, préfixé du compte comme le mode route,
+  effacé avec lui) : activé, les photos partent sur tout réseau.
+- Les observations, défauts, inspections, propositions et sessions de roulage partent sur tout réseau, comme avant. Quand les photos
+  ne peuvent pas partir, l'entité part et ses photos restent sur le téléphone dans l'état « en attente du Wi-Fi » : ni erreur, ni
+  tentative comptée, ni abandon. Un lot de photos automatiques (qui n'est que des photos) attend en entier.
+- La note vocale est une donnée légère (5 Mo au plus, environ 0,5 Mo pour 120 s) : elle part sur tout réseau. Choix à confirmer.
+- Le bouton « Synchroniser » est conservé ; il suit la même règle (le réglage est la seule issue).
+- La synchronisation se relance quand le réseau change de type (évènement `change` de `navigator.connection`), pas seulement au
+  retour du réseau.
+- L'écran de capture et celui des observations disent pourquoi des photos attendent (« données mobiles » ou « type de réseau
+  inconnu ») et proposent le réglage.
+- L'ancien drapeau `envoiDiffere` d'un lot (G2) n'a plus d'effet : un lot déjà en file suit la règle ci-dessus.
+- Reprise sans doublon : l'opération d'une saisie garde sa clé (`REJOUEE` au renvoi) ; une photo ou une note renvoyée sur la même
+  observation rend la ligne existante (200, empreinte SHA-256) ; une proposition renvoyée rend la proposition existante.
+
+### 14.5 D-C1-1 : conservation (registre de ce qui supprime ou réduit, vérifié le 01/12/2026)
+
+| Chemin | Verdict |
+|---|---|
+| Serveur : fichiers temporaires d'un téléversement refusé (`supprimerTemporaire`, `supprimerTeleversementNonEnregistre`) | conforme : la photo n'a jamais été enregistrée |
+| Serveur : retrait d'une photo d'inspection ou d'ouvrage (`DELETE .../photos/:filename`, `lib/photos.ts`) | geste manuel d'un rôle d'écriture, audité ; le fichier reste sur le disque ; aucune suppression automatique |
+| Serveur : tâches planifiées (`jobs/`) | aucune ne touche aux médias |
+| Serveur : redimensionnement | aucun (rien ne réécrit un fichier reçu) |
+| Appareil : retrait d'un média de la file | seulement après la confirmation du serveur (14.3) |
+| Appareil : photo automatique | prise directement à 1 280 px, JPEG 0,7 : c'est son original (aucune version plus grande n'existe) |
+| Appareil : effacement local, « Supprimer » une saisie | gestes de l'agent, avec les refus existants tant qu'une saisie attend |
+| Appareil : purge du navigateur faute de place | hors du code ; stockage persistant demandé (14.3) |
+
+La politique d'archivage (durée, déplacement, purge) est À VENIR : rien ne la construit dans ce lot.
+
+### 14.6 Corrections de la revue indépendante (01/12/2026)
+
+| Constat | Règle désormais |
+|---|---|
+| MAJEUR 1 | Un lot `PHOTOS_AUTO` n'est pas un constat pour l'historique de section (`GET /v2/fiche-360/troncons/:id/constats`) ni pour le classement « à contrôler » et son export : `natureCapture` nul exigé partout où une observation est comptée comme constat. Lignes ajoutées au tableau 8.3 ci-dessous |
+| MOYEN 1 | Le doublon d'une photo d'observation sur une autre observation répond 409 avec le code `PHOTO_DEJA_RATTACHEE` ; le client ne retire une photo automatique que sur ce code ; tout autre 409 (plafond de médias par objet, `PLAFOND_PAR_OBJET`) la laisse sur l'appareil, saisie en erreur |
+| MOYEN 2 | Un verdict définitif de télédétection (CONFIRMEE, INFIRMEE) sans référence de constat dont TOUTES les observations citées sont des lots `PHOTOS_AUTO` est refusé (400 `CONSTAT_CAPTURE_AUTOMATIQUE`) ; un lot reste citable comme pièce jointe |
+| MOYEN 3 | `frontend/nginx.conf` : `Permissions-Policy` autorise `camera=(self)` et `microphone=(self)` ; la CSP porte `media-src 'self' blob:` ; enveloppe Android : permissions `CAMERA`, `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS` (demandées par Capacitor à l'exécution) et `ACCESS_NETWORK_STATE` |
+| MOYEN 4 | L'écran des observations lit la file sans déchiffrer les photos |
+| Mineurs | un verrou par compte (Web Locks) : une seule capture à la fois (un second onglet est refusé et le dit) ; un lot resté ouvert sans capture active est fermé par la synchronisation ; micro libéré si l'enregistreur échoue ; `releveDeTerrain` exclut les lots ; signature du contenu audio vérifiée par le serveur (415 `FORMAT_AUDIO_REFUSE`) ; la durée de 120 s reste contrôlée sur l'appareil seulement |
+
+Ajout au tableau 8.3 :
+
+| Lecteur | Verdict |
+|---|---|
+| Historique d'une section et classement « à contrôler » (`tableau-de-bord/historique.service.ts`), export CSV compris | **exclu** |
+| Verdict de télédétection (`teledetection.service.ts`) | ne fonde jamais seul un verdict ; pièce jointe possible |
+| Missions d'un tronçon (`troncons.service.ts`) | inchangé (aucun état ni comptage de constat) |
