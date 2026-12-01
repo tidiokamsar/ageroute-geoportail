@@ -1,6 +1,6 @@
 # Rapport : simplification de la navigation, des modules et de l'agencement
 
-Branche `ux/simplification-navigation` (worktree `C:\ageroute-secours\w-ux`), partie de `8347ef1`. Cahier :
+Branche `ux/simplification-navigation` (worktree `C:\ageroute-secours\w-ux`), rebasée le 01/12/2026 sur `release/vague3-terrain`. Cahier :
 `docs/ux/PROMPT_MAITRE_SIMPLIFICATION_NAVIGATION.md`. Rien n'est déployé, rien n'est poussé (règle 5 d'`AGENTS.md`).
 Aucun changement de backend, de schéma Prisma ni de migration (contrainte 3.3). Aucune dépendance ajoutée.
 
@@ -9,13 +9,16 @@ Livrables : ce rapport ; `NAVIGATION.md` (carte de navigation et correspondance 
 
 ## 1. Ce qui a été fait, étape par étape
 
-| Étape | Commit | Contenu |
+Les identifiants de commits ne sont pas cités : la branche a été rebasée sur `release/vague3-terrain` le 01/12/2026 et ils
+ont changé. Les commits se retrouvent par leur message (`git log --oneline release/vague3-terrain..ux/simplification-navigation`).
+
+| Étape | Message du commit | Contenu |
 |---|---|---|
-| 1. Menu | `4495523` | `lib/navigation.ts` (configuration unique), `lib/glossaire.ts` (libellés et phrases), Sidebar réécrite (7 espaces, icônes, mode terrain, administration en bas, repli 64 px mémorisé, « Autres espaces »), cloche des alertes, route ajoutée `/terrain`, renommages (libellés, `handle.title`, titres de pages, libellés de modules) |
-| 2. Espaces à onglets | `913d075` | `EspaceOnglets`, `FilAriane`, `MenuUtilisateur`, `MenuDeroulant`, gabarit `PageEspace` ; e2e adaptés au menu du compte et aux onglets |
-| 3. Mode terrain et « À valider » | `2d06712` | `/terrain` utilisable hors ligne sans PIN, arrivée des agents sur `/terrain`, compteur « À valider », parcours e2e |
-| 4. Allègement | `22e815a` | `InfoMethodologie` (« À propos de ces chiffres ») ; avertissements déplacés sur 5 écrans |
-| Correctif et documents | `e381411` | Règle d'accessibilité du lint sur `MenuDeroulant` (`tabIndex={-1}` sur le menu) et documents |
+| 1. Menu | « feat(navigation): etape 1, menu en 7 espaces declares dans navigation.ts… » | `lib/navigation.ts` (configuration unique), `lib/glossaire.ts` (libellés et phrases), Sidebar réécrite (7 espaces, icônes, mode terrain, administration en bas, repli 64 px mémorisé, « Autres espaces »), cloche des alertes, route ajoutée `/terrain`, renommages (libellés, `handle.title`, titres de pages, libellés de modules) |
+| 2. Espaces à onglets | « feat(navigation): etape 2, espaces a onglets, fil d'Ariane, menu du compte, gabarit de page » | `EspaceOnglets`, `FilAriane`, `MenuUtilisateur`, `MenuDeroulant`, gabarit `PageEspace` ; e2e adaptés au menu du compte et aux onglets |
+| 3. Mode terrain et « À valider » | « feat(navigation): etape 3, mode terrain hors ligne, arrivee des agents sur /terrain… » | `/terrain` utilisable hors ligne sans PIN, arrivée des agents sur `/terrain`, compteur « À valider », parcours e2e |
+| 4. Allègement | « feat(navigation): etape 4, allegement des ecrans… » | `InfoMethodologie` (« À propos de ces chiffres ») ; avertissements déplacés sur 5 écrans |
+| Correctif et documents | « docs(ux): carte de navigation, rapport du chantier… » | Règle d'accessibilité du lint sur `MenuDeroulant` (`tabIndex={-1}` sur le menu) et documents |
 
 ### Architecture
 
@@ -34,10 +37,10 @@ Livrables : ce rapport ; `NAVIGATION.md` (carte de navigation et correspondance 
 
 ### Aucune URL changée
 
-Liste des `path` de `App.tsx`, avant (`8347ef1`) et après (tête de branche), triées :
+Liste des `path` de `App.tsx`, avant (`release/vague3-terrain`, base de la branche) et après (tête de branche), triées :
 
 ```
-git show 8347ef1:frontend/src/App.tsx | grep -o 'path="[^"]*"' | sort > avant
+git show release/vague3-terrain:frontend/src/App.tsx | grep -o 'path="[^"]*"' | sort > avant
 grep -o 'path="[^"]*"' frontend/src/App.tsx | sort > apres
 diff avant apres
 52a53
@@ -57,7 +60,7 @@ qu'un ADMIN les voit toutes. Toutes sont à 2 clics au plus (espace, puis onglet
 
 ### Aucune phrase méthodologique supprimée (étape 4)
 
-Le diff du commit `22e815a` retire 26 lignes des cinq écrans. Chaque phrase retirée se retrouve, mot pour mot,
+Le diff du commit de l'étape 4 retire 26 lignes des cinq écrans. Chaque phrase retirée se retrouve, mot pour mot,
 dans le texte ajouté (tiroir « À propos de ces chiffres », ou sous-titre) :
 
 | Écran | Phrase retirée de l'affichage permanent | Où elle est maintenant |
@@ -221,3 +224,40 @@ Rangé en **action secondaire de « Mes envois »** sur l'accueil du mode terrai
 - Vérifier le rendu réel à 360, 768, 1280 et 1920 px (jsdom ne calcule pas la mise en page) et le contraste en
   navigateur des nouveaux éléments (badges, compteurs, tuiles).
 - Mettre à jour `README.md` / guides utilisateurs qui citent les anciens libellés.
+
+## 9. Corrections après la revue indépendante (01/12/2026)
+
+Revue : `C:\ageroute-secours\REVUE-UX-NAVIGATION.md` (verdict « À corriger », rien de bloquant). Branche rebasée au
+préalable sur `release/vague3-terrain`. Chaque correction testable a un test vu échouer avant la correction, puis passer.
+
+| Constat | Correction | Test (échec avant, succès après) |
+|---|---|---|
+| **M1** Le compteur « À valider » appelait `GET /v2/portions` pour des comptes sans le module `geoportail` (403 du serveur à chaque page, total de l'espace jamais affiché) | Chaque source du compteur suit la garde de la route frontend **et** la garde de la route serveur qu'elle appelle (`GARDES_SERVEUR` dans `useCompteursAValider.ts`, relevées dans `defauts.routes.ts`, `observations.routes.ts`, `portions.routes.ts`, `sync.routes.ts`, `terrain.routes.ts`). Le lien de menu vers `/portions/validation` reste tel quel (route frontend inchangée). | `useCompteursAValider.test.tsx` : l'hypothèse fausse (comptes sans `geoportail` qui obtenaient un chiffre) est corrigée ; ajout « GESTIONNAIRE sans geoportail : pas de requête, total affiché » et « INSPECTEUR sans geoportail : aucune requête » (échouaient), cas LECTEUR |
+| **M2** e2e 40 : localisateurs ambigus (menu et fil d'Ariane portent « À valider », « Mode terrain ») | Tous les localisateurs de la spec 40 sont limités à leur zone (menu principal, pages de l'espace, fil d'Ariane, contenu `main`) et utilisent `exact: true` pour un nom entier. Specs 08 et 30 relues et adaptées de même. | Non exécutable ici (e2e lancés par l'architecte) ; `tsc` e2e : 0 erreur |
+| **M3** Cellule de veille : « aucune notification » invisible en mode mural | Badge compact « Aucune notification envoyée : les escalades sont seulement affichées » DANS le bloc de la cellule (donc visible en mode mural) ; la phrase complète reste dans le tiroir. | `CelluleVeillePage.test.tsx` : « reste visible dans le bloc de la cellule, y compris en mode mural » (échouait) |
+| **m1** `DashboardPage` monté un instant avant la redirection INSPECTEUR | Pendant la redirection d'arrivée, `AppLayout` ne rend pas la page « / » : le tableau de bord n'est pas monté et ne lance aucune requête. `ProtectedRoute` non modifié. | Nouveau `AppLayout.test.tsx` : « conduit à /terrain sans monter le tableau de bord » (échouait : 1 montage) ; « / » ouvert volontairement ; GESTIONNAIRE reste sur « / » |
+| **m1** (suite) INSPECTEUR sans module `dashboard` : « Accès non autorisé » sur « / » avant toute redirection | **Non corrigé, consigné** : c'est `ProtectedRoute` qui refuse « / » avant le montage d'`AppLayout`, et il ne devait pas être touché. Comportement antérieur au chantier (arrivée sur « / »). Correction possible plus tard : que `LoginPage` choisisse la cible selon le profil renvoyé par la connexion. | — |
+| **m2** `/terrain` se disait « utilisable sans réseau » | Phrase exacte dans le glossaire (ce qui marche sans réseau, ce qui l'exige) ; les liens « Mes envois » et « Importer une trace GPS » portent « En ligne seulement », calculé par `routeDisponibleHorsLigne` (pas de liste à tenir à la main). | `TerrainAccueilPage.test.tsx` : « dit exactement ce qui marche sans réseau et ce qui exige le réseau » (échouait) |
+| **m3** Tests affaiblis | `Sidebar.conflits.test.tsx` : cas ADMIN rétabli (et GESTIONNAIRE) ; l'assertion INSPECTEUR porte sur l'espace « À valider » où le lien apparaîtrait. Contre-épreuve : en retirant la garde de rôle de l'onglet des conflits dans `navigation.ts`, ce test échoue (vérifié, puis rétabli). e2e 40 : le témoin de non-démontage est maintenant éprouvé par une coupure du réseau (bandeaux, cloche et compteurs changent, toute la coquille est rendue à nouveau) en plus du repli du menu, puis par le retour du réseau. | Voir colonne précédente |
+| **m4** `role="tab"` sur des liens sans `tabpanel`, Espace, focus rogné | **Choix : navigation, plus d'onglets ARIA.** Chaque élément change de page et d'adresse ; le motif « tabs » suppose des panneaux dans la même page et annonce « onglet 2 sur 7 ». Le cahier (3.7) exige `aria-current="page"`, attribut du motif navigation. La barre est donc un `<nav aria-label="Pages de l'espace …">` avec une liste de liens et `aria-current="page"` ; chaque lien est atteignable par Tab ; les flèches, Début et Fin déplacent en plus le focus (critère de l'étape 2). Espace : comportement natif d'un lien (n'ouvre pas), non attendu hors du motif « tabs ». Focus : marge intérieure de 4 px autour des liens dans le conteneur défilant, l'anneau (2 px + décalage 2 px) n'est plus rogné. Effet de bord corrigé : la spec e2e 21 prenait `getByRole("tablist").first()` ; l'ancienne barre d'espace aurait été la première. | `EspaceOnglets.test.tsx` adapté (aucun rôle `tab`/`tablist`, navigation nommée, `aria-current`, tous les liens à Tab, marge anti-rognage) ; axe 0 violation |
+| **m5** Identifiants de commits périmés dans ce rapport | Le rapport cite les messages de commit, plus aucun identifiant (ils changent au rebase). | — |
+
+Ce qui reste ouvert après revue :
+- INSPECTEUR sans module `dashboard` : pas d'arrivée sur `/terrain` (voir m1, consigné).
+- `MenuDeroulant` : les éléments désactivés reçoivent `disabled` (l'APG recommande `aria-disabled`) ; pas de recherche par première
+  lettre (facultative). Aucun élément désactivé dans le menu du compte ; un seul cas possible (« Imprimer » des tronçons à
+  vérifier, sans données).
+- Badge de praticabilité toujours en ton « info », que la praticabilité soit branchée ou non (information de la revue).
+- e2e, captures et suite frontend complète : toujours à passer par l'architecte.
+
+Contrôles après corrections (01/12/2026, tête de branche) :
+
+| Contrôle | Résultat |
+|---|---|
+| `tsc --noEmit -p .` (frontend) | 0 erreur |
+| `tsc --noEmit -p e2e/tsconfig.json` | 0 erreur |
+| `eslint src` | 0 erreur, 6 avertissements, tous dans des fichiers ou lignes antérieurs au chantier |
+| `vite build` | réussi (1 min 48 s) ; précache : 206 fichiers, 7 581 Ko ; `TerrainAccueilPage` présent dans `precache-manifest.json` |
+| Tests ciblés (32 fichiers, dont le nouveau `AppLayout.test.tsx`) | **32 fichiers, 639 tests, tous verts** |
+| Suite frontend complète, e2e, captures | non lancés (consigne de charge du poste) : restent à passer |
+| Preuve des URL contre `release/vague3-terrain` | `diff` des `path` : seule différence `> path="terrain"` ; l'ancien `Sidebar.tsx` de cette base compte bien 48 entrées |

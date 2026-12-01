@@ -3,7 +3,7 @@
 L'agent du chantier n'a pas produit les captures : elles exigent l'application connectée à une API avec des comptes de
 test, et ce chantier interdisait d'utiliser les conteneurs Docker existants et de lancer les tests de bout en bout.
 
-À produire, à 1280 px et 360 px de large, avant (commit `8347ef1`) et après (tête de `ux/simplification-navigation`) :
+À produire, à 1280 px et 360 px de large, avant (`release/vague3-terrain`) et après (tête de `ux/simplification-navigation`) :
 
 | Écran | Compte | Adresse |
 |---|---|---|

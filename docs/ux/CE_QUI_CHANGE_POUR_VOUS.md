@@ -16,7 +16,9 @@ un agent de terrain voit le Mode terrain, la Carte, le Patrimoine et la Surveill
 droit restent sous « Autres espaces », à un clic. Vos droits n'ont pas changé.
 
 **Le mode terrain.** Le bouton or « Passer en mode terrain » ouvre quatre gros boutons : Inspecter ici, Enregistrer en roulant,
-Qualifier ma portion, Mes envois. Un agent de terrain y arrive directement après sa connexion. Cet écran fonctionne sans réseau.
+Qualifier ma portion, Mes envois. Un agent de terrain y arrive directement après sa connexion. Sans réseau, l'inspection, les défauts, les observations, la
+portion et l'enregistrement en roulant fonctionnent ; la liste de vos envois et l'import d'une trace GPS demandent le réseau
+(l'écran l'indique).
 
 **Les alertes ont leur cloche** en haut à droite, avec leur nombre. **Votre compte** (sécurité, session du téléphone,
 déconnexion) est dans le menu à votre nom, en haut à droite.

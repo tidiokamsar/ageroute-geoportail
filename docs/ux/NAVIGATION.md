@@ -24,7 +24,8 @@ De haut en bas :
 Dans l'en-tête : la **cloche des alertes** (avec le nombre d'alertes), l'état de la synchronisation, et le **menu du compte**
 (nom, rôle, Sécurité du compte, Session locale, Déconnexion, Déconnecter tous les appareils).
 
-Sous l'en-tête de chaque page : le **fil d'Ariane** (Espace › Page › Fiche) et la **barre d'onglets** de l'espace.
+Sous l'en-tête de chaque page : le **fil d'Ariane** (Espace › Page › Fiche) et la **barre des pages** de l'espace (présentée
+comme des onglets ; techniquement une navigation : chaque élément ouvre une autre page).
 
 ## 2. Les espaces et leurs onglets
 
@@ -168,7 +169,7 @@ Les 48 entrées de l'ancien menu (le cahier en annonçait 41 ; le menu en compta
 ## 5. Clavier
 
 - Menu : Tab parcourt les espaces ; Échap ferme le tiroir sur téléphone.
-- Onglets : une seule tabulation entre dans la barre ; flèches gauche et droite, Début et Fin déplacent le focus ;
-  Entrée ouvre l'onglet. Une flèche ne change jamais de page.
+- Barre des pages (onglets) : chaque lien est atteignable par Tab ; flèches gauche et droite, Début et Fin déplacent aussi le
+  focus ; Entrée ouvre la page. Une flèche ne change jamais de page.
 - Menu du compte : Entrée ou Espace l'ouvre, flèches haut et bas, Échap le ferme.
 - « À propos de ces chiffres » : tiroir latéral, Échap le ferme, le focus revient au bouton.
