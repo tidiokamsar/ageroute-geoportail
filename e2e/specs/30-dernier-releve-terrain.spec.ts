@@ -126,7 +126,7 @@ test("1a. un agent envoie une observation avec photo (releve en roulant)", async
   await expect.poll(async () => (await requete(
     `SELECT 1 FROM observations o JOIN medias_observation m ON m."observationId" = o.id WHERE o."agentId" = $1 AND o.description LIKE 'Relev%'`,
     [agent.id])).length, { timeout: DELAI_SYNC_MS }).toBe(1);
-  const [o] = await requete<{ tronconId: string | null }>(`SELECT "tronconId" FROM observations WHERE description LIKE 'Relev%'`);
+  const [o] = await requete<{ tronconId: string | null }>(`SELECT "tronconId" FROM observations WHERE "agentId" = $1 AND description LIKE 'Relev%'`, [agent.id]);
   // Constat de parcours : le releve en roulant n'a pas de troncon ; un responsable doit confirmer le rattachement.
   expect(o.tronconId).toBeNull();
 
@@ -142,15 +142,17 @@ test("1b. un responsable confirme le rattachement au troncon", async ({ ouvrirPr
   await page.goto("/inspections/defauts/validation");
   await page.getByRole("tab", { name: /Observations/ }).click();
   const liste = page.getByRole("region", { name: "Observations à valider" });
-  await expect(liste.getByText(/Relevé en roulant/)).toBeVisible();
+  // Le releve de l'agent A de CETTE spec, par son texte exact : la base est partagee, une autre spec peut y avoir laisse un releve en roulant.
+  const [{ description }] = await requete<{ description: string }>(`SELECT description FROM observations WHERE "agentId" = $1 AND description LIKE 'Relev%'`, [run.comptes.agentA.id]);
+  await expect(liste.getByText(description, { exact: true })).toBeVisible();
   // La carte de CETTE observation (les deux autres sont semees avec leur rattachement).
-  await liste.locator("div").filter({ hasText: /Relevé en roulant/ }).filter({ has: page.getByRole("button", { name: "Examiner" }) }).last()
+  await liste.locator("div").filter({ has: page.getByText(description, { exact: true }) }).filter({ has: page.getByRole("button", { name: "Examiner" }) }).last()
     .getByRole("button", { name: "Examiner" }).click();
   await page.getByRole("button", { name: "Proposer un tronçon" }).click();
   await expect(page.getByText(/E2E-RN1-01/)).toBeVisible();
   await page.getByRole("button", { name: "Confirmer ce tronçon" }).click();
   await expect.poll(async () => (await requete<{ tronconId: string | null }>(
-    `SELECT "tronconId" FROM observations WHERE description LIKE 'Relev%'`))[0].tronconId).toBe(run.troncons[0].id);
+    `SELECT "tronconId" FROM observations WHERE "agentId" = $1 AND description LIKE 'Relev%'`, [run.comptes.agentA.id]))[0].tronconId).toBe(run.troncons[0].id);
 });
 
 /**
@@ -159,7 +161,7 @@ test("1b. un responsable confirme le rattachement au troncon", async ({ ouvrirPr
  * observations deja recues. Avant la correction, lat et lon etaient remplis et geom restait NULL : aucune epingle sur la carte.
  */
 test("1b bis. l'observation envoyee par l'application apparait sur la carte (defaut D1 corrige)", async ({ ouvrirProfil, run }) => {
-  const [o] = await requete<{ avecGeom: boolean }>(`SELECT geom IS NOT NULL AS "avecGeom" FROM observations WHERE description LIKE 'Relev%'`);
+  const [o] = await requete<{ avecGeom: boolean }>(`SELECT geom IS NOT NULL AS "avecGeom" FROM observations WHERE "agentId" = $1 AND description LIKE 'Relev%'`, [run.comptes.agentA.id]);
   expect(o.avecGeom).toBe(true);
   const { page } = await ouvrirProfil();
   await seConnecter(page, run.comptes.agentA);
@@ -167,11 +169,11 @@ test("1b bis. l'observation envoyee par l'application apparait sur la carte (def
   await expect(page.locator('.leaflet-marker-icon.bdri-releve-epingle[title*="1 photo"]')).toHaveCount(1);
 });
 
-test("1b ter. le serveur a pose lui-meme le point de l'observation, sans contournement", async () => {
+test("1b ter. le serveur a pose lui-meme le point de l'observation, sans contournement", async ({ run }) => {
   const [o] = await requete<{ lat: number | null; lon: number | null; avecGeom: boolean; ecart: number | null }>(
     `SELECT lat, lon, geom IS NOT NULL AS "avecGeom",
             ST_Distance(geom::geography, ST_SetSRID(ST_MakePoint(lon, lat), 4326)::geography) AS ecart
-       FROM observations WHERE description LIKE 'Relev%'`);
+       FROM observations WHERE "agentId" = $1 AND description LIKE 'Relev%'`, [run.comptes.agentA.id]);
   expect(o.lat).not.toBeNull();
   expect(o.avecGeom).toBe(true);
   expect(Number(o.ecart)).toBeLessThan(0.01);
@@ -191,7 +193,7 @@ test("1c. la carte montre l'epingle, le volet, puis le constat MAUVAIS non valid
   const v = volet(page);
   await expect(v).toBeVisible();
   await expect(v.getByText("Agent A E2E")).toBeVisible();
-  const [{ jour }] = await requete<{ jour: string }>(`SELECT to_char("observeA" AT TIME ZONE 'UTC', 'DD/MM/YYYY') AS jour FROM observations WHERE description LIKE 'Relev%'`);
+  const [{ jour }] = await requete<{ jour: string }>(`SELECT to_char("observeA" AT TIME ZONE 'UTC', 'DD/MM/YYYY') AS jour FROM observations WHERE "agentId" = $1 AND description LIKE 'Relev%'`, [run.comptes.agentA.id]);
   await expect(v.getByText(jour).first()).toBeVisible();
   await expect.poll(() => v.getByRole("img", { name: /Photo du relevé/ }).first().evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(320);
   await capture(page, "02-volet-releve");

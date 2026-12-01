@@ -74,7 +74,7 @@ test("g. liste des projets (filtre par territoire) et création d'un projet (sé
   await verifier(page, "dialogue de creation, erreur de territoire", '[role="dialog"]');
 });
 
-test("g. onglet Sources : source unique, puis comparaison et résultats, sans violation ; aucun écran de documents, d'export ni de tableau de bord", async ({ ouvrirProfil, marqueur }) => {
+test("g. onglet Sources : source unique, puis comparaison et résultats, sans violation ; sept onglets dont Documents et Export", async ({ ouvrirProfil, marqueur }) => {
   const g = await ApiVoirie.connecter(gestionnaire);
   const code = codeProjet(marqueur, "A11Y-SRC");
   const projetId = await g.creerProjet(code);
@@ -86,10 +86,9 @@ test("g. onglet Sources : source unique, puis comparaison et résultats, sans vi
   const { page } = await ouvrirProfil();
   await seConnecter(page, gestionnaire);
   await ouvrirProjet(page, projetId, `Projet ${code}`);
-  // La fiche n'a que cinq onglets : aucun ecran de documents, d'export ni de tableau de bord (fonctions livrees cote serveur seulement).
+  // Depuis le lot UI-D (vague 3), la fiche porte aussi les onglets Documents et Export : sept onglets, dans cet ordre.
   const onglets = page.getByRole("tablist").first().getByRole("tab");
-  await expect(onglets).toHaveText(["Analyse", "Couches", "Conflits", "Réseaux", "Sources"]);
-  await expect(page.getByRole("link", { name: /Tableau de bord du module|Documents du projet|Exporter le dossier/ })).toHaveCount(0);
+  await expect(onglets).toHaveText(["Analyse", "Couches", "Conflits", "Réseaux", "Sources", "Documents", "Export"]);
   await page.getByRole("tab", { name: "Sources" }).click();
   await expect(page.getByTestId("source-unique").first()).toBeVisible();
   await verifier(page, "onglet Sources, source unique", '[role="tabpanel"]');
