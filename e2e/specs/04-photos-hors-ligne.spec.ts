@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import type { Page } from "@playwright/test";
 import { inspectionsAvecMarqueur, mediasDeObservation, observationsParOperation } from "../lib/base";
 import { DELAI_SYNC_MS } from "../lib/env";
 import {
@@ -14,6 +15,12 @@ import { pngUnique } from "../lib/image";
  * l'empreinte SHA-256 du fichier recu par le serveur doit etre celle du fichier que l'agent a choisi. Et, hors ligne,
  * AUCUN octet de la photo ne doit etre lisible en clair dans le stockage du navigateur (les photos sont chiffrees, un bloc chacune).
  */
+/** Precondition des decisions D-C1-3 : le navigateur n'annonce pas un Wi-Fi reconnu, donc les photos attendent sauf reglage. */
+async function transportPasWifi(page: Page): Promise<void> {
+  const type = await page.evaluate(() => (navigator as unknown as { connection?: { type?: string } }).connection?.type ?? null);
+  expect(["wifi", "ethernet"], `precondition : transport inconnu ou mobile (lu : ${type})`).not.toContain(type);
+}
+
 test.describe("photo hors ligne", () => {
   test("observation rapide en roulant avec photo : chiffree hors ligne, puis photo identique octet pour octet en base", async ({ ouvrirProfil, run }) => {
     const { page, context } = await ouvrirProfil();
@@ -56,6 +63,15 @@ test.describe("photo hors ligne", () => {
     expect(obs.lat).toBeCloseTo(9.53, 4);
     expect(obs.lon).toBeCloseTo(-13.68, 4);
 
+    // D-C1-3 « collecte » (01/12/2026 ; contrat G2, 14.4) : hors Wi-Fi reconnu, l'observation part et sa photo ATTEND sur le telephone
+    // (ni erreur ni abandon), jusqu'au reglage « photos en donnees mobiles ». Ce Chromium ne dit pas son transport (inconnu = pas Wi-Fi).
+    await transportPasWifi(page);
+    expect(await mediasDeObservation(obs.id), "la photo attend le Wi-Fi").toHaveLength(0);
+    expect(await compterPhotos(page, agent.id), "la photo reste sur le telephone").toBe(1);
+    const reglage = page.getByRole("checkbox", { name: /Envoyer aussi les photos en données mobiles/ });
+    await expect(reglage).not.toBeChecked();
+    await reglage.check();
+
     // La photo arrive apres l'observation, une fois, et ses octets sont intacts.
     await expect.poll(async () => (await mediasDeObservation(obs.id)).length, { timeout: DELAI_SYNC_MS }).toBe(1);
     const [media] = await mediasDeObservation(obs.id);
@@ -89,6 +105,19 @@ test.describe("photo hors ligne", () => {
     expect(contientEnClair(brut, marqueur), "texte de l'inspection en clair").toBe(false);
 
     await retablirReseau(context, page);
+
+    // D-C1-3 : l'inspection part, sa photo ATTEND (transport inconnu = pas Wi-Fi), et la saisie reste dans la file.
+    await transportPasWifi(page);
+    await expect.poll(async () => (await inspectionsAvecMarqueur(marqueur)).length, { timeout: DELAI_SYNC_MS }).toBe(1);
+    expect((await inspectionsAvecMarqueur(marqueur))[0].photos, "la photo attend le Wi-Fi").toHaveLength(0);
+    expect(await lireFile(page, "pending_inspections", agent.id)).toHaveLength(1);
+    expect(await compterPhotos(page, agent.id)).toBe(1);
+    // L'ecran d'inspection ne porte pas le reglage (contrat 14.4 : ecran de capture et ecran des observations) : l'agent le trouve
+    // sur l'ecran « Enregistrer en roulant ».
+    await ouvrirEcranTerrain(page, ECRAN_ROULAGE, agent);
+    const reglage = page.getByRole("checkbox", { name: /Envoyer aussi les photos en données mobiles/ });
+    await expect(reglage).not.toBeChecked();
+    await reglage.check();
 
     // L'inspection est creee, puis sa photo ; la file ne se vide qu'apres la derniere photo.
     await expect.poll(async () => (await inspectionsAvecMarqueur(marqueur))[0]?.photos.length, { timeout: DELAI_SYNC_MS }).toBe(1);
