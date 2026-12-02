@@ -117,6 +117,13 @@ export function usePhotosAuto(p: ParamsPhotosAuto): PhotosAuto {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const params = useRef(p);
   params.current = p;
+  /**
+   * PAS ATTEINT SANS LIEU (défaut trouvé par l'e2e 32) : le tronçon désigné arrive un rendu APRÈS la position (le bandeau G1 le transmet par
+   * un effet). Le pas atteint n'est jamais perdu en silence : la position qui l'a atteint est gardée ici, et la photo est prise à cette
+   * position dès que le lieu arrive. Une seule photo en attente (la plus récente), comme le noyau qui n'accumule jamais plus d'une photo.
+   */
+  const enAttenteLieu = useRef<PositionCapture | null>(null);
+  const [attenteLieu, setAttenteLieu] = useState(false);
 
   const demandeActive = p.actif && !cachee && !!p.userId && !!p.sessionId;
   // Une seule capture par compte (revue G2, mineur 4) : le verrou est pris tant que la capture est demandee, et rendu ensuite.
@@ -217,11 +224,11 @@ export function usePhotosAuto(p: ParamsPhotosAuto): PhotosAuto {
     };
   }, [actifReel]);
 
-  const capturer = useCallback((position: PositionCapture) => {
+  /** Prend UNE photo à cette position (le lieu est vérifié par `capturer`). */
+  const prendre = useCallback((position: PositionCapture) => {
     const q = params.current;
     const video = videoRef.current;
     if (!q.userId || !q.sessionId || !video) return;
-    if (!lieuCapturable({ tronconId: q.tronconId, missionId: q.missionId })) return;
     const userId = q.userId, sessionId = q.sessionId;
     chaine.current = chaine.current.then(async () => {
       // Le plafond est relu avec la photo de plus comptée AVANT la prise.
@@ -269,6 +276,27 @@ export function usePhotosAuto(p: ParamsPhotosAuto): PhotosAuto {
     }).catch(() => undefined);
   }, []);
 
+  /**
+   * Une photo demandée (pas atteint, ou « Photo maintenant »). Sans lieu capturable, elle est GARDÉE en attente et l'écran le dit ; avec un
+   * lieu, la photo en attente (s'il y en a une) est prise d'abord, à SA position, puis celle-ci. Jamais perdue en silence.
+   */
+  const capturer = useCallback((position: PositionCapture) => {
+    const q = params.current;
+    if (!q.userId || !q.sessionId || !videoRef.current) return;
+    if (!lieuCapturable({ tronconId: q.tronconId, missionId: q.missionId })) {
+      enAttenteLieu.current = position;
+      setAttenteLieu(true);
+      return;
+    }
+    const attente = enAttenteLieu.current;
+    if (attente) {
+      enAttenteLieu.current = null;
+      setAttenteLieu(false);
+      if (attente !== position) prendre(attente);
+    }
+    prendre(position);
+  }, [prendre]);
+
   // Une position retenue de plus : le noyau dit s'il faut une photo maintenant.
   const tMs = p.position?.tMs ?? null;
   useEffect(() => {
@@ -279,6 +307,16 @@ export function usePhotosAuto(p: ParamsPhotosAuto): PhotosAuto {
     if (issue.declenche) capturer(issue.position);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- une position se reconnaît à son heure.
   }, [tMs, actifReel, camera, capturer]);
+
+  // Le lieu arrive (tronçon désigné ou mission) : la photo du pas atteint sans lieu est prise maintenant, à la position qui l'a déclenchée.
+  useEffect(() => {
+    const attente = enAttenteLieu.current;
+    if (!attente || !actifReel || camera !== "ACTIVE") return;
+    if (!lieuCapturable({ tronconId: p.tronconId, missionId: p.missionId })) return;
+    capturer(attente);
+  }, [p.tronconId, p.missionId, actifReel, camera, capturer]);
+  // Capture arrêtée : rien n'attend plus (la distance repart de zéro, comme le noyau).
+  useEffect(() => { if (!actifReel) { enAttenteLieu.current = null; setAttenteLieu(false); } }, [actifReel]);
 
   const attacherVideo = useCallback((el: HTMLVideoElement | null) => {
     if (!el) return;
@@ -313,7 +351,7 @@ export function usePhotosAuto(p: ParamsPhotosAuto): PhotosAuto {
   else if (camera === "ABSENTE") suspension = "Aucune caméra utilisable sur cet appareil.";
   else if (camera === "ERREUR") suspension = "La caméra n'a pas pu être ouverte.";
   else if (!plafond.ok) suspension = plafond.message;
-  else if (!lieuCapturable({ tronconId: p.tronconId, missionId: p.missionId })) {
+  else if (attenteLieu || !lieuCapturable({ tronconId: p.tronconId, missionId: p.missionId })) {
     suspension = "En attente d'un tronçon désigné (bandeau « Vous êtes sur ») ou d'une mission liée à la session : sans l'un ou l'autre, le serveur ne saurait pas ranger les photos.";
   } else if (p.position && p.position.precisionM !== null && p.position.precisionM > p.valeurs.precisionGps.degradeeMaxM) {
     suspension = `Précision GPS non fiable (au-delà de ${p.valeurs.precisionGps.degradeeMaxM} m) : aucune photo n'est prise.`;
