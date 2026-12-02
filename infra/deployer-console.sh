@@ -37,17 +37,11 @@ set -euo pipefail
 COMMIT="${1:-}"
 SHA_ATTENDU="${2:-}"
 ARCHIVE_LOCALE="${3:-}"
-# Livraison release/navigation-collecte (simplification de la navigation, lot G2 capture sur le telephone, parametres de
-# collecte D-C1, rattrapage : filtre corridor). Releve de production en lecture seule du 02/12/2026 : 108 migrations terminees
-# (celles de 9536b40, deploye le 01/12), 0 inachevee, la ligne `init` annulee du 23/06 est ignoree. En attente = 2 migrations
-# (110 au total), additives, avec descente, aucune ligne existante modifiee :
-# 20261201100000_observations_capture_terrain (colonne facultative natureCapture sur observations et ses contraintes) ;
-# 20261201110000_configuration_collecte (tables configuration_collecte et son historique en ajout seul).
-# Infra : frontend/nginx.conf change (camera et micro du site lui-meme, media-src blob:), applique par la reconstruction de l'image.
+# Correctif du 02/12/2026 (messages d'erreur des routes /api/v2 et revue de sa propre observation), frontend seulement.
+# Releve de production en lecture seule du 02/12/2026 apres le deploiement de 79a64fa : 110 migrations terminees, 0 inachevee,
+# toutes presentes ici. En attente = 0 : le script refuse donc toute migration neuve (aucune n'est apportee).
 # Le conteneur GDAL (infra/geoconv) n'est PAS deploye : aucun fichier de production ne le reference.
-# Rappel : deux couples d'horodatages identiques (20261027100000, 20261027110000) se rejouent dans l'ordre alphabetique du nom de dossier.
-# A REVERIFIER le jour du deploiement : si la production a change depuis le 02/12, ce nombre est faux et le script s'arrete a l'etape 5.
-ATTENDUES_EN_ATTENTE=2
+ATTENDUES_EN_ATTENTE=0
 # Seuil de disque libre en %. Defaut 15. L'operateur peut le passer consciemment
 # (ex. SEUIL_DISQUE=13) quand il a verifie le besoin transient du build (~1,6 Go :
 # dump, code-avant, couches d'image) et que l'arrondi de df arrete a tort.

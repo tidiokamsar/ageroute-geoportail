@@ -22,6 +22,8 @@ vi.mock("../lib/api", () => ({
   },
 }));
 vi.mock("../lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+// La page lit le compte connecte (nul ne valide ce qu'il a produit) : un responsable qui n'est l'auteur d'aucune observation des donnees.
+vi.mock("../lib/auth", () => ({ useAuth: () => ({ user: { id: "responsable-test", role: "GESTIONNAIRE" } }) }));
 
 import { DefautsValidationPage } from "./DefautsValidationPage";
 

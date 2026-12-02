@@ -9,6 +9,7 @@ import { api } from "../lib/api";
 import { requeteDefautsAValider, requeteObservationsAValider } from "../lib/requetesNavigation";
 import { parseApiError } from "../lib/errors";
 import { toast } from "../lib/toast";
+import { useAuth } from "../lib/auth";
 
 type DecisionDefaut = "VALIDE" | "REJETE" | "A_CORRIGER";
 type DecisionObservation = "VALIDEE" | "REJETEE";
@@ -158,6 +159,7 @@ export function DefautsValidationPage() {
   const queryClient = useQueryClient();
   const [onglet, setOnglet] = useState<"defauts" | "observations">("defauts");
   const [selection, setSelection] = useState<{ type: "Defaut" | "Observation"; id: string } | null>(null);
+  const { user } = useAuth();
   const [commentaires, setCommentaires] = useState<Record<string, string>>({});
   const [appariement, setAppariement] = useState<AppariementSuggestion | null>(null);
   const { data: defautsData, isPending: chargementDefauts, error: erreurDefauts, refetch: rechargerDefauts } = useQuery(requeteDefautsAValider<Defaut>());
@@ -241,6 +243,8 @@ export function DefautsValidationPage() {
   const refreshing = decisionDefaut.isPending || decisionObservation.isPending;
   const commentaire = selection ? commentaires[selection.id] ?? "" : "";
   const detailDefaut = selection?.type === "Defaut" ? detail as Defaut | undefined : undefined;
+  // Nul ne valide ce qu'il a produit (le serveur refuse en 403 AUTO_VALIDATION) : l'ecran le dit avant, au lieu de laisser essayer.
+  const observationPropre = selection?.type === "Observation" && !!user && (detail as Observation | undefined)?.agentId === user.id;
   function choisirSelection(type: "Defaut" | "Observation", id: string) {
     setSelection({ type, id });
     setAppariement(null);
@@ -394,7 +398,12 @@ export function DefautsValidationPage() {
                 <label className="block text-xs font-medium text-gray-700" htmlFor="commentaire-observation">Motif du rejet (obligatoire pour rejeter)
                   <textarea id="commentaire-observation" value={commentaire} onChange={(event) => setCommentaires((old) => ({ ...old, [selection.id]: event.target.value }))} rows={3} maxLength={2000} className="mt-1 w-full rounded-md border border-gray-300 p-2 text-sm focus:border-navy focus:outline-none focus:ring-2 focus:ring-navy/20" />
                 </label>
-                <div className="flex flex-wrap gap-2"><Button disabled={refreshing || (detail as Observation | undefined)?.natureCapture === "PHOTOS_AUTO"} onClick={() => actionObservation("VALIDEE")}><CheckCircle2 className="h-4 w-4" /> Valider</Button><Button variant="danger" disabled={refreshing || !commentaire.trim()} onClick={() => actionObservation("REJETEE")}><XCircle className="h-4 w-4" /> Rejeter</Button></div>
+                {observationPropre && (
+                  <p role="note" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950">
+                    Vous avez produit cette observation : elle doit être validée ou rejetée par une autre personne habilitée (aucun compte, même administrateur, ne valide ce qu&apos;il a produit).
+                  </p>
+                )}
+                <div className="flex flex-wrap gap-2"><Button disabled={refreshing || observationPropre || (detail as Observation | undefined)?.natureCapture === "PHOTOS_AUTO"} onClick={() => actionObservation("VALIDEE")}><CheckCircle2 className="h-4 w-4" /> Valider</Button><Button variant="danger" disabled={observationPropre || refreshing || !commentaire.trim()} onClick={() => actionObservation("REJETEE")}><XCircle className="h-4 w-4" /> Rejeter</Button></div>
               </Card>
             ) : <Card><p className="text-sm text-gray-500">Sélectionnez une observation pour examiner son historique et la décider.</p></Card>}
           </section>
