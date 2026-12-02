@@ -101,3 +101,12 @@ rotation des sauvegardes. Infra : `nginx.conf` inchangé depuis le commit préc�
 Exécuté : `tsc` backend et frontend 0 erreur ; suite backend 359 fichiers, 7 152 passés, 1 ignoré ; frontend, 29 fichiers touchés et
 voisins, 557/557 ; build réussi ; banc `capture-terrain` 56/56 (conteneur jetable dc1-postgis, base `replay` refaite). Rien sur un
 téléphone : la position dans l'APK reste à éprouver avec la caméra, le micro et `connection.type`.
+
+## 9. Défaut trouvé par l'e2e 32 (02/12/2026) : photos automatiques perdues sans mission
+
+Le tronçon désigné arrivait dans la capture un rendu APRÈS la position (le bandeau G1 le transmet par un effet) : le pas était consommé au
+rendu de la position, et la capture sortait en silence faute de lieu, l'écran affichant « Capture en cours, 0 photo ». Correction
+(`hooks/useCaptureTerrain.ts`) : un pas atteint sans lieu capturable est GARDÉ (la position qui l'a atteint) et l'écran le dit ; dès que le
+lieu arrive, la photo est prise à cette position ; si un nouveau pas arrive en même temps, la photo en attente est prise d'abord. Test
+`hooks/useCaptureTerrain.lieu.test.tsx` (ordre des rendus de l'e2e) : 2 échecs sur le hook d'avant, 3/3 après. `tsc` frontend 0 erreur ;
+tests de capture voisins 208/208 ; build réussi.
