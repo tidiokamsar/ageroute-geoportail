@@ -311,10 +311,14 @@ export async function lirePropositionsEnAttente(client: Client, cibles: Readonly
   }));
 }
 
-/** Un INSPECTEUR ne voit que ses releves et ceux de ses missions (meme regle que `/v2/observations` et `/v2/defauts`). */
-async function releveVisible(client: Client, r: ReleveLu, user: { id: string; role: string }): Promise<boolean> {
+/**
+ * Un INSPECTEUR propose depuis ses releves et ceux de ses missions (meme regle que `/v2/observations` et `/v2/defauts`). Un LECTEUR, depuis
+ * SON releve seulement (D-C1-6, contrat G2 14.1 ; revue du lot du 02/12/2026, mineur 4) : il lit ceux de ses missions, il n'en propose pas.
+ */
+export async function releveVisible(client: Pick<Client, "mission">, r: Pick<ReleveLu, "auteurId" | "missionId">, user: { id: string; role: string }): Promise<boolean> {
   if (user.role === "ADMIN" || user.role === "GESTIONNAIRE") return true;
   if (r.auteurId === user.id) return true;
+  if (user.role === "LECTEUR") return false;
   if (!r.missionId) return false;
   const m = await client.mission.findFirst({
     where: { id: r.missionId, deletedAt: null, OR: [{ assigneId: user.id }, { createurId: user.id }] },

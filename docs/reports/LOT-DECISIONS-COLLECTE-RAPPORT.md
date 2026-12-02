@@ -77,3 +77,27 @@ sur l'appareil seulement.
 
 `d2f5e0b` docs (décisions, contrat 14) ; `1fd9a41` corrections serveur de la revue et D-C1-6 ; `5eeb842` paramètres administrés
 (migration, routes) ; commit suivant : appareil (capacité, Wi-Fi, paramètres, LECTEUR, corrections client, nginx, manifeste) et ce rapport.
+
+## 8. Corrections de la revue du lot (02/12/2026)
+
+Revue : `REVUE-LOT-DECISIONS-COLLECTE.md` (hors dépôt). Règles : contrat G2, section 14.7.
+
+| Constat | Correction | Preuve (rouge sur le code d'avant, puis verte) |
+|---|---|---|
+| MAJEUR 1 | Manifeste Android : `ACCESS_COARSE_LOCATION`, `ACCESS_FINE_LOCATION` ; caméra, micro, GPS en `required="false"`. Vérifié dans `@capacitor/android` 8.5.3 : la WebView active la géolocalisation (`Bridge.setGeolocationEnabled`) et `onGeolocationPermissionsShowPrompt` demande ces deux permissions ; rien d'autre n'est requis | `src/test/manifesteAndroid.test.ts` : 3 échecs sur l'ancien manifeste, 8/8 |
+| MOYEN 1 | Verrou rendu après la chaîne d'écritures (`rendreApresEcritures`) ; fermeture d'un lot orphelin en comparer-puis-écrire (photos et octets relus) | `verrouCapture.test.ts` 2/2 (aide nouvelle : pas d'état « avant ») ; `offlineSync.capture.test.ts` « lot qui change » : rouge puis vert |
+| MOYEN 2 | `ReglageEnvoiPhotos` sur les écrans d'inspection et de défaut ; réglage renommé « Envoyer les photos sur tout réseau, y compris en données mobiles » ; rôle `status` seulement quand des photos attendent | 2 tests d'écran : rouges, puis verts |
+| MOYEN 3 | Paramètre `capaciteMaxMo` (défaut 2 048 Mo) : capacité = minimum(quota, borne), alertes sur elle ; écran ADMIN ; version ancienne lue avec le défaut | `plafonds.test.ts` « borne absolue » : rouge puis vert ; route : rouge puis vert |
+| Mineur 1 | Note vocale envoyée même derrière une photo retenue ; le test qui figeait l'inverse est corrigé | rouge puis vert |
+| Mineur 3 | `sync/resolve` refuse le LECTEUR (403 `ROLE_INSUFFISANT`) | `sync.routes.test.ts` : rouge puis vert |
+| Mineur 4 | LECTEUR : proposition depuis SON relevé seulement | `mises-a-jour.lecteur.test.ts` : rouge (règle retirée), vert |
+| Mineur 5 | 409 `MODIFICATION_CONCURRENTE` sur la première version ; approbateur et justification réservés à l'ADMIN | route : 2 rouges, verts |
+| Mineur 6 | `change` filtré (relance seulement quand les photos deviennent permises) ; relance après un cycle en cours | filtre : rouge puis vert ; relance : verte, mais le cas « avant » passait aussi (le test ne prouve pas l'écart) |
+
+Consignés sans changement (contrat 14.7) : association du doublon exact (migration nécessaire), seuil de 50 m figé hors des photos,
+historique limité à 50 versions, défense de type `SansPhotos`, liste fermée des rôles, e2e (autre agent), `ATTENDUES_EN_ATTENTE`,
+rotation des sauvegardes. Infra : `nginx.conf` inchangé depuis le commit précédent ; le manifeste part avec l'APK reconstruit.
+
+Exécuté : `tsc` backend et frontend 0 erreur ; suite backend 359 fichiers, 7 152 passés, 1 ignoré ; frontend, 29 fichiers touchés et
+voisins, 557/557 ; build réussi ; banc `capture-terrain` 56/56 (conteneur jetable dc1-postgis, base `replay` refaite). Rien sur un
+téléphone : la position dans l'APK reste à éprouver avec la caméra, le micro et `connection.type`.

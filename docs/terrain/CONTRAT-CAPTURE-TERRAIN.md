@@ -360,13 +360,13 @@ inconnu reste refusé).
 |---|---|---|
 | crée une observation ordinaire, signale une anomalie, ajoute une photo | **oui** | `sync/push`, `POST /v2/observations/:id/photos` (inchangés) |
 | capture un lot de photos automatiques, une note vocale, un constat d'ouvrage à l'approche | **oui** | `sync/push` (`capture`), `POST /v2/observations/:id/audio`, photos d'un lot |
-| propose une correction depuis SON relevé (proposition F1, « constaté, non validé ») | **oui** | `POST /v2/terrain/mises-a-jour`, `sync/push` `MiseAJourTerrain` |
+| propose une correction depuis SON relevé (proposition F1, « constaté, non validé ») ; pas depuis celui d'un collègue de sa mission (14.7) | **oui** | `POST /v2/terrain/mises-a-jour`, `sync/push` `MiseAJourTerrain` |
 | consulte le statut de ses observations et de ses propositions | **oui** | `GET /v2/terrain/carte`, `.../dernier-releve`, `.../actifs`, `GET /v2/terrain/mises-a-jour(/:id)`, `GET /v2/observations` |
 | voit les relevés d'autrui (photos, texte libre, auteur) | **non** : portée « les siens et ceux de ses missions », comme un INSPECTEUR ; la superposition reste ouverte (sans photo ni texte) | `terrain/lecture.ts` (`porteeDeReleves`) |
 | valide ou rejette une observation, une proposition, un défaut | **non** (403 `ROLE_INSUFFISANT`) | `governance/validation.ts`, gardes ADMIN/GESTIONNAIRE |
 | crée, modifie ou valide une inspection (elle écrit l'état officiel) | **non** (403) | `modules/inspections/inspections.routes.ts`, `/v2/inspections/:id/validation` |
 | modifie ou supprime l'observation d'autrui | **non** (`OPERATION_NON_AUTORISEE`) | `sync.service.ts` (auteur seul, `BROUILLON` ou `PROPOSEE`, suppression logique) |
-| confirme un rattachement, change l'état d'un défaut, arbitre un conflit | **non** | gardes existantes |
+| confirme un rattachement, change l'état d'un défaut, arbitre un conflit (même sur sa saisie, 14.7) | **non** | gardes existantes ; `sync/resolve` refuse le LECTEUR |
 
 Côté écran : la capture (photos automatiques, note vocale, constat d'ouvrage) est proposée au LECTEUR ; « Proposer une mise à
 jour » lui est proposé sur ses relevés ; les boutons de décision (« Trancher », « Valider », « Rejeter ») ne le sont jamais. La page
@@ -385,6 +385,7 @@ la configuration de la voirie est gardée par le module `projets-voirie`, que le
 | `precisionGps.souhaiteeM` / `acceptableM` / `degradeeMaxM` | 10 / 20 / 50 (au-delà : non fiable) | 1 à 200 ; souhaitée ≤ acceptable ≤ dégradée max |
 | `stockage.alertePct` / `critiquePct` | 70 / 85 | 1 à 99 ; alerte < critique |
 | `capaciteIndicative.photos` / `.mo` | 400 / 120 | repli quand l'appareil ne dit pas son stockage (14.3) ; 10 à 10 000 photos, 10 à 10 000 Mo |
+| `capaciteMaxMo` | 2 048 | borne absolue de la capture locale même quand le quota est connu (14.7) ; 50 à 100 000 Mo |
 
 Profils : `DEFAUT` et `EXPERIMENTATION_RN1` (mêmes valeurs aujourd'hui : l'essai sur RN1 sert précisément à les réviser ; le profil
 nomme l'essai dans les données de l'appareil et dans l'historique), et `PERSONNALISE` pour un jeu saisi à la main.
@@ -475,3 +476,26 @@ Ajout au tableau 8.3 :
 | Historique d'une section et classement « à contrôler » (`tableau-de-bord/historique.service.ts`), export CSV compris | **exclu** |
 | Verdict de télédétection (`teledetection.service.ts`) | ne fonde jamais seul un verdict ; pièce jointe possible |
 | Missions d'un tronçon (`troncons.service.ts`) | inchangé (aucun état ni comptage de constat) |
+
+### 14.7 Corrections de la revue du lot « décisions de collecte » (02/12/2026)
+
+Revue : `REVUE-LOT-DECISIONS-COLLECTE.md` (hors dépôt). Ce qui suit précise ou remplace 14.1 à 14.5.
+
+| Constat | Règle désormais |
+|---|---|
+| MAJEUR 1 | Enveloppe Android : `ACCESS_COARSE_LOCATION` et `ACCESS_FINE_LOCATION` déclarées (Capacitor 8.5.3 les demande pour la page) ; caméra, micro et GPS déclarés `required="false"` |
+| MOYEN 1 | Le verrou de capture n'est rendu qu'après la fin de la chaîne d'écritures (fermeture du lot comprise) ; la synchronisation ne ferme un lot orphelin que s'il n'a pas changé depuis sa lecture (nombre de photos et octets, relus juste avant l'écriture) |
+| MOYEN 2 | Les écrans d'inspection et de défaut disent si les photos partiront ou attendront le Wi-Fi, avec le réglage, renommé « Envoyer les photos sur tout réseau, y compris en données mobiles » |
+| MOYEN 3 | Nouveau paramètre administré `capaciteMaxMo` (défaut 2 048 Mo, 50 à 100 000) : même quand le navigateur dit son quota, la capacité est le MINIMUM du quota et de cette borne ; alerte et arrêt (70/85 %) sont calculés sur elle. Une version posée avant ce paramètre se lit avec la valeur par défaut |
+| Mineur 1 | Une note vocale part même si une photo de la même saisie attend le Wi-Fi |
+| Mineur 3 | `POST /v2/sync/resolve` : un LECTEUR ne tranche aucun conflit, même sur sa saisie (403 `ROLE_INSUFFISANT`, avant toute lecture) ; un responsable le fera |
+| Mineur 4 | Un LECTEUR ne propose que depuis SON relevé (pas celui d'un collègue de sa mission, qu'il peut lire) |
+| Mineur 5 | Première version posée simultanément par deux ADMIN : 409 `MODIFICATION_CONCURRENTE` ; l'approbateur et la justification ne sont rendus qu'à un ADMIN |
+| Mineur 6 | L'évènement `change` du réseau ne relance la synchronisation que lorsque les photos DEVIENNENT permises ; une demande pendant un cycle en cours relance un cycle après lui |
+
+Consigné, non changé : le doublon exact (409 `PHOTO_DEJA_RATTACHEE`) libère la photo locale sans rattacher le fichier existant à la
+seconde observation ni garder ses métadonnées (l'empreinte est unique dans `medias_observation` : il faudrait une table de liens, donc
+une migration) ; le seuil de 50 m reste figé pour l'approche d'ouvrage, les secousses et le rattachement G1 ; historique des paramètres
+limité à 50 versions ; `SansPhotos<T>` reste assignable à la saisie entière (défense de type à faire) ; `ROLES_COLLECTE` couvre les
+quatre rôles réels ; e2e (specs 04, 30, 32) adaptées par un autre agent ; `ATTENDUES_EN_ATTENTE` du script de déploiement à revoir le
+jour même ; la rotation des sauvegardes (`infra/backup/sauvegarde-bdri.sh`) supprime des ARCHIVES au-delà de la rétention, jamais un original.

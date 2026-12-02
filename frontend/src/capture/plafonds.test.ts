@@ -6,7 +6,8 @@ import {
 
 /** Plafonds et règles de lot de la capture (contrat G2, 3.4, 3.5, 6.1). */
 describe("verdictPlafond (D-C1-2 « collecte » : capacité adaptée au stockage réel)", () => {
-  const seuils = { stockage: { alertePct: 70, critiquePct: 85 }, capaciteIndicative: { photos: 400, mo: 120 } };
+  // Borne absolue haute ici : ces cas éprouvent le quota du navigateur ; la borne a son propre cas plus bas.
+  const seuils = { stockage: { alertePct: 70, critiquePct: 85 }, capaciteIndicative: { photos: 400, mo: 120 }, capaciteMaxMo: 100_000 };
   const Go = 1024 * 1024 * 1024;
   const avec = (usage: number, quota = 10 * Go, photos = 0, octets = 0) => ({ photosEnFile: photos, octetsEnFile: octets, stockage: { usageOctets: usage, quotaOctets: quota } });
 
@@ -31,6 +32,18 @@ describe("verdictPlafond (D-C1-2 « collecte » : capacité adaptée au stockage
   });
   it("moins de 50 Mo libres pour le site : arrêt, même sous le seuil critique", () => {
     expect(verdictPlafond(avec(100 * 1024 * 1024 - (MARGE_ESPACE_OCTETS - 1), 100 * 1024 * 1024), { ...seuils, stockage: { alertePct: 98, critiquePct: 99 } })).toMatchObject({ ok: false, motif: "ESPACE" });
+  });
+  it("revue du lot (MOYEN 3) : même avec un grand quota, la borne absolue administrée borne la capacité (minimum des deux)", () => {
+    const borne = { ...seuils, capaciteMaxMo: 2048 };
+    // 1,8 Go occupés sur un quota de 10 Go (18 %) : sous la borne de 2 Go, c'est 87,9 % : arrêt.
+    expect(verdictPlafond(avec(1.8 * Go), borne)).toMatchObject({ ok: false, motif: "CRITIQUE" });
+    const v = verdictPlafond(avec(1.5 * Go), borne);
+    expect(v.ok).toBe(true);
+    // 1,5 Go sur la borne de 2 Go : 75 %, au-dessus de l'alerte (70 %) ; sur le quota de 10 Go ce ne serait que 15 %.
+    expect(v).toMatchObject({ ok: true, partPct: 75 });
+    if (v.ok) expect(v.alerte).toMatch(/75 %/);
+    // Quota plus petit que la borne : le quota décide.
+    expect(verdictPlafond(avec(0.9 * Go, 1 * Go), borne)).toMatchObject({ ok: false, motif: "CRITIQUE" });
   });
   it("stockage inconnu : repli prudent sur la capacité indicative administrée (400 photos, 120 Mo)", () => {
     const base = { photosEnFile: 0, octetsEnFile: 0, stockage: null };

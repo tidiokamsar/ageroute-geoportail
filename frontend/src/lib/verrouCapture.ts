@@ -36,6 +36,14 @@ export async function siAucuneCapture<T>(userId: string, fn: () => Promise<T>): 
 }
 
 /**
+ * Rend le verrou SEULEMENT APRÈS la fin de la chaîne d'écritures de la capture (revue du lot, MOYEN 1). La chaîne est lue APRÈS les effets
+ * du même rendu (micro-tâche) : la fermeture du lot qu'un arrêt y ajoute est donc comprise. Une écriture échouée rend aussi le verrou.
+ */
+export function rendreApresEcritures(chaine: () => Promise<unknown>, liberer: (() => void) | null): Promise<void> {
+  return Promise.resolve().then(chaine).then(() => liberer?.(), () => liberer?.());
+}
+
+/**
  * Prend le verrou pour la durée d'une capture. Rend une fonction de libération, ou `null` si une autre capture le tient. Sans Web Locks,
  * rend une libération vide (la capture n'est pas empêchée).
  */

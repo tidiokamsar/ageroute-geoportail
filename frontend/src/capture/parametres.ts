@@ -10,6 +10,8 @@ export interface ValeursCollecte {
   precisionGps: { souhaiteeM: number; acceptableM: number; degradeeMaxM: number };
   stockage: { alertePct: number; critiquePct: number };
   capaciteIndicative: { photos: number; mo: number };
+  /** Borne absolue de la capture locale (Mo), appliquée même quand le quota du navigateur est connu (revue du lot, MOYEN 3). */
+  capaciteMaxMo: number;
 }
 
 export interface ParametresCollecte {
@@ -26,6 +28,7 @@ export const VALEURS_COLLECTE_DEFAUT: ValeursCollecte = Object.freeze({
   precisionGps: { souhaiteeM: 10, acceptableM: 20, degradeeMaxM: 50 },
   stockage: { alertePct: 70, critiquePct: 85 },
   capaciteIndicative: { photos: 400, mo: 120 },
+  capaciteMaxMo: 2048,
 }) as ValeursCollecte;
 
 export const PARAMETRES_CODE: ParametresCollecte = Object.freeze({ profil: "DEFAUT", version: 0, valeurs: VALEURS_COLLECTE_DEFAUT, source: "CODE", luesLe: null }) as ParametresCollecte;
@@ -41,7 +44,10 @@ export function lireValeurs(brut: unknown): ValeursCollecte | null {
   if (!(p.souhaiteeM <= p.acceptableM && p.acceptableM <= p.degradeeMaxM)) return null;
   if (!entier(s.alertePct, 1, 99) || !entier(s.critiquePct, 1, 99) || !(s.alertePct < s.critiquePct)) return null;
   if (!entier(c.photos, 10, 10_000) || !entier(c.mo, 10, 10_000)) return null;
-  return { espacementPhotoM: v.espacementPhotoM, precisionGps: { ...p }, stockage: { ...s }, capaciteIndicative: { ...c } };
+  // Absente d'une version posée avant elle : la valeur par défaut (comme le serveur).
+  const capaciteMaxMo = v.capaciteMaxMo === undefined ? VALEURS_COLLECTE_DEFAUT.capaciteMaxMo : v.capaciteMaxMo;
+  if (!entier(capaciteMaxMo, 50, 100_000)) return null;
+  return { espacementPhotoM: v.espacementPhotoM, precisionGps: { ...p }, stockage: { ...s }, capaciteIndicative: { ...c }, capaciteMaxMo };
 }
 
 export type ClassePrecision = "SOUHAITEE" | "ACCEPTABLE" | "DEGRADEE" | "NON_FIABLE" | "INCONNUE";

@@ -554,3 +554,14 @@ describe("défaut pré-rempli depuis le bandeau « Vous êtes sur... » (lot G1)
     expect(within(screen.getByRole("region", { name: "Vous êtes sur" })).queryByRole("button", { name: "Défaut" })).not.toBeInTheDocument();
   });
 });
+
+describe("revue du lot (MOYEN 2) : l'écran dit si les photos attendent le Wi-Fi", () => {
+  afterEach(() => { Object.defineProperty(navigator, "connection", { configurable: true, writable: true, value: { type: "wifi" } }); });
+  it("réseau mobile : le message et le réglage « photos sur tout réseau » sont sur l'écran de défaut", async () => {
+    Object.defineProperty(navigator, "connection", { configurable: true, writable: true, value: { type: "cellular" } });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, enabled: false } } });
+    render(<QueryClientProvider client={qc}><MemoryRouter><DefautTerrainPage /></MemoryRouter></QueryClientProvider>);
+    expect(await screen.findByText(/Réseau mobile : les photos attendent le Wi-Fi/)).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /Envoyer les photos sur tout réseau/ })).toBeInTheDocument();
+  });
+});

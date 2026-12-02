@@ -29,6 +29,8 @@ export interface EtatFileCapture {
 export interface SeuilsCapacite {
   stockage: { alertePct: number; critiquePct: number };
   capaciteIndicative: { photos: number; mo: number };
+  /** Borne absolue administrée (Mo) : la capacité est le MINIMUM du quota du navigateur et de cette borne (revue du lot, MOYEN 3). */
+  capaciteMaxMo: number;
 }
 
 export type MotifPlafond = "CRITIQUE" | "ESPACE" | "PHOTOS" | "OCTETS";
@@ -43,15 +45,17 @@ const RIEN_EFFACE = "La capture automatique est arrêtée ; rien n'est effacé, 
 export function verdictPlafond(e: EtatFileCapture, seuils: SeuilsCapacite): VerdictPlafond {
   const s = e.stockage;
   if (s && s.quotaOctets > 0) {
-    const partPct = Math.round((s.usageOctets / s.quotaOctets) * 1000) / 10;
+    // Le quota du navigateur n'est pas l'espace libre du téléphone : la capacité retenue est le minimum du quota et de la borne administrée.
+    const capacite = Math.min(s.quotaOctets, seuils.capaciteMaxMo * 1024 * 1024);
+    const partPct = Math.round((s.usageOctets / capacite) * 1000) / 10;
     if (partPct >= seuils.stockage.critiquePct) {
-      return { ok: false, motif: "CRITIQUE", partPct, message: `Stockage du site occupé à ${partPct} % (seuil critique : ${seuils.stockage.critiquePct} %). ${RIEN_EFFACE} Envoyez les photos (Wi-Fi) puis relancez la capture.` };
+      return { ok: false, motif: "CRITIQUE", partPct, message: `Stockage de la collecte occupé à ${partPct} % de ${mo(capacite)} Mo (seuil critique : ${seuils.stockage.critiquePct} %). ${RIEN_EFFACE} Envoyez les photos (Wi-Fi) puis relancez la capture.` };
     }
-    if (s.quotaOctets - s.usageOctets < MARGE_ESPACE_OCTETS) {
+    if (capacite - s.usageOctets < MARGE_ESPACE_OCTETS) {
       return { ok: false, motif: "ESPACE", partPct, message: `Il reste moins de ${mo(MARGE_ESPACE_OCTETS)} Mo libres pour ce site sur le téléphone. ${RIEN_EFFACE}` };
     }
     const taille = e.photosEnFile > 0 ? Math.max(1, e.octetsEnFile / e.photosEnFile) : TAILLE_PHOTO_SUPPOSEE_OCTETS;
-    const capaciteRestantePhotos = Math.max(0, Math.floor((s.quotaOctets * (seuils.stockage.critiquePct / 100) - s.usageOctets) / taille));
+    const capaciteRestantePhotos = Math.max(0, Math.floor((capacite * (seuils.stockage.critiquePct / 100) - s.usageOctets) / taille));
     const alerte = partPct >= seuils.stockage.alertePct
       ? `Stockage du site occupé à ${partPct} % (alerte à ${seuils.stockage.alertePct} %, arrêt à ${seuils.stockage.critiquePct} %) : envoyez les photos dès que possible. Environ ${capaciteRestantePhotos} photo(s) encore possibles.`
       : null;

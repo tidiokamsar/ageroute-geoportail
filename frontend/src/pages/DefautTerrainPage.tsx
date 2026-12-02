@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ReglageEnvoiPhotos } from "../components/capture/ReglageEnvoiPhotos";
 import { useLocation, useNavigate } from "react-router-dom";
 import { AlertTriangle, ArrowLeft, CheckCircle2, CloudOff, MapPin, Pencil, RefreshCw, Trash2 } from "lucide-react";
 import { Button } from "../components/ui/Button";
@@ -814,6 +815,8 @@ export function DefautTerrainPage() {
 
         <fieldset className="space-y-3 rounded-lg border border-gray-200 p-3">
           <legend className="px-1 text-sm font-medium text-gray-700">Photos de preuve (5 maximum, 8 Mo par photo)</legend>
+          {/* D-C1-3 (revue du lot, MOYEN 2) : dit si les photos partiront maintenant ou attendront le Wi-Fi, et propose le réglage. */}
+          <ReglageEnvoiPhotos compteId={user?.id} />
           <p className="text-xs text-gray-500">La photo conserve son empreinte SHA-256 au serveur. Si une position GPS a été capturée, elle est jointe comme métadonnée de la preuve.</p>
           {!position && <Button type="button" variant="secondary" onClick={capturePosition}><MapPin className="h-4 w-4" /> Capturer le GPS pour les photos</Button>}
           {/*

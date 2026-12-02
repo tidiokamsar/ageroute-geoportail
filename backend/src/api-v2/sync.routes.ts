@@ -310,6 +310,12 @@ syncV2Router.post("/resolve", requireAuth, requireModuleAccess("inspections"), a
       resolution: z.enum(["LOCAL", "SERVEUR"]),
     }).parse(req.body);
 
+    // D-C1-6 (contrat G2, 14.1 ; revue du lot du 02/12/2026) : le LECTEUR collecte et propose, il n'arbitre aucun conflit, meme sur sa
+    // propre saisie. Le conflit attend un responsable ; refus pose AVANT toute lecture (aucun oracle d'existence).
+    if (req.user!.role === "LECTEUR") {
+      return res.status(403).json({ code: "ROLE_INSUFFISANT", message: "Un compte de lecture ne tranche pas de conflit : un responsable le fera." });
+    }
+
     const conflit = await prisma.conflitSync.findUnique({ where: { id: corps.conflitId } });
     if (!conflit) return res.status(404).json({ message: "Conflit introuvable" });
     if (conflit.resolution) return res.status(409).json({ message: "Conflit déjà tranché", resolution: conflit.resolution });

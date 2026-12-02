@@ -24,6 +24,7 @@ const CHAMPS: { libelle: string; lire: (v: ValeursCollecte) => number; ecrire: (
   { libelle: "Stockage critique (arrêt de la capture automatique)", unite: "%", lire: (v) => v.stockage.critiquePct, ecrire: (v, n) => ({ ...v, stockage: { ...v.stockage, critiquePct: n } }) },
   { libelle: "Capacité indicative (stockage inconnu) : photos", unite: "photos", lire: (v) => v.capaciteIndicative.photos, ecrire: (v, n) => ({ ...v, capaciteIndicative: { ...v.capaciteIndicative, photos: n } }) },
   { libelle: "Capacité indicative (stockage inconnu) : mégaoctets", unite: "Mo", lire: (v) => v.capaciteIndicative.mo, ecrire: (v, n) => ({ ...v, capaciteIndicative: { ...v.capaciteIndicative, mo: n } }) },
+  { libelle: "Borne absolue de la capture locale (même si le navigateur dit son quota)", unite: "Mo", lire: (v) => v.capaciteMaxMo, ecrire: (v, n) => ({ ...v, capaciteMaxMo: n }) },
 ];
 
 function messageErreur(e: unknown): string {
