@@ -1,4 +1,4 @@
-> **HISTORIQUE, NE PAS SUIVRE TEL QUEL.** Document repris le 02/12/2026 depuis une branche de fin octobre 2026 pour en garder la trace. Il decrit un deploiement passe ; la procedure en vigueur est `docs/projets-voirie/PASSATION-DEPLOIEMENT.md` et le script `infra/deployer-console.sh`, qui relevent l'etat de la production avant tout geste.
+> **HISTORIQUE, NE PAS SUIVRE.** Document repris le 02/12/2026 depuis une branche de fin octobre 2026, pour la trace seulement. Aucune de ses consignes ne s'applique plus : ni les valeurs de `ATTENDUES_EN_ATTENTE`, ni les commandes, ni les permissions (ssh, scp) qu'il demande. La procedure en vigueur est `docs/projets-voirie/PASSATION-DEPLOIEMENT.md` avec le script `infra/deployer-console.sh`, qui releve l'etat de la production avant tout geste.
 
 # Déploiement de la Console BDRI : pas à pas (commit 747ac38)
 

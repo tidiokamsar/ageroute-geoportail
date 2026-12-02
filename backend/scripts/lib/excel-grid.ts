@@ -26,6 +26,21 @@ export interface Workbook {
   sheet(name: string): unknown[][];
 }
 
+/**
+ * Valeur d'une cellule dans la grille, avec les conventions de sheet_to_json :
+ *   - cellule secondaire d'une zone fusionnee -> "" (exceljs y repete la valeur de la cellule principale ; sheet_to_json ne
+ *     la donnait qu'une fois, et un script qui lit ligne par ligne creerait sinon un ouvrage en double) ;
+ *   - formule sans resultat en cache, ou en erreur (#REF!, #N/A...) -> "" (et non « [object Object] ») ;
+ *   - cellule vide -> "".
+ */
+function valeurGrille(cell: ExcelJSDefault.Cell): unknown {
+  if (cell.isMerged && cell.master && cell.master.address !== cell.address) return "";
+  const v = cellValue(cell);
+  if (v === null || v === undefined) return "";
+  if (typeof v === "object" && !(v instanceof Date)) return "";
+  return v;
+}
+
 export async function openWorkbook(filePath: string): Promise<Workbook> {
   if (/\.xls$/i.test(filePath)) {
     throw new Error(
@@ -44,13 +59,16 @@ export async function openWorkbook(filePath: string): Promise<Workbook> {
         const presentes = workbook.worksheets.map((w) => `"${w.name}"`).join(", ") || "aucune";
         throw new Error(`Feuille "${name}" absente du classeur. Feuilles presentes : ${presentes}.`);
       }
-      const width = sheet.columnCount;
+      // Zone utilisee de la feuille (la plage !ref que lisait sheet_to_json) : la grille part de son coin haut-gauche, et non
+      // toujours de A1, sinon un classeur qui commence en B2 decalerait les indices des scripts.
+      const zone = sheet.dimensions as unknown as { top: number; left: number; bottom: number; right: number } | undefined;
+      if (!zone || !zone.top || sheet.actualRowCount === 0) return [];
       const grid: unknown[][] = [];
-      for (let rowNumber = 1; rowNumber <= sheet.rowCount; rowNumber++) {
+      for (let rowNumber = zone.top; rowNumber <= zone.bottom; rowNumber++) {
         const row = sheet.getRow(rowNumber);
         const cells: unknown[] = [];
-        for (let colNumber = 1; colNumber <= width; colNumber++) {
-          cells.push(cellValue(row.getCell(colNumber)) ?? "");
+        for (let colNumber = zone.left; colNumber <= zone.right; colNumber++) {
+          cells.push(valeurGrille(row.getCell(colNumber)));
         }
         grid.push(cells);
       }

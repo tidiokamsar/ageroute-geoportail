@@ -12,6 +12,13 @@
 import { openWorkbook } from "./lib/excel-grid";
 import { PrismaClient } from "@prisma/client";
 
+// Ce script ecrit en base SANS passer par audit_logs (regle 3 de AGENTS.md : toute ecriture est auditee). Il ne s'execute
+// que sur accord explicite de l'operateur, qui sait que ses ecritures ne seront pas journalisees (revue du 02/12/2026).
+if (process.env.SCRIPT_SANS_AUDIT !== "OUI") {
+  console.error("Refus : ce script ecrit sans journal d'audit. Pour l'executer en connaissance de cause : SCRIPT_SANS_AUDIT=OUI.");
+  process.exit(2);
+}
+
 const xlsPath = process.env.INVENTAIRE_XLS_PATH;
 if (!xlsPath) {
   console.error("INVENTAIRE_XLS_PATH manquant.");
