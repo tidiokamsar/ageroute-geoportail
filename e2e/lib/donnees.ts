@@ -23,7 +23,7 @@ const HOTES_LOCAUX = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
 /** `pin` : code de la session locale hors ligne (tire au hasard, comme le mot de passe, jamais ecrit dans le depot). */
 export interface CompteRun { id: string; email: string; motDePasse: string; pin: string; nomComplet: string; role: string }
-export const NOMS_COMPTES = ["admin", "gestionnaire", "agentA", "agentB", "agentC", "agentD", "agentE", "lecteur"] as const;
+export const NOMS_COMPTES = ["admin", "gestionnaire", "agentA", "agentB", "agentC", "agentD", "agentE", "lecteur", "agentReleve"] as const;
 export type NomCompte = (typeof NOMS_COMPTES)[number];
 export interface TronconRun { id: string; code: string; nom: string }
 export interface DonneesRun {
@@ -140,6 +140,9 @@ export async function preparerBase(): Promise<DonneesRun> {
     agentC: compte("e2e-agent-c", "Agent C E2E", "INSPECTEUR"),
     agentD: compte("e2e-agent-d", "Agent D E2E", "INSPECTEUR"),
     agentE: compte("e2e-agent-e", "Agent E E2E", "INSPECTEUR"),
+    // Agent propre a la spec 30 (dernier releve) : agentA est partage par dix specs, dont la 04 qui laisse aussi un « Relevé en
+    // roulant » avec une photo ; la spec 30 compte les epingles et lit « son » releve, elle ne doit voir que les siens.
+    agentReleve: compte("e2e-agent-releve", "Agent Releve E2E", "INSPECTEUR"),
     // Prefixe distinct de « e2e-lecteur », que la spec 30 seme elle-meme (contrainte users_email_key : la base e2e est partagee).
     lecteur: compte("e2e-lecteur-navigation", "Lecteur Navigation E2E", "LECTEUR"),
   };
