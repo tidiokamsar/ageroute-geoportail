@@ -1,90 +1,90 @@
-import { useEffect } from "react";
-import { NavLink } from "react-router-dom";
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { Link, useLocation } from "react-router-dom";
 import clsx from "clsx";
+import { ChevronDown, ChevronsLeft, ChevronsRight, MoreHorizontal } from "lucide-react";
 import { useAuth } from "../../lib/auth";
 import { GlobalSearch } from "./GlobalSearch";
-import { hasModuleAccess, moduleForPath } from "../../lib/modules";
+import {
+  ESPACES, entreeEspace, espacePourChemin, espacesDuMenu, espacesVisibles, modeTerrainDisponible, type Espace,
+} from "../../lib/navigation";
 
-const sections = [
-  {
-    title: "PILOTAGE",
-    items: [
-      { to: "/", label: "Tableau de bord" },
-      { to: "/control-tower", label: "Control Tower" },
-      { to: "/geoportail", label: "Géoportail" },
-      { to: "/alertes", label: "Alertes" },
-      { to: "/rapports", label: "Rapports" },
-      { to: "/rapports/bailleur", label: "Rapport bailleur" },
-      { to: "/decision", label: "Aide à la décision" },
-      { to: "/administration/baremes", label: "Barèmes de coût", roles: ["ADMIN", "GESTIONNAIRE"] },
-      { to: "/qualite", label: "Qualité des données" },
-    ],
-  },
-  {
-    title: "PATRIMOINE",
-    items: [
-      { to: "/troncons", label: "Tronçons routiers" },
-      { to: "/troncons/audit", label: "Audit du référentiel" },
-      { to: "/ouvrages", label: "Ouvrages d'art" },
-      { to: "/points-noirs", label: "Points noirs" },
-      { to: "/postes", label: "Péages / Pesages" },
-    ],
-  },
-  {
-    title: "TRAVAUX",
-    items: [
-      { to: "/chantiers", label: "Chantiers" },
-      { to: "/projets-voirie", label: "Projets de voirie" },
-      { to: "/ordres-travaux", label: "Ordres de travaux" },
-      { to: "/marches", label: "Marchés" },
-      { to: "/programmation", label: "Programmation" },
-      { to: "/programmation/moteur", label: "Moteur de programmation", roles: ["ADMIN", "GESTIONNAIRE"] },
-      { to: "/inspections", label: "Inspections" },
-      { to: "/inspections/missions", label: "Missions terrain" },
-      { to: "/inspections/defauts/registre", label: "Registre des défauts" },
-      { to: "/inspections/defauts/validation", label: "Validation des relevés", roles: ["ADMIN", "GESTIONNAIRE"] },
-      { to: "/inspections/mises-a-jour", label: "Mises à jour à valider", roles: ["ADMIN", "GESTIONNAIRE"] },
-      { to: "/inspections/a-controler", label: "Points à contrôler", roles: ["ADMIN", "GESTIONNAIRE"] },
-      // Route ouverte a tout compte connecte (App.tsx) : pas de filtre de role ici non plus. Seul lien
-      // jusque-la : la carte « Portions validees » du tableau de bord.
-      { to: "/portions/validation", label: "Validation des portions" },
-      { to: "/inspections/conflits", label: "Conflits de synchronisation", roles: ["ADMIN", "GESTIONNAIRE"] },
-      { to: "/inspections/defauts/catalogue", label: "Catalogue des défauts", roles: ["ADMIN", "GESTIONNAIRE"] },
-      { to: "/imports", label: "Lots d'import", roles: ["ADMIN", "GESTIONNAIRE"] },
-    ],
-  },
-  {
-    title: "RELEVÉ TERRAIN",
-    items: [
-      { to: "/inspections/releve/enregistrer", label: "Enregistrer en roulant" },
-      { to: "/inspections/releve/envoyes", label: "Relevés envoyés" },
-      { to: "/inspections/releve", label: "Relevé en véhicule" },
-      { to: "/inspections/terrain", label: "Inspection terrain" },
-      { to: "/inspections/terrain/defauts", label: "Défauts terrain" },
-      { to: "/inspections/terrain/portions", label: "Portions terrain" },
-      { to: "/portions/gestion", label: "Gestion des portions" },
-      { to: "/inspections/terrain/observations", label: "Observations terrain" },
-    ],
-  },
-  {
-    title: "EXPLOITATION",
-    items: [
-      { to: "/exploitation/main-courante", label: "Main courante" },
-      { to: "/veille", label: "Cellule de veille" },
-      { to: "/exploitation/patrouilles", label: "Patrouilles" },
-      { to: "/exploitation/info-route", label: "Info Route et bulletin" },
-      { to: "/teledetection", label: "Observation de la Terre" },
-      { to: "/veille/configuration", label: "Configuration de la veille", roles: ["ADMIN", "GESTIONNAIRE"] },
-    ],
-  },
-  {
-    title: "DOCUMENTATION",
-    items: [{ to: "/documents", label: "Base documentaire" }],
-  },
-];
+/**
+ * Menu lateral : les 7 espaces de travail, le bouton du mode terrain en tete, l'administration epinglee en bas.
+ *
+ * Chantier « Simplification de la navigation » (docs/ux/PROMPT_MAITRE_SIMPLIFICATION_NAVIGATION.md, section 7.1). Tout vient de
+ * `lib/navigation.ts` : ce composant n'a AUCUNE liste de liens ni aucune regle de droit a lui.
+ *
+ *   - L'entree active est l'ESPACE de la page courante (`espacePourChemin`), jamais deux a la fois : la sous-page est
+ *     designee par la barre d'onglets de l'espace, pas par le menu.
+ *   - Repliable en barre d'icones (64 px) sur grand ecran ; la preference est memorisee (localStorage, sous try/catch : en
+ *     navigation privee ou stockage bloque, le menu s'ouvre deplie et rien ne casse). Replie, chaque entree garde son libelle
+ *     pour les lecteurs d'ecran (texte masque visuellement + aria-label) et une infobulle (`title`).
+ *   - Sur telephone, le tiroir est conserve tel quel : fond cliquable, Echap, recherche globale embarquee.
+ *   - Changer de page ou replier le menu ne demonte jamais le contenu (le menu est un frere de la page, pas son parent) :
+ *     un releve de roulage en cours continue.
+ */
 
-export function Sidebar({ open = false, onClose }: { open?: boolean; onClose?: () => void }) {
+const CLE_REPLIE = "bdri.menu.replie";
+
+function lireReplie(): boolean {
+  try { return window.localStorage.getItem(CLE_REPLIE) === "1"; } catch { return false; }
+}
+function ecrireReplie(v: boolean): void {
+  try { window.localStorage.setItem(CLE_REPLIE, v ? "1" : "0"); } catch { /* stockage indisponible : preference non memorisee */ }
+}
+
+/** Compteur facultatif affiche a cote d'un espace (« À valider »). Fourni par l'appelant, jamais invente ici. */
+export type CompteurEspace = { texte: string; description: string } | null;
+
+function EntreeMenu({
+  to, libelle, titre, icone: Icone, actif, replie, compteur, variante = "normale",
+}: {
+  to: string; libelle: string; titre: string; icone: Espace["icone"]; actif: boolean; replie: boolean;
+  compteur?: CompteurEspace; variante?: "normale" | "terrain";
+}) {
+  const nomAccessible = compteur ? `${libelle}, ${compteur.description}` : libelle;
+  return (
+    <Link
+      to={to}
+      aria-current={actif ? "page" : undefined}
+      title={replie ? `${libelle} : ${titre}` : titre}
+      aria-label={replie ? nomAccessible : undefined}
+      className={clsx(
+        "relative flex min-h-[44px] items-center gap-3 border-l-2 px-5 py-2 text-sm transition",
+        replie && "md:justify-center md:px-0",
+        variante === "terrain"
+          ? clsx("mx-3 rounded-md border-l-0 font-semibold", replie && "md:mx-2", actif ? "bg-gold text-navy ring-2 ring-white" : "bg-gold text-navy hover:bg-gold/90")
+          : actif
+            ? "bg-navy2 border-gold text-white font-medium"
+            : "border-transparent text-white/70 hover:bg-navy2/60 hover:text-white",
+      )}
+    >
+      <Icone className="h-5 w-5 shrink-0" aria-hidden="true" />
+      <span className={clsx("min-w-0 flex-1", replie && "md:sr-only")}>{libelle}</span>
+      {compteur && (
+        <span className={clsx("rounded-full bg-gold px-2 py-0.5 text-xs font-bold text-navy", replie && "md:absolute md:ml-6 md:-mt-6")}>
+          {compteur.texte}
+          <span className="sr-only"> {compteur.description}</span>
+        </span>
+      )}
+    </Link>
+  );
+}
+
+export function Sidebar({
+  open = false, onClose, compteurs = {},
+}: {
+  open?: boolean;
+  onClose?: () => void;
+  /** Compteurs par espace (cle : id d'espace). */
+  compteurs?: Partial<Record<Espace["id"], CompteurEspace>>;
+}) {
   const { user } = useAuth();
+  const { pathname } = useLocation();
+  const [replie, setReplie] = useState(lireReplie);
+  const [autresOuverts, setAutresOuverts] = useState(false);
+  const idAutres = useId();
+  const idNav = useId();
 
   // Le tiroir mobile se fermait a la souris seulement (clic sur le fond). Echap le ferme aussi :
   // c'est l'equivalent clavier qu'exige le paragraphe 7.11 (WCAG 2.1.1, clavier).
@@ -95,40 +95,23 @@ export function Sidebar({ open = false, onClose }: { open?: boolean; onClose?: (
     return () => window.removeEventListener("keydown", surTouche);
   }, [open, onClose]);
 
-  const filteredSections = sections
-    .map((section) => ({
-      ...section,
-      items: section.items.filter((item) => {
-        if ("roles" in item && item.roles && !item.roles.includes(user?.role ?? "LECTEUR")) return false;
-        const key = moduleForPath(item.to);
-        return !key || hasModuleAccess(user?.modulesAutorises, user?.role, key);
-      }),
-    }))
-    .filter((section) => section.items.length > 0);
+  const basculerRepli = () => setReplie((v) => { ecrireReplie(!v); return !v; });
 
-  /**
-   * L'ecran de designation n'est PAS reserve a ADMIN.
-   *
-   * AGEROUTE a confie la designation des validateurs a la Direction Technique, qui n'est
-   * pas administrateur de la plateforme. Le gater sur le role reviendrait a refuser cette
-   * decision — c'est pourquoi le droit est porte par le compte (`peutDeleguerValidation`)
-   * et non par le role : six profils sur onze sont GESTIONNAIRE.
-   */
-  const administration = [
-    { to: "/utilisateurs", label: "Utilisateurs" },
-    { to: "/administration", label: "Paramètres" },
-  ];
-  const peutDesigner = user?.role === "ADMIN" || user?.peutDeleguerValidation === true;
-  const itemsAdministration = [
-    ...(user?.role === "ADMIN" ? administration : []),
-    ...(peutDesigner ? [{ to: "/gouvernance", label: "Validateurs" }] : []),
-  ];
+  const actif = espacePourChemin(pathname)?.id;
+  const { principaux, autres } = espacesDuMenu(user);
+  // L'espace de la page courante est toujours visible : s'il est parmi les « autres », le groupe s'ouvre.
+  const autresAffiches = autresOuverts || autres.some((e) => e.id === actif);
+  const administration = espacesVisibles(user, "bas");
+  const terrain = ESPACES.find((e) => e.id === "terrain");
+  const terrainDisponible = modeTerrainDisponible(user) && terrain;
 
-  const visibleSections = itemsAdministration.length > 0
-    ? [...filteredSections, { title: "ADMINISTRATION", items: itemsAdministration }]
-    : filteredSections;
-
-  const tousLesLiens = visibleSections.flatMap((s) => s.items.map((i) => i.to));
+  const entree = (e: Espace): ReactNode => {
+    const to = entreeEspace(e, user);
+    if (!to) return null;
+    return (
+      <EntreeMenu key={e.id} to={to} libelle={e.libelle} titre={e.question} icone={e.icone} actif={actif === e.id} replie={replie} compteur={compteurs[e.id]} />
+    );
+  };
 
   return (
     <>
@@ -137,49 +120,80 @@ export function Sidebar({ open = false, onClose }: { open?: boolean; onClose?: (
       {open && <div aria-hidden="true" className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={onClose} />}
       <aside
         className={clsx(
-          "no-print fixed md:static inset-y-0 left-0 z-40 w-64 bg-navy text-white flex flex-col h-screen transform transition-transform md:translate-x-0",
-          open ? "translate-x-0" : "-translate-x-full"
+          "no-print fixed md:static inset-y-0 left-0 z-40 w-64 bg-navy text-white flex flex-col h-screen transform transition-[transform,width] md:translate-x-0",
+          replie && "md:w-16",
+          open ? "translate-x-0" : "-translate-x-full",
         )}
       >
-      <div className="px-5 py-6 border-b border-white/10 flex items-center gap-2.5">
-        <img src="/ageroute-logo.svg" alt="AGEROUTE" className="h-9 w-auto bg-white rounded p-0.5" />
-        <div>
-          <h1 className="text-base font-bold leading-tight">BDRI</h1>
-          <p className="text-xs text-white/60 mt-0.5">AGEROUTE Guinée</p>
-        </div>
-      </div>
-      {/* Sur telephone, la recherche globale de l'en-tete est masquee (md:) : le tiroir
-          est le seul endroit ou elle existe. Sans lui, chercher exigerait un ordinateur. */}
-      <div className="md:hidden px-4 pt-3">
-        <GlobalSearch />
-      </div>
-      <nav className="flex-1 overflow-y-auto py-4">
-        {visibleSections.map((section) => (
-          <div key={section.title} className="mb-5">
-            <p className="px-5 mb-2 text-[10px] font-bold tracking-wider text-white/60">{section.title}</p>
-            {section.items.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                // Correspondance exacte quand un autre element du menu est SOUS cette adresse :
-                // sans cela, /veille reste surligne sur /veille/configuration, et deux entrees
-                // paraissent actives a la fois.
-                end={tousLesLiens.some((t) => t !== item.to && t.startsWith(`${item.to}/`))}
-                className={({ isActive }) =>
-                  clsx(
-                    "block px-5 py-2 text-sm transition border-l-2",
-                    isActive
-                      ? "bg-navy2 border-gold text-white font-medium"
-                      : "border-transparent text-white/70 hover:bg-navy2/60 hover:text-white"
-                  )
-                }
-              >
-                {item.label}
-              </NavLink>
-            ))}
+        <Link to="/" className={clsx("px-5 py-5 border-b border-white/10 flex items-center gap-2.5", replie && "md:px-2 md:justify-center")} title="Accueil : vue d'ensemble">
+          <img src="/ageroute-logo.svg" alt="AGEROUTE" className="h-9 w-auto bg-white rounded p-0.5" />
+          <div className={clsx(replie && "md:sr-only")}>
+            <h1 className="text-base font-bold leading-tight">BDRI</h1>
+            <p className="text-xs text-white/70 mt-0.5">AGEROUTE Guinée</p>
           </div>
-        ))}
-      </nav>
+        </Link>
+        {/* Sur telephone, la recherche globale de l'en-tete est masquee (md:) : le tiroir
+            est le seul endroit ou elle existe. Sans lui, chercher exigerait un ordinateur. */}
+        <div className="md:hidden px-4 pt-3">
+          <GlobalSearch />
+        </div>
+        <nav id={idNav} aria-label="Menu principal" className="flex-1 overflow-y-auto py-3">
+          {terrainDisponible && (
+            <div className="mb-3">
+              <EntreeMenu
+                to="/terrain" libelle="Passer en mode terrain" titre={terrain.question} icone={terrain.icone}
+                actif={actif === "terrain"} replie={replie} variante="terrain"
+              />
+            </div>
+          )}
+          <ul className="space-y-0.5">
+            {principaux.map((e) => <li key={e.id}>{entree(e)}</li>)}
+          </ul>
+          {autres.length > 0 && (
+            <div className="mt-3">
+              <button
+                type="button"
+                aria-expanded={autresAffiches}
+                aria-controls={idAutres}
+                onClick={() => setAutresOuverts((v) => !v)}
+                title="Les autres espaces auxquels vous avez accès"
+                aria-label={replie ? `Autres espaces (${autres.length})` : undefined}
+                className={clsx(
+                  "flex min-h-[44px] w-full items-center gap-3 px-5 py-2 text-left text-xs font-semibold tracking-wide text-white/70 hover:bg-navy2/60 hover:text-white",
+                  replie && "md:justify-center md:px-0",
+                )}
+              >
+                <MoreHorizontal className="h-5 w-5 shrink-0" aria-hidden="true" />
+                <span className={clsx("flex-1", replie && "md:sr-only")}>Autres espaces ({autres.length})</span>
+                <ChevronDown className={clsx("h-4 w-4 shrink-0 transition-transform", autresAffiches && "rotate-180", replie && "md:hidden")} aria-hidden="true" />
+              </button>
+              {autresAffiches && (
+                <ul id={idAutres} className="space-y-0.5">
+                  {autres.map((e) => <li key={e.id}>{entree(e)}</li>)}
+                </ul>
+              )}
+            </div>
+          )}
+        </nav>
+        {administration.length > 0 && (
+          <div className="border-t border-white/10 py-2">
+            <ul>{administration.map((e) => <li key={e.id}>{entree(e)}</li>)}</ul>
+          </div>
+        )}
+        <div className="hidden md:block border-t border-white/10">
+          <button
+            type="button"
+            onClick={basculerRepli}
+            aria-controls={idNav}
+            aria-expanded={!replie}
+            aria-label={replie ? "Déplier le menu" : "Réduire le menu"}
+            title={replie ? "Déplier le menu" : "Réduire le menu en barre d'icônes"}
+            className={clsx("flex min-h-[44px] w-full items-center gap-3 px-5 py-2 text-xs text-white/70 hover:bg-navy2/60 hover:text-white", replie && "justify-center px-0")}
+          >
+            {replie ? <ChevronsRight className="h-5 w-5" aria-hidden="true" /> : <ChevronsLeft className="h-5 w-5" aria-hidden="true" />}
+            {!replie && <span>Réduire le menu</span>}
+          </button>
+        </div>
       </aside>
     </>
   );

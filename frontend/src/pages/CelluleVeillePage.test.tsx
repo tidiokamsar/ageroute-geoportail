@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
@@ -81,6 +81,17 @@ describe("CelluleVeillePage", () => {
     expect(screen.getByTestId("cellule-veille").className).toContain("fixed");
     await u.click(screen.getByRole("button", { name: /Quitter le mode mural/ }));
     await waitFor(() => expect(screen.getByTestId("cellule-veille").className).not.toContain("fixed"));
+  });
+
+  // Revue M3 : la mention conditionne un geste (appeler l'astreinte). Elle doit rester VISIBLE dans le bloc qui devient l'ecran
+  // mural (badge compact, cahier 3.5), pas seulement dans le tiroir « À propos de ces chiffres », inaccessible en mode mural.
+  it("« Aucune notification envoyée » reste visible dans le bloc de la cellule, y compris en mode mural", async () => {
+    const u = userEvent.setup({ delay: null });
+    rendre();
+    await u.click(await screen.findByRole("button", { name: /Mode mural/ }));
+    const bloc = screen.getByTestId("cellule-veille");
+    expect(bloc.className).toContain("fixed");
+    expect(within(bloc).getByText(/Aucune notification envoyée/)).toBeInTheDocument();
   });
 });
 

@@ -2,6 +2,8 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, RotateCcw, XCircle } from "lucide-react";
 import { api } from "../lib/api";
+// Meme requete que le compteur « À valider » du menu (cache partage, meme chiffre).
+import { requetePortionsAValider } from "../lib/requetesNavigation";
 import { toast } from "../lib/toast";
 import { Button } from "../components/ui/Button";
 
@@ -67,13 +69,7 @@ export function PortionsValidationPage() {
   const [selection, setSelection] = useState<string | null>(null);
   const [commentaire, setCommentaire] = useState("");
 
-  const { data, isLoading } = useQuery({
-    queryKey: ["portions", "a-valider"],
-    queryFn: async () =>
-      (await api.get<{ portions: Portion[]; curseurSuivant: string | null }>(
-        "/v2/portions?statut=A_VALIDER&limite=100",
-      )).data,
-  });
+  const { data, isLoading } = useQuery(requetePortionsAValider<Portion>());
 
   const decider = useMutation({
     mutationFn: ({ id, decision }: { id: string; decision: Decision }) =>

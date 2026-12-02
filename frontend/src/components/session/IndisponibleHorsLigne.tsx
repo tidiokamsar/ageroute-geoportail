@@ -12,6 +12,7 @@ export function IndisponibleHorsLigne() {
         enregistrées sur le téléphone et partiront au retour du réseau.
       </p>
       <div className="flex flex-wrap justify-center gap-3 text-sm">
+        <Link to="/terrain" className="text-navy underline">Accueil du mode terrain</Link>
         <Link to="/inspections/releve/enregistrer" className="text-navy underline">Enregistrer en roulant</Link>
         <Link to="/inspections/terrain" className="text-navy underline">Inspection terrain</Link>
         <Link to="/inspections/terrain/observations" className="text-navy underline">Observations terrain</Link>

@@ -2,6 +2,8 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
 import { api } from "../lib/api";
+// Meme requete que le compteur « À valider » du menu (cache partage, meme chiffre).
+import { requeteConflits } from "../lib/requetesNavigation";
 import { toast } from "../lib/toast";
 import { Button } from "../components/ui/Button";
 import { lignesComparatif, type ConflitSync, type ReponseConflits } from "../lib/conflitsSync";
@@ -209,10 +211,7 @@ function CarteConflit({ conflit }: { conflit: ConflitSync }) {
 }
 
 export function ConflitsSyncPage() {
-  const { data, isLoading, isError, error } = useQuery({
-    queryKey: ["sync", "conflits"],
-    queryFn: async () => (await api.get<ReponseConflits>("/v2/sync/conflits?limite=100")).data,
-  });
+  const { data, isLoading, isError, error } = useQuery(requeteConflits<ReponseConflits>());
 
   return (
     <div className="space-y-4">

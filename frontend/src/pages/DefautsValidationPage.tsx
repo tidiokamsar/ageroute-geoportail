@@ -5,6 +5,8 @@ import { CheckCircle2, Clock3, Eye, RefreshCw, Send, XCircle } from "lucide-reac
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { api } from "../lib/api";
+// Memes requetes que le compteur « À valider » du menu (cache partage, meme chiffre).
+import { requeteDefautsAValider, requeteObservationsAValider } from "../lib/requetesNavigation";
 import { parseApiError } from "../lib/errors";
 import { toast } from "../lib/toast";
 
@@ -136,14 +138,8 @@ export function DefautsValidationPage() {
   const [selection, setSelection] = useState<{ type: "Defaut" | "Observation"; id: string } | null>(null);
   const [commentaires, setCommentaires] = useState<Record<string, string>>({});
   const [appariement, setAppariement] = useState<AppariementSuggestion | null>(null);
-  const { data: defautsData, isPending: chargementDefauts, error: erreurDefauts, refetch: rechargerDefauts } = useQuery({
-    queryKey: ["rai-v2", "defauts", "validation"],
-    queryFn: async () => (await api.get<{ defauts: Defaut[]; curseurSuivant: string | null }>("/v2/defauts?statut=A_VALIDER&limite=100")).data,
-  });
-  const { data: observationsData, isPending: chargementObservations, error: erreurObservations, refetch: rechargerObservations } = useQuery({
-    queryKey: ["rai-v2", "observations", "validation"],
-    queryFn: async () => (await api.get<{ observations: Observation[]; curseurSuivant: string | null }>("/v2/observations?statut=PROPOSEE&limite=100")).data,
-  });
+  const { data: defautsData, isPending: chargementDefauts, error: erreurDefauts, refetch: rechargerDefauts } = useQuery(requeteDefautsAValider<Defaut>());
+  const { data: observationsData, isPending: chargementObservations, error: erreurObservations, refetch: rechargerObservations } = useQuery(requeteObservationsAValider<Observation>());
   const { data: detail } = useQuery({
     queryKey: ["rai-v2", selection?.type, selection?.id],
     enabled: selection !== null,
@@ -248,7 +244,7 @@ export function DefautsValidationPage() {
     <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-navy">Validation des relevés terrain</h1>
+          <h1 className="text-2xl font-bold text-navy">Relevés terrain à valider</h1>
           <p className="mt-1 max-w-3xl text-sm text-gray-500">Chaque décision est réservée à un tiers habilité, enregistrée dans l’historique commun et protégée contre les décisions concurrentes.</p>
         </div>
         <Button variant="secondary" onClick={() => { void rechargerDefauts(); void rechargerObservations(); }}>

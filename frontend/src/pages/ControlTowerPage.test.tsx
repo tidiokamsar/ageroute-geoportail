@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import type { IndicateurEvalue, ModuleControlTower, ReponseControlTower } from "../lib/tableauDeBord";
@@ -88,10 +88,12 @@ describe("ControlTowerPage", () => {
     expect(screen.getByText(/n'est pas communiqué à un compte régional/)).toBeInTheDocument();
   });
 
-  it("affiche ce que la synthese ne couvre pas", async () => {
+  it("dit ce que la synthese ne couvre pas, derriere « À propos de ces chiffres » (deplace a l'etape 4, pas supprime)", async () => {
     rendre();
-    expect(await screen.findByRole("heading", { name: "Ce que cette synthèse ne couvre pas" })).toBeInTheDocument();
-    expect(screen.getByText(/Doublons de géométrie/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "À propos de ces chiffres" }));
+    const tiroir = await screen.findByRole("dialog", { name: "À propos de ces chiffres" });
+    expect(within(tiroir).getByRole("heading", { name: "Ce que cette synthèse ne couvre pas" })).toBeInTheDocument();
+    expect(within(tiroir).getByText(/Doublons de géométrie/)).toBeInTheDocument();
   });
 
   it("aucun module : le dit", async () => {
@@ -103,9 +105,9 @@ describe("ControlTowerPage", () => {
   it("chargement puis erreur avec le message du serveur", async () => {
     h.erreur = { response: { data: { error: "Accès à ce module non autorisé pour votre compte" } } };
     rendre();
-    expect(screen.getByRole("status")).toHaveTextContent("Chargement de la Control Tower");
+    expect(screen.getByRole("status")).toHaveTextContent("Chargement de la synthèse d'exploitation");
     const alerte = await screen.findByRole("alert");
-    expect(alerte).toHaveTextContent("La Control Tower n'a pas pu être chargée.");
+    expect(alerte).toHaveTextContent("La synthèse d'exploitation n'a pas pu être chargée.");
     expect(alerte).toHaveTextContent("Accès à ce module non autorisé pour votre compte");
   });
 });

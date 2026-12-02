@@ -252,7 +252,6 @@ describe("Accessibilite des ecrans (axe-core, WCAG 2.1 A et AA, contraste exclu)
     ["Registre des defauts", <DefautsRegistrePage key="rd" />, /Charger la suite/],
     ["Missions terrain", <MissionsPage key="mi" />, /MIS-1/],
     ["Gestion des portions (aucun troncon choisi)", <PortionsGestionPage key="pg" />, /Choisissez un tronçon/],
-    ["Menu lateral", <Sidebar key="s" open />, /Cellule de veille/],
     ["Connexion", <LoginPage key="l" />, /./],
     ["Lots d'import", <ImportsPage key="im" />, /IMP-2026-0001/],
     ["Releve en vehicule (etat initial)", <ReleveVehiculePage key="rv" />, /État de la fonction/],
@@ -264,6 +263,24 @@ describe("Accessibilite des ecrans (axe-core, WCAG 2.1 A et AA, contraste exclu)
     const { container } = rendre(element);
     if (typeof attente === "string") await screen.findByTestId(attente, undefined, { timeout: 10_000 });
     else await screen.findAllByText(attente, undefined, { timeout: 10_000 });
+    expect(await violationsAccessibilite(container)).toEqual([]);
+  }, 30_000);
+});
+
+// Menu lateral : l'audit porte sur le menu COMPLET du compte qui voit le plus d'entrees (ADMIN : mode terrain, les 7 espaces,
+// l'administration), puis sur le meme menu replie en barre d'icones. Depuis le chantier de navigation, les pages (dont « Cellule
+// de veille ») sont des onglets d'espace et non plus des entrees du menu : on attend donc les espaces, pas un libelle de page.
+describe("Accessibilite du menu lateral", () => {
+  it("menu complet (ADMIN) deplie puis replie : aucune violation", async () => {
+    h.role = "ADMIN";
+    const { container } = rendre(<Sidebar open />);
+    const nav = await screen.findByRole("navigation", { name: "Menu principal" }, { timeout: 10_000 });
+    expect(Array.from(nav.querySelectorAll("a")).map((a) => a.textContent)).toEqual([
+      "Passer en mode terrain", "Accueil", "Carte", "Patrimoine", "Travaux et budget", "Surveillance", "À valider", "Rapports",
+    ]);
+    expect(screen.getByRole("link", { name: "Administration" })).toBeInTheDocument();
+    expect(await violationsAccessibilite(container)).toEqual([]);
+    await userEvent.click(screen.getByRole("button", { name: "Réduire le menu" }));
     expect(await violationsAccessibilite(container)).toEqual([]);
   }, 30_000);
 });

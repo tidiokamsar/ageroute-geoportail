@@ -1,15 +1,18 @@
-import { expect, seConnecter, seDeconnecter, test } from "../lib/fixtures";
+import { boutonCompte, expect, seConnecter, seDeconnecter, test } from "../lib/fixtures";
 
 /**
  * Parcours 1 : connexion. Navigateur reel, API reelle, cookie reel.
  * Defauts E2E-1 (message d'un mauvais mot de passe) corrige : ce test ne porte plus de `test.fail`.
  */
 test.describe("connexion", () => {
-  test("un agent se connecte par l'interface et arrive sur le tableau de bord", async ({ ouvrirProfil, run }) => {
+  // Chantier « Simplification de la navigation », section 6 : un INSPECTEUR arrive, apres la connexion, sur l'accueil du mode
+  // terrain (/terrain). Les autres roles arrivent sur le tableau de bord (voir 40-navigation-parcours.spec.ts).
+  test("un agent se connecte par l'interface et arrive sur l'accueil du mode terrain", async ({ ouvrirProfil, run }) => {
     const { page, context } = await ouvrirProfil();
     await seConnecter(page, run.comptes.agentA);
 
-    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveURL(/\/terrain$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Mode terrain" })).toBeVisible();
     await expect(page.getByText("INSPECTEUR", { exact: true })).toBeVisible();
 
     // Le jeton de rafraichissement vit dans un cookie HttpOnly, SameSite=Strict, limite a /api/auth.
@@ -38,7 +41,8 @@ test.describe("connexion", () => {
     expect(reponse.status()).toBe(401);
     await expect(page).toHaveURL(/\/login/);
     expect((await context.cookies()).some((c) => c.name === "bdri_rt")).toBe(false);
-    await expect(page.getByRole("button", { name: "Déconnexion" })).toHaveCount(0);
+    await expect(boutonCompte(page)).toHaveCount(0);
+    await expect(page.getByRole("menuitem", { name: "Déconnexion" })).toHaveCount(0);
   });
 
   test("un mauvais mot de passe affiche un message a l'agent (defaut E2E-1 corrige)", async ({ ouvrirProfil, run }) => {
@@ -67,8 +71,9 @@ test.describe("connexion", () => {
     const { page } = await ouvrirProfil();
     await seConnecter(page, run.comptes.agentA);
     await page.reload();
-    await expect(page.getByRole("button", { name: "Déconnexion" })).toBeVisible();
-    await expect(page).toHaveURL(/\/$/);
+    await expect(boutonCompte(page)).toBeVisible();
+    // L'agent est arrive sur /terrain a la connexion ; le rechargement l'y laisse (la redirection ne joue qu'a l'arrivee).
+    await expect(page).toHaveURL(/\/terrain$/);
   });
 
   test("la deconnexion demande confirmation, efface la session ; un ecran protege renvoie alors a la connexion", async ({ ouvrirProfil, run }) => {
@@ -78,7 +83,7 @@ test.describe("connexion", () => {
     const texte = await seDeconnecter(page, { confirmer: false });
     expect(texte).toContain("Aucune donnée n'est supprimée de ce téléphone");
     await page.getByRole("dialog", { name: "Se déconnecter ?" }).getByRole("button", { name: "Annuler" }).click();
-    await expect(page.getByRole("button", { name: "Déconnexion" })).toBeVisible();
+    await expect(boutonCompte(page)).toBeVisible();
 
     await seDeconnecter(page);
     expect((await context.cookies()).some((c) => c.name === "bdri_rt")).toBe(false);

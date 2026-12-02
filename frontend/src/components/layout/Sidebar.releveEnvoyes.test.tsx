@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { screen } from "@testing-library/react";
+import { adresses, liensActifs, rendreA } from "../../test/rendreMenu";
 
 /**
- * Menu lateral : l'entree « Relevés envoyés ». Ce que ces tests defendent.
- *   - elle figure dans le groupe « Relevé terrain », sous l'adresse de la liste, pour un role sans acces d'administration ;
- *   - sur la liste comme sur le detail d'un releve, elle est la SEULE entree active (pas « Enregistrer en roulant », pas « Relevé en véhicule ») ;
- *   - elle suit le module `inspections` : un compte dont les modules ne l'incluent pas ne la voit pas.
+ * Menu lateral et liste des releves envoyes (« Relevés reçus », ou « Mes envois » pour un agent). Ce que ces tests defendent.
+ *   - la liste est un onglet de l'espace Surveillance : sur la liste comme sur le detail d'un releve, « Surveillance » est la
+ *     SEULE entree active (pas le mode terrain, qui porte « Enregistrer en roulant » et « Importer une trace GPS ») ;
+ *   - pour un lecteur, Surveillance est regroupe sous « Autres espaces », qui s'ouvre de lui-meme quand la page en fait partie ;
+ *   - elle suit le module `inspections` : un compte dont les modules ne l'incluent pas n'a pas de lien vers elle.
  */
 
 const h = vi.hoisted(() => ({ user: { id: "u", role: "LECTEUR", modulesAutorises: [] as string[] } }));
@@ -16,43 +16,35 @@ vi.mock("../../lib/auth", () => ({ useAuth: () => ({ user: h.user }) }));
 import { Sidebar } from "./Sidebar";
 import { MODULES } from "../../lib/modules";
 
-// Le serveur lit une liste vide comme « aucun module » (E2E-EO-3) : ces tests de menu donnent donc tous les modules.
 const TOUS_MODULES: string[] = MODULES.map((m) => m.key);
 
-function rendreA(chemin: string) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[chemin]}><Sidebar open /></MemoryRouter></QueryClientProvider>);
-}
-const actifs = () => screen.getAllByRole("link").filter((l) => l.getAttribute("aria-current") === "page").map((l) => l.textContent);
-
-describe("Sidebar : Relevés envoyés", () => {
-  it("figure dans le groupe Relevé terrain avec son adresse, pour un lecteur", () => {
+describe("Sidebar : releves envoyes", () => {
+  it("sur la liste, seule « Surveillance » est active, et le groupe « Autres espaces » est ouvert pour la montrer", () => {
     h.user = { id: "u", role: "LECTEUR", modulesAutorises: TOUS_MODULES };
-    rendreA("/");
-    expect(screen.getByRole("link", { name: "Relevés envoyés" })).toHaveAttribute("href", "/inspections/releve/envoyes");
-    expect(screen.getAllByRole("link", { name: "Relevés envoyés" })).toHaveLength(1);
+    rendreA(<Sidebar open />, "/inspections/releve/envoyes");
+    expect(liensActifs()).toEqual(["Surveillance"]);
+    expect(screen.getByRole("button", { name: /Autres espaces/ })).toHaveAttribute("aria-expanded", "true");
   });
-  it("sur la liste, seule « Relevés envoyés » est active", () => {
-    rendreA("/inspections/releve/envoyes");
-    expect(actifs()).toEqual(["Relevés envoyés"]);
+  it("sur le detail d'un releve, seule « Surveillance » reste active", () => {
+    h.user = { id: "u", role: "LECTEUR", modulesAutorises: TOUS_MODULES };
+    rendreA(<Sidebar open />, "/inspections/releve/envoyes/11111111-2222-4333-8444-555555555555");
+    expect(liensActifs()).toEqual(["Surveillance"]);
   });
-  it("sur le detail d'un releve, seule « Relevés envoyés » reste active", () => {
-    rendreA("/inspections/releve/envoyes/11111111-2222-4333-8444-555555555555");
-    expect(actifs()).toEqual(["Relevés envoyés"]);
+  it("le mode terrain (« Enregistrer en roulant », « Importer une trace GPS ») ne s'active pas sur la liste des releves envoyes", () => {
+    h.user = { id: "u", role: "INSPECTEUR", modulesAutorises: TOUS_MODULES };
+    rendreA(<Sidebar open />, "/inspections/releve/envoyes");
+    expect(liensActifs()).toEqual(["Surveillance"]);
   });
-  it("« Enregistrer en roulant » et « Relevé en véhicule » ne s'activent pas sur la liste des releves envoyes", () => {
-    rendreA("/inspections/releve/envoyes");
-    expect(actifs()).not.toContain("Enregistrer en roulant");
-    expect(actifs()).not.toContain("Relevé en véhicule");
-  });
-  it("un compte restreint a d'autres modules que « inspections » ne la voit pas", () => {
+  it("un compte restreint a d'autres modules que « inspections » n'a ni lien vers la liste, ni le mode terrain", () => {
     h.user = { id: "u", role: "LECTEUR", modulesAutorises: ["alertes"] };
-    rendreA("/");
-    expect(screen.queryByRole("link", { name: "Relevés envoyés" })).toBeNull();
+    rendreA(<Sidebar open />, "/inspections/releve/envoyes");
+    expect(screen.queryByRole("link", { name: "Passer en mode terrain" })).toBeNull();
+    expect(adresses()).not.toContain("/inspections/releve/envoyes");
+    expect(adresses()).not.toContain("/inspections");
   });
-  it("un compte dont les modules incluent « inspections » la voit", () => {
+  it("un compte dont les modules incluent « inspections » y accede (Surveillance commence par les inspections)", () => {
     h.user = { id: "u", role: "LECTEUR", modulesAutorises: ["inspections"] };
-    rendreA("/");
-    expect(screen.getByRole("link", { name: "Relevés envoyés" })).toBeInTheDocument();
+    rendreA(<Sidebar open />, "/inspections/releve/envoyes");
+    expect(screen.getByRole("link", { name: "Surveillance" })).toHaveAttribute("href", "/inspections");
   });
 });

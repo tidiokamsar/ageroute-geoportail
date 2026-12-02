@@ -89,7 +89,7 @@ async function capture(page: Page, nom: string): Promise<void> {
   await page.screenshot({ path: path.join(CAPTURES, `${nom}.png`) });
 }
 const epingles = (page: Page) => page.locator(".leaflet-marker-icon.bdri-releve-epingle");
-const epingleObs = (page: Page) => page.locator('.leaflet-marker-icon.bdri-releve-epingle[title*="Agent A E2E"]');
+const epingleObs = (page: Page) => page.locator('.leaflet-marker-icon.bdri-releve-epingle[title*="Agent Releve E2E"]');
 const pastilles = (page: Page) => page.locator(".leaflet-marker-icon.bdri-pastille-constate");
 const volet = (page: Page) => page.getByRole("dialog", { name: /^Relevé de terrain/ });
 const carteMaj = (page: Page, libelle: string) => page.getByRole("listitem", { name: libelle });
@@ -108,9 +108,16 @@ async function propositions() {
 /** Position GPS du releve : le premier sommet apres le depart du troncon E2E-RN1-01. */
 const POS = { lat: 9.53, lon: -13.68 };
 
+/**
+ * Debut de CETTE spec, a l'horloge de la base. La spec a son propre agent (agentReleve) ; par prudence, chaque requete ne lit
+ * aussi que les observations creees depuis ce debut (la base e2e est partagee).
+ */
+let debutSpec = "-infinity";
+
 test("1a. un agent envoie une observation avec photo (releve en roulant)", async ({ ouvrirProfil, run }) => {
-  await semer(run.comptes.agentA.id, run.troncons[0].id, run.troncons[1].id);
-  const agent = run.comptes.agentA;
+  debutSpec = (await requete<{ t: string }>(`SELECT now()::text AS t`))[0].t;
+  await semer(run.comptes.agentReleve.id, run.troncons[0].id, run.troncons[1].id);
+  const agent = run.comptes.agentReleve;
   const { page } = await ouvrirProfil();
   await seConnecter(page, agent);
   await ouvrirEcranTerrain(page, ECRAN_ROULAGE, agent);
@@ -124,9 +131,9 @@ test("1a. un agent envoie une observation avec photo (releve en roulant)", async
   await expect(page.getByText("Observation conservée sur ce téléphone").first()).toBeVisible();
 
   await expect.poll(async () => (await requete(
-    `SELECT 1 FROM observations o JOIN medias_observation m ON m."observationId" = o.id WHERE o."agentId" = $1 AND o.description LIKE 'Relev%'`,
-    [agent.id])).length, { timeout: DELAI_SYNC_MS }).toBe(1);
-  const [o] = await requete<{ tronconId: string | null }>(`SELECT "tronconId" FROM observations WHERE "agentId" = $1 AND description LIKE 'Relev%'`, [agent.id]);
+    `SELECT 1 FROM observations o JOIN medias_observation m ON m."observationId" = o.id WHERE o."agentId" = $1 AND o.description LIKE 'Relev%' AND o."createdAt" >= $2::timestamptz`,
+    [agent.id, debutSpec])).length, { timeout: DELAI_SYNC_MS }).toBe(1);
+  const [o] = await requete<{ tronconId: string | null }>(`SELECT "tronconId" FROM observations WHERE "agentId" = $1 AND description LIKE 'Relev%' AND "createdAt" >= $2::timestamptz`, [agent.id, debutSpec]);
   // Constat de parcours : le releve en roulant n'a pas de troncon ; un responsable doit confirmer le rattachement.
   expect(o.tronconId).toBeNull();
 
@@ -143,7 +150,7 @@ test("1b. un responsable confirme le rattachement au troncon", async ({ ouvrirPr
   await page.getByRole("tab", { name: /Observations/ }).click();
   const liste = page.getByRole("region", { name: "Observations à valider" });
   // Le releve de l'agent A de CETTE spec, par son texte exact : la base est partagee, une autre spec peut y avoir laisse un releve en roulant.
-  const [{ description }] = await requete<{ description: string }>(`SELECT description FROM observations WHERE "agentId" = $1 AND description LIKE 'Relev%'`, [run.comptes.agentA.id]);
+  const [{ description }] = await requete<{ description: string }>(`SELECT description FROM observations WHERE "agentId" = $1 AND description LIKE 'Relev%' AND "createdAt" >= $2::timestamptz`, [run.comptes.agentReleve.id, debutSpec]);
   await expect(liste.getByText(description, { exact: true })).toBeVisible();
   // La carte de CETTE observation (les deux autres sont semees avec leur rattachement).
   await liste.locator("div").filter({ has: page.getByText(description, { exact: true }) }).filter({ has: page.getByRole("button", { name: "Examiner" }) }).last()
@@ -152,7 +159,7 @@ test("1b. un responsable confirme le rattachement au troncon", async ({ ouvrirPr
   await expect(page.getByText(/E2E-RN1-01/)).toBeVisible();
   await page.getByRole("button", { name: "Confirmer ce tronçon" }).click();
   await expect.poll(async () => (await requete<{ tronconId: string | null }>(
-    `SELECT "tronconId" FROM observations WHERE "agentId" = $1 AND description LIKE 'Relev%'`, [run.comptes.agentA.id]))[0].tronconId).toBe(run.troncons[0].id);
+    `SELECT "tronconId" FROM observations WHERE "agentId" = $1 AND description LIKE 'Relev%' AND "createdAt" >= $2::timestamptz`, [run.comptes.agentReleve.id, debutSpec]))[0].tronconId).toBe(run.troncons[0].id);
 });
 
 /**
@@ -161,10 +168,10 @@ test("1b. un responsable confirme le rattachement au troncon", async ({ ouvrirPr
  * observations deja recues. Avant la correction, lat et lon etaient remplis et geom restait NULL : aucune epingle sur la carte.
  */
 test("1b bis. l'observation envoyee par l'application apparait sur la carte (defaut D1 corrige)", async ({ ouvrirProfil, run }) => {
-  const [o] = await requete<{ avecGeom: boolean }>(`SELECT geom IS NOT NULL AS "avecGeom" FROM observations WHERE "agentId" = $1 AND description LIKE 'Relev%'`, [run.comptes.agentA.id]);
+  const [o] = await requete<{ avecGeom: boolean }>(`SELECT geom IS NOT NULL AS "avecGeom" FROM observations WHERE "agentId" = $1 AND description LIKE 'Relev%' AND "createdAt" >= $2::timestamptz`, [run.comptes.agentReleve.id, debutSpec]);
   expect(o.avecGeom).toBe(true);
   const { page } = await ouvrirProfil();
-  await seConnecter(page, run.comptes.agentA);
+  await seConnecter(page, run.comptes.agentReleve);
   await page.goto(CARTE);
   await expect(page.locator('.leaflet-marker-icon.bdri-releve-epingle[title*="1 photo"]')).toHaveCount(1);
 });
@@ -173,14 +180,14 @@ test("1b ter. le serveur a pose lui-meme le point de l'observation, sans contour
   const [o] = await requete<{ lat: number | null; lon: number | null; avecGeom: boolean; ecart: number | null }>(
     `SELECT lat, lon, geom IS NOT NULL AS "avecGeom",
             ST_Distance(geom::geography, ST_SetSRID(ST_MakePoint(lon, lat), 4326)::geography) AS ecart
-       FROM observations WHERE "agentId" = $1 AND description LIKE 'Relev%'`, [run.comptes.agentA.id]);
+       FROM observations WHERE "agentId" = $1 AND description LIKE 'Relev%' AND "createdAt" >= $2::timestamptz`, [run.comptes.agentReleve.id, debutSpec]);
   expect(o.lat).not.toBeNull();
   expect(o.avecGeom).toBe(true);
   expect(Number(o.ecart)).toBeLessThan(0.01);
 });
 
 test("1c. la carte montre l'epingle, le volet, puis le constat MAUVAIS non valide", async ({ ouvrirProfil, run }) => {
-  const agent = run.comptes.agentA;
+  const agent = run.comptes.agentReleve;
   const rn1 = run.troncons[0];
   const { page } = await ouvrirProfil();
   await seConnecter(page, agent);
@@ -192,8 +199,8 @@ test("1c. la carte montre l'epingle, le volet, puis le constat MAUVAIS non valid
   await epingle.click();
   const v = volet(page);
   await expect(v).toBeVisible();
-  await expect(v.getByText("Agent A E2E")).toBeVisible();
-  const [{ jour }] = await requete<{ jour: string }>(`SELECT to_char("observeA" AT TIME ZONE 'UTC', 'DD/MM/YYYY') AS jour FROM observations WHERE "agentId" = $1 AND description LIKE 'Relev%'`, [run.comptes.agentA.id]);
+  await expect(v.getByText("Agent Releve E2E")).toBeVisible();
+  const [{ jour }] = await requete<{ jour: string }>(`SELECT to_char("observeA" AT TIME ZONE 'UTC', 'DD/MM/YYYY') AS jour FROM observations WHERE "agentId" = $1 AND description LIKE 'Relev%' AND "createdAt" >= $2::timestamptz`, [run.comptes.agentReleve.id, debutSpec]);
   await expect(v.getByText(jour).first()).toBeVisible();
   await expect.poll(() => v.getByRole("img", { name: /Photo du relevé/ }).first().evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(320);
   await capture(page, "02-volet-releve");
@@ -224,6 +231,10 @@ test("1c. la carte montre l'epingle, le volet, puis le constat MAUVAIS non valid
   await capture(page, "04-fiche-troncon-constat");
 
   // L'agent (INSPECTEUR) n'a pas l'entree de validation, et la page en acces direct est refusee (redirection).
+  // L'entree est l'onglet « Mises à jour à valider » de l'espace « À valider » (chantier simplification de la navigation). L'agent
+  // ouvre cet espace (sa page « Portions à valider » lui est ouverte) : l'onglet n'y figure pas.
+  await page.goto("/portions/validation");
+  await expect(page.getByRole("navigation", { name: "Pages de l'espace À valider", exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Mises à jour à valider" })).toHaveCount(0);
   await page.goto("/inspections/mises-a-jour");
   await expect(page).not.toHaveURL(/mises-a-jour/);
@@ -233,7 +244,7 @@ test("1c. la carte montre l'epingle, le volet, puis le constat MAUVAIS non valid
 test("1d. la carte publique ne montre rien et n'appelle pas /v2/terrain", async ({ ouvrirProfil, run }) => {
   for (const connecte of [false, true]) {
     const { page } = await ouvrirProfil();
-    if (connecte) await seConnecter(page, run.comptes.agentA);
+    if (connecte) await seConnecter(page, run.comptes.agentReleve);
     const appels: string[] = [];
     const tous: string[] = [];
     page.context().on("request", (r) => { tous.push(r.url()); if (r.url().includes("/v2/terrain")) appels.push(r.url()); });
@@ -250,7 +261,7 @@ test("1d. la carte publique ne montre rien et n'appelle pas /v2/terrain", async 
 });
 
 test("1e. clavier, telephone 375 px, proposition hors ligne et base locale en version 5", async ({ ouvrirProfil, run }) => {
-  const agent = run.comptes.agentA;
+  const agent = run.comptes.agentReleve;
   const { page, context } = await ouvrirProfil();
   await seConnecter(page, agent);
   // Cree le code PIN (les saisies hors ligne en ont besoin), puis va a la carte SANS rechargement : un rechargement reverrouille la session
@@ -327,7 +338,7 @@ test("1e. clavier, telephone 375 px, proposition hors ligne et base locale en ve
  */
 test.fixme("DEFAUT : proposer une mise a jour hors ligne depuis le volet", async ({ ouvrirProfil, run }) => {
   const { page, context } = await ouvrirProfil();
-  await seConnecter(page, run.comptes.agentA);
+  await seConnecter(page, run.comptes.agentReleve);
   await page.goto(CARTE);
   await page.locator('.leaflet-marker-icon.bdri-releve-epingle[title*="1 photo"]').click();
   await context.setOffline(true);
@@ -429,8 +440,9 @@ test("2c. un autre responsable valide : l'officiel change, le marquage disparait
   await expect(page.locator(`.bdri-pastille-constate[title*="Coyah - Kindia"]`)).toHaveCount(1);
   await capture(page, "12-avant-decisions");
 
-  await page.getByRole("button", { name: /Inspections/ }).first().click().catch(() => undefined);
-  await page.getByRole("link", { name: "Mises à jour à valider" }).click();
+  // Menu « À valider », puis onglet « Mises à jour à valider » (chantier simplification de la navigation).
+  await page.getByRole("navigation", { name: "Menu principal" }).getByRole("link", { name: /^À valider/ }).click();
+  await page.getByRole("navigation", { name: "Pages de l'espace À valider", exact: true }).getByRole("link", { name: /^Mises à jour à valider/ }).click();
   const c1 = carteMaj(page, `Mise à jour État du tronçon de ${rn1.code}`);
   await c1.getByRole("button", { name: "Voir le relevé d'origine et ses photos" }).click();
   await expect.poll(() => c1.getByRole("img", { name: /Photo 1 du relevé/ }).evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(320);
@@ -493,7 +505,7 @@ test("2c. un autre responsable valide : l'officiel change, le marquage disparait
  */
 test("3. pas de « Saisies refusees : droits modifies (0) » quand aucune saisie n'est refusee (defaut D3 corrige)", async ({ ouvrirProfil, run }) => {
   const { page } = await ouvrirProfil();
-  await seConnecter(page, run.comptes.agentA);
+  await seConnecter(page, run.comptes.agentReleve);
   await page.goto(CARTE);
   await expect(page.getByText("Relevés terrain", { exact: true }).first()).toBeVisible();
   await expect(page.getByText(/Saisies refusées : droits modifiés/)).toHaveCount(0);

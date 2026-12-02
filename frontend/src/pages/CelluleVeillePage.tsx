@@ -3,6 +3,9 @@ import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, CloudRain, Maximize2, Minimize2, Radio, ShieldAlert, UserX } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
+import { titre } from "../lib/glossaire";
+import { BadgeEtat, PageEspace } from "../components/layout/PageEspace";
+import { InfoMethodologie } from "../components/InfoMethodologie";
 import { Button } from "../components/ui/Button";
 
 /**
@@ -92,6 +95,17 @@ export function CelluleVeillePage() {
   const trous = data.evenements.filter((e) => e.escalade?.sansDestinataire);
 
   return (
+    <PageEspace
+      titre={titre("/veille")}
+      chemin="/veille"
+      aPropos={
+        // Deplace, pas supprime (etape 4). Les alertes (aucune regle, trou de permanence) restent en tete : elles conditionnent l'action.
+        <InfoMethodologie>
+          <p>Aucune notification n'est envoyée par cet écran : les escalades sont inscrites et affichées.</p>
+          <p>L'écran évalue les escalades à chaque rafraîchissement, toutes les 30 secondes : le serveur n'a pas d'ordonnanceur.</p>
+        </InfoMethodologie>
+      }
+    >
     <div className={mural ? "fixed inset-0 z-50 overflow-auto bg-slate-50 p-6 text-lg" : "space-y-4"} data-testid="cellule-veille">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -104,6 +118,9 @@ export function CelluleVeillePage() {
               Mode normal{data.mode.declare ? "" : " (aucun mode déclaré)"}
             </span>
           )}
+          {/* Revue M3 : la mention conditionne un geste (appeler l'astreinte) ; badge compact DANS le bloc, donc visible aussi en
+              mode mural, ou le tiroir « À propos de ces chiffres » est hors d'atteinte. Le detail reste dans le tiroir. */}
+          <BadgeEtat>Aucune notification envoyée : les escalades sont seulement affichées</BadgeEtat>
           {data.mode.declare && data.mode.declarePar && (
             <span className="text-sm text-gray-600">
               déclaré par {data.mode.declarePar.nomComplet}{data.mode.motif ? ` — ${data.mode.motif}` : ""}
@@ -212,7 +229,7 @@ export function CelluleVeillePage() {
           </section>
         </div>
       </div>
-      <p className="text-xs text-gray-500">Aucune notification n'est envoyée par cet écran : les escalades sont inscrites et affichées.</p>
     </div>
+    </PageEspace>
   );
 }

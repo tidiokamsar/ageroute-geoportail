@@ -98,7 +98,7 @@ beforeEach(() => {
 describe("ecran Observation de la Terre : contenu", () => {
   it("titre, sous-titre, et la regle : une detection est une proposition, jamais une donnee officielle", async () => {
     rendre();
-    expect(screen.getByRole("heading", { level: 1, name: "Observation de la Terre" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Images satellite" })).toBeInTheDocument();
     expect(screen.getByText("Imagerie satellite et détection de changements sur le réseau routier")).toBeInTheDocument();
     expect(screen.getByText(/jamais des données officielles/)).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: /Inondation/ }, { timeout: 10_000 })).toBeInTheDocument();

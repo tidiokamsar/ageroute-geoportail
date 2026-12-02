@@ -23,7 +23,7 @@ const HOTES_LOCAUX = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
 /** `pin` : code de la session locale hors ligne (tire au hasard, comme le mot de passe, jamais ecrit dans le depot). */
 export interface CompteRun { id: string; email: string; motDePasse: string; pin: string; nomComplet: string; role: string }
-export const NOMS_COMPTES = ["admin", "gestionnaire", "agentA", "agentB", "agentC", "agentD", "agentE"] as const;
+export const NOMS_COMPTES = ["admin", "gestionnaire", "agentA", "agentB", "agentC", "agentD", "agentE", "lecteur", "agentReleve"] as const;
 export type NomCompte = (typeof NOMS_COMPTES)[number];
 export interface TronconRun { id: string; code: string; nom: string }
 export interface DonneesRun {
@@ -86,6 +86,10 @@ async function avec<T>(connexion: string, f: (c: Client) => Promise<T>): Promise
 // (appareils, synchronisation, observations, defauts, photos). "geoportail" ouvre aussi les referentiels de qualification.
 const MODULES_AGENT = ["dashboard", "geoportail", "troncons", "ouvrages", "inspections"];
 
+// Profil de decideur (LECTEUR) du parcours de navigation (specs/40-navigation-parcours.spec.ts) : lecture et rapports, sans le
+// module Inspections (donc sans mode terrain). Compte de TEST seulement, jamais une donnee reelle.
+const MODULES_LECTEUR = ["dashboard", "geoportail", "troncons", "ouvrages", "rapports"];
+
 const secret = (octets = 18) => randomBytes(octets).toString("base64url");
 
 function compte(prefixe: string, nomComplet: string, role: string): CompteRun {
@@ -136,6 +140,11 @@ export async function preparerBase(): Promise<DonneesRun> {
     agentC: compte("e2e-agent-c", "Agent C E2E", "INSPECTEUR"),
     agentD: compte("e2e-agent-d", "Agent D E2E", "INSPECTEUR"),
     agentE: compte("e2e-agent-e", "Agent E E2E", "INSPECTEUR"),
+    // Agent propre a la spec 30 (dernier releve) : agentA est partage par dix specs, dont la 04 qui laisse aussi un « Relevé en
+    // roulant » avec une photo ; la spec 30 compte les epingles et lit « son » releve, elle ne doit voir que les siens.
+    agentReleve: compte("e2e-agent-releve", "Agent Releve E2E", "INSPECTEUR"),
+    // Prefixe distinct de « e2e-lecteur », que la spec 30 seme elle-meme (contrainte users_email_key : la base e2e est partagee).
+    lecteur: compte("e2e-lecteur-navigation", "Lecteur Navigation E2E", "LECTEUR"),
   };
   const troncons: TronconRun[] = [];
 
@@ -151,7 +160,7 @@ export async function preparerBase(): Promise<DonneesRun> {
       await c.query(
         `INSERT INTO users (id, email, "nomComplet", "passwordHash", role, "modulesAutorises", "updatedAt")
          VALUES ($1, $2, $3, $4, $5::"Role", $6::text[], now())`,
-        [u.id, u.email, u.nomComplet, hash, u.role, MODULES_AGENT]);
+        [u.id, u.email, u.nomComplet, hash, u.role, u.role === "LECTEUR" ? MODULES_LECTEUR : MODULES_AGENT]);
     }
     for (const t of TRONCONS) {
       const id = randomUUID();

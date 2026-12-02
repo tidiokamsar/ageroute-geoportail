@@ -1,6 +1,9 @@
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
+import { titre } from "../lib/glossaire";
+import { PageEspace } from "../components/layout/PageEspace";
+import { InfoMethodologie } from "../components/InfoMethodologie";
 import { messageErreur } from "../lib/exploitation";
 import { aTraiter, etatAffichage, texteIndicateur, textePortee, type IndicateurEvalue, type ModuleControlTower, type ReponseControlTower } from "../lib/tableauDeBord";
 
@@ -78,19 +81,33 @@ export function ControlTowerPage() {
     retry: false,
   });
 
-  if (isLoading) return <div role="status" className="p-6 text-gray-500">Chargement de la Control Tower…</div>;
+  if (isLoading) return <div role="status" className="p-6 text-gray-500">Chargement de la synthèse d'exploitation…</div>;
   if (isError || !data) {
     return (
       <div role="alert" className="p-6 text-red-700">
-        La Control Tower n'a pas pu être chargée. {messageErreur(error, "Réessayez dans un instant.")}
+        La synthèse d'exploitation n'a pas pu être chargée. {messageErreur(error, "Réessayez dans un instant.")}
       </div>
     );
   }
 
   return (
-    <div className="space-y-4" data-testid="control-tower">
+    <div data-testid="control-tower">
+    <PageEspace
+      titre={titre("/control-tower")}
+      chemin="/control-tower"
+      aPropos={
+        // Deplace, pas supprime (etape 4) : ce que la synthese ne couvre pas, a un clic et toujours imprime.
+        <InfoMethodologie>
+          <section aria-labelledby="ct-limites">
+            <h2 id="ct-limites" className="font-semibold">Ce que cette synthèse ne couvre pas</h2>
+            <ul className="mt-1 list-disc space-y-1 pl-5">
+              {data.nonCouvert.map((t) => <li key={t}>{t}</li>)}
+            </ul>
+          </section>
+        </InfoMethodologie>
+      }
+    >
       <div>
-        <h1 className="text-lg font-semibold text-gray-900">Control Tower</h1>
         <p className="text-sm text-gray-700">{textePortee(data.portee)}</p>
         <p className="text-xs text-gray-600">Mis à jour à {new Date(dataUpdatedAt).toLocaleTimeString("fr-FR")}, puis toutes les minutes.</p>
       </div>
@@ -103,12 +120,7 @@ export function ControlTowerPage() {
         </div>
       )}
 
-      <section aria-labelledby="ct-limites" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-        <h2 id="ct-limites" className="font-semibold">Ce que cette synthèse ne couvre pas</h2>
-        <ul className="mt-1 list-disc space-y-1 pl-5">
-          {data.nonCouvert.map((t) => <li key={t}>{t}</li>)}
-        </ul>
-      </section>
+    </PageEspace>
     </div>
   );
 }

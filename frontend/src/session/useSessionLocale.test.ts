@@ -168,6 +168,15 @@ describe("routes", () => {
       expect(routeDisponibleHorsLigne(p), p).toBe(false);
     }
   });
+
+  it("l'accueil du mode terrain est disponible hors ligne sans etre une route de la file (ni PIN ni deverrouillage pour l'ouvrir)", () => {
+    for (const p of ["/terrain", "/terrain/", "/Terrain"]) {
+      expect(routeDisponibleHorsLigne(p), p).toBe(true);
+      expect(routeUtiliseLaFile(p), p).toBe(false);
+    }
+    expect(routeDisponibleHorsLigne("/terrain/autre")).toBe(false);
+    for (const p of ROUTES_FILE_LOCALE) expect(routeDisponibleHorsLigne(p), p).toBe(true);
+  });
 });
 
 describe("PIN : regles de choix", () => {

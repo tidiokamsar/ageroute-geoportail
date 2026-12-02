@@ -4,6 +4,7 @@ import { AppLayout } from "./components/layout/AppLayout";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { LoginPage } from "./pages/LoginPage";
 import { Toaster } from "./components/ui/Toaster";
+import { titre } from "./lib/glossaire";
 
 // Chargement paresseux : chaque page devient son propre chunk JS, telecharge uniquement
 // a la premiere navigation vers cette route. Evite d'embarquer recharts/leaflet/jspdf
@@ -63,6 +64,7 @@ const ProjetsVoirieParametresPage = lazy(() => import("./pages/ProjetsVoiriePara
 const ProjetsVoirieTableauBordPage = lazy(() => import("./pages/ProjetsVoirieTableauBordPage").then((m) => ({ default: m.ProjetsVoirieTableauBordPage })));
 const ProjetVoirieDetailPage = lazy(() => import("./pages/ProjetVoirieDetailPage").then((m) => ({ default: m.ProjetVoirieDetailPage })));
 const ProjetVoirieWorkflowPage = lazy(() => import("./pages/ProjetVoirieWorkflowPage").then((m) => ({ default: m.ProjetVoirieWorkflowPage })));
+const TerrainAccueilPage = lazy(() => import("./pages/TerrainAccueilPage").then((m) => ({ default: m.TerrainAccueilPage })));
 const ControlTowerPage = lazy(() => import("./pages/ControlTowerPage").then((m) => ({ default: m.ControlTowerPage })));
 
 function PageFallback() {
@@ -90,75 +92,78 @@ const router = createBrowserRouter(
       <Route path="/carte" element={<LazyPage><PublicCartePage /></LazyPage>} />
       <Route element={<ProtectedRoute />}>
         <Route element={<AppLayout />}>
-          <Route index element={<LazyPage><DashboardPage /></LazyPage>} handle={{ title: "Tableau de bord" }} />
-          <Route path="geoportail" element={<LazyPage><GeoportailPage /></LazyPage>} handle={{ title: "Géoportail" }} />
-          <Route path="alertes" element={<LazyPage><AlertesPage /></LazyPage>} handle={{ title: "Alertes" }} />
-          <Route path="rapports" element={<LazyPage><RapportsPage /></LazyPage>} handle={{ title: "Rapports" }} />
-          <Route path="rapports/bailleur" element={<LazyPage><RapportBailleurPage /></LazyPage>} handle={{ title: "Rapport bailleur" }} />
-          <Route path="troncons" element={<LazyPage><TronconsPage /></LazyPage>} handle={{ title: "Tronçons routiers" }} />
-          <Route path="troncons/audit" element={<LazyPage><AuditReferentielPage /></LazyPage>} handle={{ title: "Audit du référentiel des tronçons" }} />
-          <Route path="ouvrages" element={<LazyPage><OuvragesPage /></LazyPage>} handle={{ title: "Ouvrages d'art" }} />
-          <Route path="points-noirs" element={<LazyPage><PointsNoirsPage /></LazyPage>} handle={{ title: "Points noirs" }} />
-          <Route path="postes" element={<LazyPage><PostesPage /></LazyPage>} handle={{ title: "Péages / Pesages" }} />
-          <Route path="chantiers" element={<LazyPage><ChantiersPage /></LazyPage>} handle={{ title: "Chantiers" }} />
-          <Route path="programmation" element={<LazyPage><ProgrammationPage /></LazyPage>} handle={{ title: "Programmation budgétaire" }} />
-          <Route path="marches" element={<LazyPage><MarchesPage /></LazyPage>} handle={{ title: "Marchés" }} />
-          <Route path="inspections" element={<LazyPage><InspectionsPage /></LazyPage>} handle={{ title: "Inspections" }} />
-          <Route path="inspections/releve/enregistrer" element={<LazyPage><EnregistrementRoulagePage /></LazyPage>} handle={{ title: "Enregistrer en roulant" }} />
-          <Route path="inspections/releve/envoyes" element={<LazyPage><ReleveEnvoyesPage /></LazyPage>} handle={{ title: "Relevés envoyés" }} />
+          <Route index element={<LazyPage><DashboardPage /></LazyPage>} handle={{ title: titre("/") }} />
+          <Route path="geoportail" element={<LazyPage><GeoportailPage /></LazyPage>} handle={{ title: titre("/geoportail") }} />
+          <Route path="alertes" element={<LazyPage><AlertesPage /></LazyPage>} handle={{ title: titre("/alertes") }} />
+          <Route path="rapports" element={<LazyPage><RapportsPage /></LazyPage>} handle={{ title: titre("/rapports") }} />
+          <Route path="rapports/bailleur" element={<LazyPage><RapportBailleurPage /></LazyPage>} handle={{ title: titre("/rapports/bailleur") }} />
+          <Route path="troncons" element={<LazyPage><TronconsPage /></LazyPage>} handle={{ title: titre("/troncons") }} />
+          <Route path="troncons/audit" element={<LazyPage><AuditReferentielPage /></LazyPage>} handle={{ title: titre("/troncons/audit") }} />
+          <Route path="ouvrages" element={<LazyPage><OuvragesPage /></LazyPage>} handle={{ title: titre("/ouvrages") }} />
+          <Route path="points-noirs" element={<LazyPage><PointsNoirsPage /></LazyPage>} handle={{ title: titre("/points-noirs") }} />
+          <Route path="postes" element={<LazyPage><PostesPage /></LazyPage>} handle={{ title: titre("/postes") }} />
+          <Route path="chantiers" element={<LazyPage><ChantiersPage /></LazyPage>} handle={{ title: titre("/chantiers") }} />
+          <Route path="programmation" element={<LazyPage><ProgrammationPage /></LazyPage>} handle={{ title: titre("/programmation") }} />
+          <Route path="marches" element={<LazyPage><MarchesPage /></LazyPage>} handle={{ title: titre("/marches") }} />
+          <Route path="inspections" element={<LazyPage><InspectionsPage /></LazyPage>} handle={{ title: titre("/inspections") }} />
+          <Route path="inspections/releve/enregistrer" element={<LazyPage><EnregistrementRoulagePage /></LazyPage>} handle={{ title: titre("/inspections/releve/enregistrer") }} />
+          <Route path="inspections/releve/envoyes" element={<LazyPage><ReleveEnvoyesPage /></LazyPage>} handle={{ title: titre("/inspections/releve/envoyes") }} />
           <Route path="inspections/releve/envoyes/:id" element={<LazyPage><ReleveEnvoyeDetailPage /></LazyPage>} handle={{ title: "Relevé envoyé" }} />
-          <Route path="inspections/releve" element={<LazyPage><ReleveVehiculePage /></LazyPage>} handle={{ title: "Relevé en véhicule" }} />
-          <Route path="inspections/terrain" element={<LazyPage><InspectionTerrainPage /></LazyPage>} handle={{ title: "Inspection terrain" }} />
-          <Route path="inspections/terrain/defauts" element={<LazyPage><DefautTerrainPage /></LazyPage>} handle={{ title: "Défauts terrain" }} />
-          <Route path="inspections/terrain/portions" element={<LazyPage><TerrainPortionsPage /></LazyPage>} handle={{ title: "Portions terrain" }} />
-          <Route path="portions/gestion" element={<LazyPage><PortionsGestionPage /></LazyPage>} handle={{ title: "Gestion des portions" }} />
-          <Route path="inspections/terrain/observations" element={<LazyPage><ObservationsTerrainPage /></LazyPage>} handle={{ title: "Observations terrain" }} />
-          <Route path="portions/validation" element={<LazyPage><PortionsValidationPage /></LazyPage>} handle={{ title: "Validation des portions" }} />
-          <Route path="documents" element={<LazyPage><DocumentsPage /></LazyPage>} handle={{ title: "Base documentaire" }} />
-          <Route path="decision" element={<LazyPage><DecisionPage /></LazyPage>} handle={{ title: "Aide à la décision" }} />
-          <Route path="qualite" element={<LazyPage><QualitePage /></LazyPage>} handle={{ title: "Qualité des données" }} />
-          <Route path="veille" element={<LazyPage><CelluleVeillePage /></LazyPage>} handle={{ title: "Cellule de veille" }} />
-          <Route path="exploitation/patrouilles" element={<LazyPage><PatrouillesPage /></LazyPage>} handle={{ title: "Patrouilles programmées" }} />
-          <Route path="exploitation/main-courante" element={<LazyPage><MainCourantePage /></LazyPage>} handle={{ title: "Main courante" }} />
-          <Route path="exploitation/info-route" element={<LazyPage><InfoRoutePage /></LazyPage>} handle={{ title: "Info Route et bulletin" }} />
-          <Route path="teledetection" element={<LazyPage><TeledetectionPage /></LazyPage>} handle={{ title: "Observation de la Terre" }} />
-          <Route path="projets-voirie" element={<LazyPage><ProjetsVoirieListePage /></LazyPage>} handle={{ title: "Projets de voirie" }} />
+          <Route path="inspections/releve" element={<LazyPage><ReleveVehiculePage /></LazyPage>} handle={{ title: titre("/inspections/releve") }} />
+          <Route path="inspections/terrain" element={<LazyPage><InspectionTerrainPage /></LazyPage>} handle={{ title: titre("/inspections/terrain") }} />
+          <Route path="inspections/terrain/defauts" element={<LazyPage><DefautTerrainPage /></LazyPage>} handle={{ title: titre("/inspections/terrain/defauts") }} />
+          <Route path="inspections/terrain/portions" element={<LazyPage><TerrainPortionsPage /></LazyPage>} handle={{ title: titre("/inspections/terrain/portions") }} />
+          <Route path="portions/gestion" element={<LazyPage><PortionsGestionPage /></LazyPage>} handle={{ title: titre("/portions/gestion") }} />
+          <Route path="inspections/terrain/observations" element={<LazyPage><ObservationsTerrainPage /></LazyPage>} handle={{ title: titre("/inspections/terrain/observations") }} />
+          <Route path="portions/validation" element={<LazyPage><PortionsValidationPage /></LazyPage>} handle={{ title: titre("/portions/validation") }} />
+          <Route path="documents" element={<LazyPage><DocumentsPage /></LazyPage>} handle={{ title: titre("/documents") }} />
+          <Route path="decision" element={<LazyPage><DecisionPage /></LazyPage>} handle={{ title: titre("/decision") }} />
+          <Route path="qualite" element={<LazyPage><QualitePage /></LazyPage>} handle={{ title: titre("/qualite") }} />
+          <Route path="veille" element={<LazyPage><CelluleVeillePage /></LazyPage>} handle={{ title: titre("/veille") }} />
+          <Route path="exploitation/patrouilles" element={<LazyPage><PatrouillesPage /></LazyPage>} handle={{ title: titre("/exploitation/patrouilles") }} />
+          <Route path="exploitation/main-courante" element={<LazyPage><MainCourantePage /></LazyPage>} handle={{ title: titre("/exploitation/main-courante") }} />
+          <Route path="exploitation/info-route" element={<LazyPage><InfoRoutePage /></LazyPage>} handle={{ title: titre("/exploitation/info-route") }} />
+          <Route path="teledetection" element={<LazyPage><TeledetectionPage /></LazyPage>} handle={{ title: titre("/teledetection") }} />
+          <Route path="projets-voirie" element={<LazyPage><ProjetsVoirieListePage /></LazyPage>} handle={{ title: titre("/projets-voirie") }} />
           <Route path="projets-voirie/echanges" element={<LazyPage><ProjetVoirieWorkflowPage /></LazyPage>} handle={{ title: "Échanges avec les concessionnaires" }} />
           <Route path="projets-voirie/parametres" element={<LazyPage><ProjetsVoirieParametresPage /></LazyPage>} handle={{ title: "Paramètres des projets de voirie" }} />
           <Route path="projets-voirie/tableau-de-bord" element={<LazyPage><ProjetsVoirieTableauBordPage /></LazyPage>} handle={{ title: "Tableau de bord des projets de voirie" }} />
           <Route path="projets-voirie/:id" element={<LazyPage><ProjetVoirieDetailPage /></LazyPage>} handle={{ title: "Projet de voirie" }} />
           <Route path="projets-voirie/:id/echanges" element={<LazyPage><ProjetVoirieWorkflowPage /></LazyPage>} handle={{ title: "Échanges avec les concessionnaires" }} />
-          <Route path="control-tower" element={<LazyPage><ControlTowerPage /></LazyPage>} handle={{ title: "Control Tower" }} />
-          <Route path="ordres-travaux" element={<LazyPage><OrdresTravauxPage /></LazyPage>} handle={{ title: "Ordres de travaux" }} />
-          <Route path="securite" element={<LazyPage><SecuritePage /></LazyPage>} handle={{ title: "Sécurité du compte" }} />
+          <Route path="control-tower" element={<LazyPage><ControlTowerPage /></LazyPage>} handle={{ title: titre("/control-tower") }} />
+          <Route path="ordres-travaux" element={<LazyPage><OrdresTravauxPage /></LazyPage>} handle={{ title: titre("/ordres-travaux") }} />
+          {/* Accueil du mode terrain : route AJOUTEE (chantier simplification de la navigation). Ouverte a tout compte connecte,
+              comme les ecrans de terrain vers lesquels elle mene ; chaque tuile suit la garde de sa propre route. */}
+          <Route path="terrain" element={<LazyPage><TerrainAccueilPage /></LazyPage>} handle={{ title: titre("/terrain") }} />
+          <Route path="securite" element={<LazyPage><SecuritePage /></LazyPage>} handle={{ title: titre("/securite") }} />
         </Route>
       </Route>
       <Route element={<ProtectedRoute roles={["ADMIN"]} />}>
         <Route element={<AppLayout />}>
-          <Route path="utilisateurs" element={<LazyPage><UsersPage /></LazyPage>} handle={{ title: "Utilisateurs" }} />
-          <Route path="administration" element={<LazyPage><AdministrationPage /></LazyPage>} handle={{ title: "Administration" }} />
+          <Route path="utilisateurs" element={<LazyPage><UsersPage /></LazyPage>} handle={{ title: titre("/utilisateurs") }} />
+          <Route path="administration" element={<LazyPage><AdministrationPage /></LazyPage>} handle={{ title: titre("/administration") }} />
         </Route>
       </Route>
       {/* Designation des validateurs : ADMIN ou compte portant `peutDeleguerValidation`,
           comme le serveur (delegations.controller.ts) et comme le lien du menu. */}
       <Route element={<ProtectedRoute roles={["ADMIN"]} ouvertAuxDelegants />}>
         <Route element={<AppLayout />}>
-          <Route path="gouvernance" element={<LazyPage><GouvernancePage /></LazyPage>} handle={{ title: "Désignation des validateurs" }} />
+          <Route path="gouvernance" element={<LazyPage><GouvernancePage /></LazyPage>} handle={{ title: titre("/gouvernance") }} />
         </Route>
       </Route>
       <Route element={<ProtectedRoute roles={["ADMIN", "GESTIONNAIRE"]} />}>
         <Route element={<AppLayout />}>
-          <Route path="inspections/missions" element={<LazyPage><MissionsPage /></LazyPage>} handle={{ title: "Missions terrain" }} />
-          <Route path="inspections/defauts/registre" element={<LazyPage><DefautsRegistrePage /></LazyPage>} handle={{ title: "Registre des défauts" }} />
-          <Route path="inspections/a-controler" element={<LazyPage><AControlerPage /></LazyPage>} handle={{ title: "Points à contrôler" }} />
-          <Route path="inspections/mises-a-jour" element={<LazyPage><MisesAJourTerrainPage /></LazyPage>} handle={{ title: "Mises à jour depuis un relevé" }} />
-          <Route path="inspections/defauts/validation" element={<LazyPage><DefautsValidationPage /></LazyPage>} handle={{ title: "Validation des relevés terrain" }} />
-          <Route path="inspections/conflits" element={<LazyPage><ConflitsSyncPage /></LazyPage>} handle={{ title: "Conflits de synchronisation" }} />
-          <Route path="inspections/defauts/catalogue" element={<LazyPage><CatalogueDefautsPage /></LazyPage>} handle={{ title: "Catalogue des défauts" }} />
-          <Route path="imports" element={<LazyPage><ImportsPage /></LazyPage>} handle={{ title: "Lots d'import" }} />
-          <Route path="veille/configuration" element={<LazyPage><VeilleConfigurationPage /></LazyPage>} handle={{ title: "Configuration de la veille" }} />
-          <Route path="administration/baremes" element={<LazyPage><BaremesPage /></LazyPage>} handle={{ title: "Barèmes de coût" }} />
-          <Route path="programmation/moteur" element={<LazyPage><MoteurProgrammationPage /></LazyPage>} handle={{ title: "Moteur de programmation" }} />
+          <Route path="inspections/missions" element={<LazyPage><MissionsPage /></LazyPage>} handle={{ title: titre("/inspections/missions") }} />
+          <Route path="inspections/defauts/registre" element={<LazyPage><DefautsRegistrePage /></LazyPage>} handle={{ title: titre("/inspections/defauts/registre") }} />
+          <Route path="inspections/a-controler" element={<LazyPage><AControlerPage /></LazyPage>} handle={{ title: titre("/inspections/a-controler") }} />
+          <Route path="inspections/mises-a-jour" element={<LazyPage><MisesAJourTerrainPage /></LazyPage>} handle={{ title: titre("/inspections/mises-a-jour") }} />
+          <Route path="inspections/defauts/validation" element={<LazyPage><DefautsValidationPage /></LazyPage>} handle={{ title: titre("/inspections/defauts/validation") }} />
+          <Route path="inspections/conflits" element={<LazyPage><ConflitsSyncPage /></LazyPage>} handle={{ title: titre("/inspections/conflits") }} />
+          <Route path="inspections/defauts/catalogue" element={<LazyPage><CatalogueDefautsPage /></LazyPage>} handle={{ title: titre("/inspections/defauts/catalogue") }} />
+          <Route path="imports" element={<LazyPage><ImportsPage /></LazyPage>} handle={{ title: titre("/imports") }} />
+          <Route path="veille/configuration" element={<LazyPage><VeilleConfigurationPage /></LazyPage>} handle={{ title: titre("/veille/configuration") }} />
+          <Route path="administration/baremes" element={<LazyPage><BaremesPage /></LazyPage>} handle={{ title: titre("/administration/baremes") }} />
+          <Route path="programmation/moteur" element={<LazyPage><MoteurProgrammationPage /></LazyPage>} handle={{ title: titre("/programmation/moteur") }} />
         </Route>
       </Route>
     </>

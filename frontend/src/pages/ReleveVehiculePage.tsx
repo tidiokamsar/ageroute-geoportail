@@ -122,7 +122,7 @@ export function ReleveVehiculePage() {
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="text-2xl font-semibold">Relevé en véhicule</h1>
+        <h1 className="text-2xl font-semibold">Importer une trace GPS</h1>
         <p className="mt-1 max-w-3xl text-sm text-gray-700">
           Cet écran analyse une trace GPS enregistrée par un téléphone pendant un trajet et la rattache au réseau routier.
         </p>

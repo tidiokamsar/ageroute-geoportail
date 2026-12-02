@@ -1,76 +1,130 @@
-import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, screen } from "@testing-library/react";
+import { violationsAccessibilite } from "../../test/accessibilite";
+import { liensActifs, rendreA } from "../../test/rendreMenu";
 
 /**
- * Menu lateral : ce que ces tests defendent.
- *   - une seule entree est active a la fois, meme quand l'adresse d'une entree est le PREFIXE de celle
- *     d'une autre (/veille et /veille/configuration) : sans cela, deux entrees paraissent actives ;
- *   - le groupe « Releve terrain » existe et porte les quatre outils de releve.
+ * Menu lateral (chantier « Simplification de la navigation »). Ce que ces tests defendent :
+ *   - une seule entree est active a la fois : l'ESPACE de la page, meme quand l'adresse d'une page est le prefixe de celle
+ *     d'une autre (/veille et /veille/configuration, /programmation et /programmation/moteur, /inspections/releve et
+ *     /inspections/releve/envoyes) ou que la page appartient a un autre espace que son prefixe (/inspections/a-controler) ;
+ *   - le menu tient en 7 espaces + le mode terrain + l'administration, avec icone et libelle ;
+ *   - repliable en barre d'icones, preference memorisee, libelle toujours present pour les lecteurs d'ecran ;
+ *   - Echap ferme le tiroir mobile ; axe ne releve aucune violation.
  */
 
 vi.mock("../../lib/auth", () => ({ useAuth: () => ({ user: { id: "u", role: "ADMIN", modulesAutorises: [] } }) }));
 
 import { Sidebar } from "./Sidebar";
 
-function rendreA(chemin: string) {
-  // Le tiroir embarque la recherche globale (commit 8682e71), qui interroge le serveur : il lui faut un client de requetes.
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[chemin]}><Sidebar open /></MemoryRouter></QueryClientProvider>);
-}
-const actifs = () => screen.getAllByRole("link").filter((l) => l.getAttribute("aria-current") === "page").map((l) => l.textContent);
+beforeEach(() => { try { window.localStorage.clear(); } catch { /* sans stockage */ } });
 
-describe("Sidebar : entree active", () => {
-  it("sur /veille/configuration, seule « Configuration de la veille » est active", () => {
-    rendreA("/veille/configuration");
-    expect(actifs()).toEqual(["Configuration de la veille"]);
+describe("Sidebar : une seule entree active, l'espace de la page", () => {
+  it.each([
+    ["/veille/configuration", "Administration"],
+    ["/veille", "Surveillance"],
+    ["/programmation/moteur", "Travaux et budget"],
+    ["/programmation", "Travaux et budget"],
+    ["/control-tower", "Accueil"],
+    ["/", "Accueil"],
+    ["/inspections/a-controler", "À valider"],
+    ["/inspections/defauts/validation", "À valider"],
+    ["/inspections", "Surveillance"],
+    ["/inspections/terrain/defauts", "Passer en mode terrain"],
+    ["/inspections/releve", "Passer en mode terrain"],
+    ["/terrain", "Passer en mode terrain"],
+    ["/geoportail", "Carte"],
+    ["/troncons/audit", "Patrimoine"],
+    ["/documents", "Rapports"],
+  ])("sur %s, seule « %s » est active", (chemin, espace) => {
+    rendreA(<Sidebar open />, chemin);
+    expect(liensActifs()).toEqual([espace]);
   });
-  it("sur /veille, seule « Cellule de veille » est active", () => {
-    rendreA("/veille");
-    expect(actifs()).toEqual(["Cellule de veille"]);
-  });
-  it("sur /inspections/terrain/defauts, seule « Défauts terrain » est active", () => {
-    rendreA("/inspections/terrain/defauts");
-    expect(actifs()).toEqual(["Défauts terrain"]);
-  });
-  it("sur /inspections/releve, seule « Relevé en véhicule » est active", () => {
-    rendreA("/inspections/releve");
-    expect(actifs()).toEqual(["Relevé en véhicule"]);
+
+  it("sur /alertes (cloche de l'en-tete) ou /securite (menu du compte), aucune entree du menu n'est active", () => {
+    const { unmount } = rendreA(<Sidebar open />, "/alertes");
+    expect(screen.getAllByRole("link").filter((l) => l.getAttribute("aria-current") === "page")).toHaveLength(0);
+    unmount();
+    rendreA(<Sidebar open />, "/securite");
+    expect(screen.getAllByRole("link").filter((l) => l.getAttribute("aria-current") === "page")).toHaveLength(0);
   });
 });
 
-describe("Sidebar : Moteur de programmation", () => {
-  it("figure dans Travaux pour ADMIN et GESTIONNAIRE, et sur son adresse seule « Moteur de programmation » est active (pas « Programmation »)", () => {
-    rendreA("/programmation/moteur");
-    expect(screen.getByRole("link", { name: "Moteur de programmation" })).toHaveAttribute("href", "/programmation/moteur");
-    expect(actifs()).toEqual(["Moteur de programmation"]);
+describe("Sidebar : les espaces", () => {
+  it("ADMIN : mode terrain en tete, les 7 espaces dans l'ordre, l'administration en bas ; plus d'entree « Alertes »", () => {
+    rendreA(<Sidebar open />);
+    const nav = screen.getByRole("navigation", { name: "Menu principal" });
+    const liens = Array.from(nav.querySelectorAll("a")).map((a) => a.textContent);
+    expect(liens).toEqual(["Passer en mode terrain", "Accueil", "Carte", "Patrimoine", "Travaux et budget", "Surveillance", "À valider", "Rapports"]);
+    expect(screen.getByRole("link", { name: "Administration" })).toHaveAttribute("href", "/utilisateurs");
+    expect(screen.queryByRole("link", { name: "Alertes" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Passer en mode terrain" })).toHaveAttribute("href", "/terrain");
   });
-  it("sur /programmation, seule « Programmation » est active", () => {
-    rendreA("/programmation");
-    expect(actifs()).toEqual(["Programmation"]);
+
+  it("chaque espace mene a son premier onglet, une route existante", () => {
+    rendreA(<Sidebar open />);
+    expect(screen.getByRole("link", { name: "Accueil" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "Carte" })).toHaveAttribute("href", "/geoportail");
+    expect(screen.getByRole("link", { name: "Patrimoine" })).toHaveAttribute("href", "/troncons");
+    expect(screen.getByRole("link", { name: "Travaux et budget" })).toHaveAttribute("href", "/chantiers");
+    expect(screen.getByRole("link", { name: "Surveillance" })).toHaveAttribute("href", "/inspections");
+    expect(screen.getByRole("link", { name: "À valider" })).toHaveAttribute("href", "/inspections/defauts/validation");
+    expect(screen.getByRole("link", { name: "Rapports" })).toHaveAttribute("href", "/rapports");
+  });
+
+  it("chaque entree porte une icone decorative (aria-hidden) et un libelle texte", () => {
+    rendreA(<Sidebar open />);
+    for (const lien of screen.getByRole("navigation", { name: "Menu principal" }).querySelectorAll("a")) {
+      expect(lien.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+      expect(lien.textContent?.trim()).not.toBe("");
+    }
+  });
+
+  it("le compteur d'un espace est annonce avec son sens, pas comme un chiffre nu", () => {
+    rendreA(<Sidebar open compteurs={{ "a-valider": { texte: "12", description: "12 éléments en attente" } }} />);
+    expect(screen.getByRole("link", { name: /À valider/ })).toHaveTextContent("12 12 éléments en attente");
   });
 });
 
-describe("Sidebar : groupe Releve terrain", () => {
-  it("regroupe le releve en vehicule et les trois ecrans de saisie terrain, avec leurs adresses", () => {
-    rendreA("/");
-    expect(screen.getByText("RELEVÉ TERRAIN")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Relevé en véhicule" })).toHaveAttribute("href", "/inspections/releve");
-    expect(screen.getByRole("link", { name: "Inspection terrain" })).toHaveAttribute("href", "/inspections/terrain");
-    expect(screen.getByRole("link", { name: "Défauts terrain" })).toHaveAttribute("href", "/inspections/terrain/defauts");
-    expect(screen.getByRole("link", { name: "Portions terrain" })).toHaveAttribute("href", "/inspections/terrain/portions");
+describe("Sidebar : repli en barre d'icones", () => {
+  it("se replie, garde un libelle accessible et une infobulle, et memorise la preference", () => {
+    const { unmount } = rendreA(<Sidebar />);
+    fireEvent.click(screen.getByRole("button", { name: "Réduire le menu" }));
+    expect(window.localStorage.getItem("bdri.menu.replie")).toBe("1");
+    const patrimoine = screen.getByRole("link", { name: "Patrimoine" });
+    expect(patrimoine).toHaveAttribute("title", "Patrimoine : Qu'est-ce qu'on possède ?");
+    expect(patrimoine.querySelector("span")?.className).toMatch(/md:sr-only/);
+    expect(screen.getByRole("complementary").className).toMatch(/md:w-16/);
+    unmount();
+    rendreA(<Sidebar />);
+    expect(screen.getByRole("button", { name: "Déplier le menu" })).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(screen.getByRole("button", { name: "Déplier le menu" }));
+    expect(window.localStorage.getItem("bdri.menu.replie")).toBe("0");
   });
-  it("« Défauts terrain » n'apparait plus en double dans le groupe Travaux", () => {
-    rendreA("/");
-    expect(screen.getAllByRole("link", { name: "Défauts terrain" })).toHaveLength(1);
+
+  it("sans stockage (navigation privee, stockage bloque), le menu s'ouvre deplie et rien ne casse", () => {
+    const lire = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("bloque"); });
+    const ecrire = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("bloque"); });
+    rendreA(<Sidebar />);
+    fireEvent.click(screen.getByRole("button", { name: "Réduire le menu" }));
+    expect(screen.getByRole("button", { name: "Déplier le menu" })).toBeInTheDocument();
+    lire.mockRestore();
+    ecrire.mockRestore();
   });
 });
 
-describe("Sidebar : Control Tower", () => {
-  it("figure dans le groupe Pilotage et s'active sur /control-tower", () => {
-    rendreA("/control-tower");
-    expect(screen.getByRole("link", { name: "Control Tower" })).toHaveAttribute("href", "/control-tower");
-    expect(actifs()).toEqual(["Control Tower"]);
+describe("Sidebar : tiroir mobile et accessibilite", () => {
+  it("Echap ferme le tiroir", () => {
+    const fermer = vi.fn();
+    rendreA(<Sidebar open onClose={fermer} />);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(fermer).toHaveBeenCalledTimes(1);
+  });
+
+  it("passe axe (deplie et replie)", async () => {
+    const { container } = rendreA(<Sidebar open />, "/veille");
+    expect(await violationsAccessibilite(container)).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Réduire le menu" }));
+    expect(await violationsAccessibilite(container)).toEqual([]);
   });
 });
