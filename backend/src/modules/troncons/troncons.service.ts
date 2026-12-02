@@ -67,6 +67,11 @@ export interface TronconListParams extends ListParams {
   region?: string;
   etat?: string;
   classe?: string;
+  /** Corridor entre deux points (latA,lonA,latB,lonB en degres) : garde les troncons
+   *  dans la bande du segment droit A->B (meme geometrie que /itineraire, tampon
+   *  20 km) PLUS tous ceux des routes RN/RR qui touchent cette bande — c'est LA ROUTE
+   *  qui est suivie, coudes compris (coude RN22 a 45 km de la ligne droite, 04/11). */
+  corridor?: { latA: number; lonA: number; latB: number; lonB: number; rayonM?: number };
   revetement?: string;
   /** « non_renseigne » : PK 0 -> 0, la facon dont l'absence a ete saisie (les colonnes sont obligatoires). */
   pk?: "non_renseigne" | "renseigne";
@@ -130,6 +135,40 @@ async function whereListe(params: TronconListParams): Promise<Record<string, unk
   if (params.geometrie) {
     const ids = await idsSansGeometrie();
     et.push(params.geometrie === "absente" ? { id: { in: ids } } : { id: { notIn: ids } });
+  }
+  if (params.corridor) {
+    const { latA, lonA, latB, lonB, rayonM = 20_000 } = params.corridor;
+    // DEUX PASSES (04/11 : « un troncon manque » — la RN22 fait un coude a 45 km de la
+    // ligne droite Sangaredi->Telemele, hors de toute bande raisonnable).
+    //
+    // PASSE 1 : quelles ROUTES composent le corridor ? Les troncons classes (RN/RR)
+    // qui touchent la bande du segment droit donnent leurs noms — « RN22 », etc.
+    const routes = await prisma.$queryRaw<{ nom: string }[]>`
+      WITH ligne AS (SELECT ST_MakeLine(
+        ST_SetSRID(ST_MakePoint(${lonA}, ${latA}), 4326),
+        ST_SetSRID(ST_MakePoint(${lonB}, ${latB}), 4326)) AS g)
+      SELECT DISTINCT t.nom FROM troncons t, ligne
+      WHERE t."deletedAt" IS NULL AND t.geom IS NOT NULL
+        AND t.classe IN ('RN', 'RR')
+        AND ST_DWithin(t.geom::geography, ligne.g::geography, ${rayonM})`;
+    const noms = routes.map((r) => r.nom);
+    //
+    // PASSE 2 : tout troncon actif qui appartient a l'une de ces routes (par son nom)
+    // OU qui reste dans la bande. Le coude de la route est donc inclus : ce qui est
+    // suivi est LA ROUTE, pas la geometrie du tampon. Le nom est compare en parametre
+    // lie, jamais interpole. Sans route classée dans la bande, le IN rend faux et le
+    // filtre retombe sur la bande seule — un corridor rural n'est jamais vide à tort.
+    // DISTINCT : un tronçon de la bande ne doit pas revenir une fois par route trouvée.
+    const ids = await prisma.$queryRaw<{ id: string }[]>`
+      WITH ligne AS (SELECT ST_MakeLine(
+        ST_SetSRID(ST_MakePoint(${lonA}, ${latA}), 4326),
+        ST_SetSRID(ST_MakePoint(${lonB}, ${latB}), 4326)) AS g),
+      routes AS (SELECT unnest(${noms}::text[]) AS nom)
+      SELECT DISTINCT t.id::text AS id FROM troncons t, ligne
+      WHERE t."deletedAt" IS NULL AND t.geom IS NOT NULL
+        AND (t.nom IN (SELECT nom FROM routes)
+             OR ST_DWithin(t.geom::geography, ligne.g::geography, ${rayonM}))`;
+    where.id = { in: ids.map((r) => r.id) };
   }
   // Par AND et non par OR : `where.OR` porte deja la recherche texte, et fusionner
   // les deux listes rendrait toute la voirie des qu'un utilisateur tape un caractere.
