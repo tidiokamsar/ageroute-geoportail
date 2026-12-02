@@ -96,4 +96,28 @@ describe("TronconsPage", () => {
     await screen.findByText("Coyah Kindia");
     expect(await violationsAccessibilite(container)).toEqual([]);
   }, 30_000);
+
+  describe("route entre deux villes (corridor)", () => {
+    it("deux villes : les quatre coordonnees partent au serveur, badge « Corridor 2 villes »", async () => {
+      rendre("/troncons?latA=11.29&lonA=-13.49&latB=11.11&lonB=-13.18&villeA=1&villeB=1");
+      await screen.findByText("Coyah Kindia");
+      await waitFor(() => expect(derniereListe()).toMatchObject({ "corridor[latA]": "11.29", "corridor[lonA]": "-13.49", "corridor[latB]": "11.11", "corridor[lonB]": "-13.18" }));
+      expect(screen.getByText("Corridor 2 villes — route suivie")).toBeInTheDocument();
+    });
+
+    it("une seule ville : A seul part au serveur, badge « Autour d'une ville »", async () => {
+      rendre("/troncons?latA=11.29&lonA=-13.49&villeA=1");
+      await screen.findByText("Coyah Kindia");
+      await waitFor(() => expect(derniereListe()).toMatchObject({ "corridor[latA]": "11.29", "corridor[lonA]": "-13.49" }));
+      expect(derniereListe()).not.toHaveProperty("corridor[latB]");
+      expect(screen.getByText("Autour d'une ville — 20 km")).toBeInTheDocument();
+    });
+
+    it("coordonnees illisibles : ni filtre ni badge (le serveur les ignorerait)", async () => {
+      rendre("/troncons?latA=abc&lonA=-13.49");
+      await screen.findByText("Coyah Kindia");
+      expect(derniereListe()).not.toHaveProperty("corridor[latA]");
+      expect(screen.queryByText(/Corridor 2 villes|Autour d'une ville/)).not.toBeInTheDocument();
+    });
+  });
 });

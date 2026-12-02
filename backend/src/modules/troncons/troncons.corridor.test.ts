@@ -41,8 +41,18 @@ describe("le corridor de la liste des troncons arrive au service", () => {
     expect(recu.params?.corridor).toEqual({ latA: 11.29, lonA: -13.49, latB: 11.11, lonB: -13.18 });
   });
 
-  it("corridor a moitie defini : ignore, la liste n'est pas filtree", async () => {
+  it("une seule ville (A seul) : autour de cette ville, B = A", async () => {
     await request(app()).get("/api/troncons?corridor%5BlatA%5D=11.29&corridor%5BlonA%5D=-13.49");
+    expect(recu.params?.corridor).toEqual({ latA: 11.29, lonA: -13.49, latB: 11.29, lonB: -13.49 });
+  });
+
+  it("B a moitie defini : ignore, la liste n'est pas filtree", async () => {
+    await request(app()).get("/api/troncons?corridor%5BlatA%5D=11.29&corridor%5BlonA%5D=-13.49&corridor%5BlatB%5D=11.11");
+    expect(recu.params?.corridor).toBeUndefined();
+  });
+
+  it("A absent : ignore", async () => {
+    await request(app()).get("/api/troncons?corridor%5BlatB%5D=11.11&corridor%5BlonB%5D=-13.18");
     expect(recu.params?.corridor).toBeUndefined();
   });
 

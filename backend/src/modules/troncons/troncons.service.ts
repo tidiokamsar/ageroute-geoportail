@@ -67,10 +67,8 @@ export interface TronconListParams extends ListParams {
   region?: string;
   etat?: string;
   classe?: string;
-  /** Corridor entre deux points (latA,lonA,latB,lonB en degres) : garde les troncons
-   *  dans la bande du segment droit A->B (meme geometrie que /itineraire, tampon
-   *  20 km) PLUS tous ceux des routes RN/RR qui touchent cette bande — c'est LA ROUTE
-   *  qui est suivie, coudes compris (coude RN22 a 45 km de la ligne droite, 04/11). */
+  /** Corridor entre deux points (latA,lonA,latB,lonB en degres), voir `idsCorridor` : bande de 20 km autour du segment,
+   *  plus les routes RN/RR qui la touchent, suivies entre les deux villes (coudes compris). A = B : autour d'une ville. */
   corridor?: { latA: number; lonA: number; latB: number; lonB: number; rayonM?: number };
   revetement?: string;
   /** « non_renseigne » : PK 0 -> 0, la facon dont l'absence a ete saisie (les colonnes sont obligatoires). */
@@ -108,6 +106,44 @@ async function idsSansGeometrie(): Promise<string[]> {
   return lignes.map((l) => l.id);
 }
 
+/**
+ * Filtre « route entre deux villes » (corridor A -> B), en UNE requete SQL bornee.
+ *
+ * - Bande : tout troncon a moins de `rayonM` (20 km) du SEGMENT A -> B (pas de la droite infinie : rien au-dela des villes).
+ * - Route suivie : les routes nationales et regionales (RN/RR) qui touchent cette bande donnent leurs noms ; leurs troncons
+ *   sont gardes jusqu'a une bande plus large (`rayonRouteM` : 60 km, ou la moitie de la distance A-B si elle est plus grande).
+ *   Le coude d'une route (RN22 a 45 km de la ligne droite Sangaredi -> Telemele, 04/11) reste donc dans le corridor, mais la
+ *   meme route a l'autre bout du pays n'y entre plus (revue du 02/12 : toute la RN1 revenait pour Conakry -> Coyah).
+ * - Une seule ville (A = B) : la bande seule, aucune route suivie (« autour d'une ville »).
+ * - Le perimetre de la liste est respecte DANS la requete (reseau classe par defaut) : la voirie promue n'est plus ramassee
+ *   pour etre ecartee ensuite. Les troncons supprimes ne sont pas exclus ici : la liste applique deja `deletedAt` selon la
+ *   vue (actifs ou archives).
+ * - Plafond : au-dela de PLAFOND_CORRIDOR identifiants, 422 explicite plutot qu'une requete geante.
+ * Toutes les valeurs sont des parametres lies ; la clause de perimetre est une constante du code.
+ */
+const PLAFOND_CORRIDOR = 20_000;
+async function idsCorridor(c: NonNullable<TronconListParams["corridor"]>, perimetre: PerimetreTroncons): Promise<string[]> {
+  const rayonM = c.rayonM ?? 20_000;
+  const perimetreSql = perimetre === "tout" ? Prisma.empty : Prisma.sql`AND ${Prisma.raw(clauseSqlReseauClasse('t."sourceReference"'))}`;
+  const lignes = await prisma.$queryRaw<{ id: string }[]>`
+    WITH a AS (SELECT ST_SetSRID(ST_MakePoint(${c.lonA}, ${c.latA}), 4326)::geography AS g),
+         b AS (SELECT ST_SetSRID(ST_MakePoint(${c.lonB}, ${c.latB}), 4326)::geography AS g),
+         seg AS (SELECT ST_MakeLine((SELECT g FROM a)::geometry, (SELECT g FROM b)::geometry)::geography AS g,
+                        ST_Distance((SELECT g FROM a), (SELECT g FROM b)) AS longueur),
+         routes AS (
+           SELECT DISTINCT t.nom FROM troncons t, seg
+           WHERE seg.longueur >= 1 AND t."deletedAt" IS NULL AND t.geom IS NOT NULL AND t.classe IN ('RN', 'RR')
+             AND ST_DWithin(t.geom::geography, seg.g, ${rayonM}))
+    SELECT DISTINCT t.id::text AS id FROM troncons t, seg
+    WHERE t.geom IS NOT NULL ${perimetreSql}
+      AND (ST_DWithin(t.geom::geography, seg.g, ${rayonM})
+           OR (t.nom IN (SELECT nom FROM routes)
+               AND ST_DWithin(t.geom::geography, seg.g, GREATEST(${rayonM} * 3, seg.longueur / 2))))
+    LIMIT ${PLAFOND_CORRIDOR + 1}`;
+  if (lignes.length > PLAFOND_CORRIDOR) throw new ApiError(422, "Corridor trop large : restreignez d'abord par région ou par classe de route.");
+  return lignes.map((l) => l.id);
+}
+
 /** Un PK cherche : « 12,5 » ou « 12.5 ». Le texte reste cherche dans le code et le nom. */
 export function pkCherche(search: string): number | null {
   const t = search.trim();
@@ -136,40 +172,7 @@ async function whereListe(params: TronconListParams): Promise<Record<string, unk
     const ids = await idsSansGeometrie();
     et.push(params.geometrie === "absente" ? { id: { in: ids } } : { id: { notIn: ids } });
   }
-  if (params.corridor) {
-    const { latA, lonA, latB, lonB, rayonM = 20_000 } = params.corridor;
-    // DEUX PASSES (04/11 : « un troncon manque » — la RN22 fait un coude a 45 km de la
-    // ligne droite Sangaredi->Telemele, hors de toute bande raisonnable).
-    //
-    // PASSE 1 : quelles ROUTES composent le corridor ? Les troncons classes (RN/RR)
-    // qui touchent la bande du segment droit donnent leurs noms — « RN22 », etc.
-    const routes = await prisma.$queryRaw<{ nom: string }[]>`
-      WITH ligne AS (SELECT ST_MakeLine(
-        ST_SetSRID(ST_MakePoint(${lonA}, ${latA}), 4326),
-        ST_SetSRID(ST_MakePoint(${lonB}, ${latB}), 4326)) AS g)
-      SELECT DISTINCT t.nom FROM troncons t, ligne
-      WHERE t."deletedAt" IS NULL AND t.geom IS NOT NULL
-        AND t.classe IN ('RN', 'RR')
-        AND ST_DWithin(t.geom::geography, ligne.g::geography, ${rayonM})`;
-    const noms = routes.map((r) => r.nom);
-    //
-    // PASSE 2 : tout troncon actif qui appartient a l'une de ces routes (par son nom)
-    // OU qui reste dans la bande. Le coude de la route est donc inclus : ce qui est
-    // suivi est LA ROUTE, pas la geometrie du tampon. Le nom est compare en parametre
-    // lie, jamais interpole. Sans route classée dans la bande, le IN rend faux et le
-    // filtre retombe sur la bande seule — un corridor rural n'est jamais vide à tort.
-    // DISTINCT : un tronçon de la bande ne doit pas revenir une fois par route trouvée.
-    const ids = await prisma.$queryRaw<{ id: string }[]>`
-      WITH ligne AS (SELECT ST_MakeLine(
-        ST_SetSRID(ST_MakePoint(${lonA}, ${latA}), 4326),
-        ST_SetSRID(ST_MakePoint(${lonB}, ${latB}), 4326)) AS g),
-      routes AS (SELECT unnest(${noms}::text[]) AS nom)
-      SELECT DISTINCT t.id::text AS id FROM troncons t, ligne
-      WHERE t."deletedAt" IS NULL AND t.geom IS NOT NULL
-        AND (t.nom IN (SELECT nom FROM routes)
-             OR ST_DWithin(t.geom::geography, ligne.g::geography, ${rayonM}))`;
-    where.id = { in: ids.map((r) => r.id) };
-  }
+  if (params.corridor) where.id = { in: await idsCorridor(params.corridor, params.perimetre ?? "reference") };
   // Par AND et non par OR : `where.OR` porte deja la recherche texte, et fusionner
   // les deux listes rendrait toute la voirie des qu'un utilisateur tape un caractere.
   if ((params.perimetre ?? "reference") !== "tout") et.push(RESEAU_CLASSE);

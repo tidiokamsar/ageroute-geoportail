@@ -32,16 +32,16 @@ const sql = (q: string, ...a: unknown[]) => prisma.$executeRawUnsafe(q, ...a);
 const A = { lat: 11.0, lon: -13.0 };
 const B = { lat: 11.0, lon: -12.0 };
 
-async function troncon(code: string, nom: string, classe: string, wkt: string, supprime = false) {
+async function troncon(code: string, nom: string, classe: string, wkt: string, supprime = false, sourceReference: string | null = null) {
   await sql(
-    `INSERT INTO troncons (id, code, nom, classe, "regionId", "longueurKm", revetement, "pkDebut", "pkFin", geom, "deletedAt", "updatedAt")
+    `INSERT INTO troncons (id, code, nom, classe, "regionId", "longueurKm", revetement, "pkDebut", "pkFin", geom, "deletedAt", "sourceReference", "updatedAt")
      VALUES ($1, $1, $2, $3::"ClasseRoute", (SELECT id FROM regions WHERE nom = 'Region banc corridor'), 10, 'BITUME', 0, 10,
-             ST_SetSRID(ST_GeomFromText($4), 4326), $5, now())`,
-    code, nom, classe, wkt, supprime ? new Date() : null);
+             ST_SetSRID(ST_GeomFromText($4), 4326), $5, $6, now())`,
+    code, nom, classe, wkt, supprime ? new Date() : null, sourceReference);
 }
 
-async function codes(corridor: { latA: number; lonA: number; latB: number; lonB: number }): Promise<string[]> {
-  const r = await tronconsService.list({ corridor, perimetre: "tout", page: 1, pageSize: 100 });
+async function codes(corridor: { latA: number; lonA: number; latB: number; lonB: number }, autres: Record<string, unknown> = {}): Promise<string[]> {
+  const r = await tronconsService.list({ corridor, page: 1, pageSize: 100, ...autres });
   return (r.data as { code: string }[]).map((t) => t.code).sort();
 }
 
@@ -57,8 +57,18 @@ async function main() {
   // Une piste dans la bande : rendue par la bande (passe 2), sans faire entrer sa route (non classee RN/RR).
   await troncon("C-PISTE-BANDE", "PISTE-LOCALE", "PISTE", "LINESTRING(-12.3 11.05, -12.2 11.06)");
   await troncon("C-PISTE-LOIN", "PISTE-LOCALE", "PISTE", "LINESTRING(-12.3 12.5, -12.2 12.5)");
+  // La meme route nationale tres loin a l'est (~200 km au-dela de B) : hors du corridor entre les deux villes.
+  await troncon("C-RN-AUTRE-BOUT", "RN-BANC", "RN", "LINESTRING(-10.2 11.0, -10.0 11.0)");
+  // Une voie de la voirie promue dans la bande : hors du reseau classe, rendue seulement avec perimetre=tout.
+  await troncon("C-VOIRIE-BANDE", "Rue synthetique", "NON_CLASSEE", "LINESTRING(-12.8 11.03, -12.79 11.04)", false, "voirie_locale:banc-1");
 
   const c1 = await codes({ latA: A.lat, lonA: A.lon, latB: B.lat, lonB: B.lon });
+  verifier("la meme route a l'autre bout du pays n'entre pas dans le corridor entre les deux villes", !c1.includes("C-RN-AUTRE-BOUT"), c1);
+  verifier("par defaut (reseau classe), la voirie promue de la bande n'est pas rendue", !c1.includes("C-VOIRIE-BANDE"), c1);
+  const cTout = await codes({ latA: A.lat, lonA: A.lon, latB: B.lat, lonB: B.lon }, { perimetre: "tout" });
+  verifier("perimetre=tout : la voirie promue de la bande est rendue", cTout.includes("C-VOIRIE-BANDE"), cTout);
+  const cArch = await codes({ latA: A.lat, lonA: A.lon, latB: B.lat, lonB: B.lon }, { archived: true });
+  verifier("vue Archives : le troncon supprime du corridor est rendu, et lui seul", JSON.stringify(cArch) === JSON.stringify(["C-RN-SUPPRIME"]), cArch);
   verifier("la bande rend le troncon de la route nationale et la piste qui la touchent", c1.includes("C-RN-BANDE") && c1.includes("C-PISTE-BANDE"), c1);
   verifier("la ROUTE est suivie : son coude a 55 km de la ligne droite est rendu", c1.includes("C-RN-COUDE"), c1);
   verifier("une route regionale qui ne touche pas la bande n'est pas rendue", !c1.includes("C-RR-LOIN"), c1);
@@ -77,7 +87,11 @@ async function main() {
   verifier("zone sans troncon : liste vide", c3.length === 0, c3);
 
   // Le filtre se combine aux autres : classe RN seulement.
-  const r4 = await tronconsService.list({ corridor: { latA: A.lat, lonA: A.lon, latB: B.lat, lonB: B.lon }, classe: "RN", perimetre: "tout", page: 1, pageSize: 100 });
+  // Une seule ville (A = B, pres du debut de RN-BANC) : la bande de 20 km seule, aucune route suivie (le coude n'y est pas).
+  const c5 = await codes({ latA: 11.0, lonA: -12.8, latB: 11.0, lonB: -12.8 });
+  verifier("une seule ville : la bande seule, la route n'est pas suivie", JSON.stringify(c5) === JSON.stringify(["C-RN-BANDE"]), c5);
+
+  const r4 = await tronconsService.list({ corridor: { latA: A.lat, lonA: A.lon, latB: B.lat, lonB: B.lon }, classe: "RN", page: 1, pageSize: 100 });
   const c4 = (r4.data as { code: string }[]).map((t) => t.code).sort();
   verifier("combine a un filtre de classe : seulement les troncons RN du corridor", JSON.stringify(c4) === JSON.stringify(["C-RN-BANDE", "C-RN-COUDE"]), c4);
   conclure();

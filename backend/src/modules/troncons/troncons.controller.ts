@@ -16,8 +16,8 @@ const filtresTroncons = z.object({
  * (notation a crochets d'axios). L'analyseur de requete d'Express 4 (`qs`, mode « extended ») en fait un OBJET
  * `req.query.corridor = { latA, lonA, ... }` : la cle plate `req.query["corridor[latA]"]` n'existe pas, et un corridor lu
  * ainsi n'etait jamais applique. Les deux formes sont lues (la plate reste possible si l'analyseur change).
- * Les quatre nombres sont exiges ensemble et dans leurs bornes : un corridor a moitie defini ou hors bornes est ignore,
- * jamais devine.
+ * A est obligatoire ; B absent tout entier vaut une seule ville (B = A, « autour d'une ville ») ; un B a moitie defini ou une
+ * coordonnee hors bornes rend le corridor ignore, jamais devine.
  */
 export function lireCorridor(query: Request["query"]): { latA: number; lonA: number; latB: number; lonB: number } | undefined {
   const objet = query.corridor !== null && typeof query.corridor === "object" && !Array.isArray(query.corridor)
@@ -27,10 +27,13 @@ export function lireCorridor(query: Request["query"]): { latA: number; lonA: num
     const v = Array.isArray(brut) ? brut[0] : brut;
     return typeof v === "string" && v.trim() !== "" ? Number(v) : Number.NaN;
   };
-  const c = { latA: lire("latA"), lonA: lire("lonA"), latB: lire("latB"), lonB: lire("lonB") };
   const latOk = (n: number) => Number.isFinite(n) && n >= -90 && n <= 90;
   const lonOk = (n: number) => Number.isFinite(n) && n >= -180 && n <= 180;
-  return latOk(c.latA) && lonOk(c.lonA) && latOk(c.latB) && lonOk(c.lonB) ? c : undefined;
+  const latA = lire("latA"), lonA = lire("lonA"), latB = lire("latB"), lonB = lire("lonB");
+  if (!latOk(latA) || !lonOk(lonA)) return undefined;
+  // Une seule ville (B absent tout entier) : « autour d'une ville », B = A. Un B a moitie defini est ignore, pas devine.
+  if (Number.isNaN(latB) && Number.isNaN(lonB)) return { latA, lonA, latB: latA, lonB: lonA };
+  return latOk(latB) && lonOk(lonB) ? { latA, lonA, latB, lonB } : undefined;
 }
 
 /** Les filtres de la liste, lus une fois : la liste et l'export recoivent les memes. */

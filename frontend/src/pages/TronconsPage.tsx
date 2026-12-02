@@ -133,8 +133,11 @@ export function TronconsPage() {
   const changer = (k: (typeof FILTRES)[number]) => (v: string) =>
     setParams((p) => { const n = new URLSearchParams(p); if (v) n.set(k, v); else n.delete(k); return n; }, { replace: true });
   const filtresActifs = FILTRES.some((k) => params.get(k)) || params.get("latA") !== null;
-  const corridorFiltre = params.get("latA") && params.get("lonA") && params.get("latB") && params.get("lonB")
-    ? { latA: params.get("latA")!, lonA: params.get("lonA")!, latB: params.get("latB")!, lonB: params.get("lonB")! }
+  // A seul : autour d'une ville (le serveur prend B = A). A et B : corridor entre deux villes. Des coordonnees illisibles ne
+  // produisent ni filtre ni badge : le serveur les ignorerait, la page ne doit pas annoncer un filtre qui n'agit pas.
+  const nombre = (k: string) => { const v = params.get(k); return v !== null && v.trim() !== "" && Number.isFinite(Number(v)) ? v : null; };
+  const corridorFiltre = nombre("latA") && nombre("lonA")
+    ? { latA: nombre("latA")!, lonA: nombre("lonA")!, ...(nombre("latB") && nombre("lonB") ? { latB: nombre("latB")!, lonB: nombre("lonB")! } : {}) }
     : null;
   const appliquerCorridor = (f: { a: { lat: number; lon: number }; b?: { lat: number; lon: number } } | null) =>
     setParams((p) => {
@@ -258,7 +261,7 @@ export function TronconsPage() {
         ...Object.fromEntries(FILTRES.map((k) => [k, filtre(k) || undefined])),
         ...(corridorFiltre
           ? { "corridor[latA]": corridorFiltre.latA, "corridor[lonA]": corridorFiltre.lonA,
-              "corridor[latB]": corridorFiltre.latB, "corridor[lonB]": corridorFiltre.lonB }
+              ...("latB" in corridorFiltre ? { "corridor[latB]": corridorFiltre.latB, "corridor[lonB]": corridorFiltre.lonB } : {}) }
           : {}),
       }}
       onRowsLoaded={setPageRows}
@@ -275,12 +278,13 @@ export function TronconsPage() {
         <>
           <div className="flex items-center gap-2">
             {/* Corridor entre deux villes (besoin du 23/10, decide pilote RN1 le 03/11) :
-                « de Sangaredi a Telemele » liste TOUS les troncons de la route entre les
-                deux — le filtre vit dans l'URL comme les autres, donc partageable. */}
+                « de Sangaredi a Telemele » liste les troncons de la route entre les deux,
+                coudes compris (serveur : idsCorridor) ; une seule ville : 20 km autour.
+                Le filtre vit dans l'URL comme les autres, donc partageable. */}
             <RechercheVille compact onAppliquer={appliquerCorridor} />
             {corridorFiltre && (
               <span className="inline-flex items-center gap-1 rounded-full bg-navy px-2.5 py-1 text-xs font-medium text-white">
-                {params.get("villeB") ? "Corridor 2 villes" : "Autour d'une ville"} — 20 km
+                {"latB" in corridorFiltre ? "Corridor 2 villes — route suivie" : "Autour d'une ville — 20 km"}
               </span>
             )}
           </div>
