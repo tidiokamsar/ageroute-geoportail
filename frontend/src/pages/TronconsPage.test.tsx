@@ -113,6 +113,13 @@ describe("TronconsPage", () => {
       expect(screen.getByText("Autour d'une ville — 20 km")).toBeInTheDocument();
     });
 
+    it("coordonnees hors bornes : ni filtre ni badge", async () => {
+      rendre("/troncons?latA=95&lonA=-13.49");
+      await screen.findByText("Coyah Kindia");
+      expect(derniereListe()).not.toHaveProperty("corridor[latA]");
+      expect(screen.queryByText(/Corridor 2 villes|Autour d'une ville/)).not.toBeInTheDocument();
+    });
+
     it("coordonnees illisibles : ni filtre ni badge (le serveur les ignorerait)", async () => {
       rendre("/troncons?latA=abc&lonA=-13.49");
       await screen.findByText("Coyah Kindia");

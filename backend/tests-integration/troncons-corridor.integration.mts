@@ -59,11 +59,14 @@ async function main() {
   await troncon("C-PISTE-LOIN", "PISTE-LOCALE", "PISTE", "LINESTRING(-12.3 12.5, -12.2 12.5)");
   // La meme route nationale tres loin a l'est (~200 km au-dela de B) : hors du corridor entre les deux villes.
   await troncon("C-RN-AUTRE-BOUT", "RN-BANC", "RN", "LINESTRING(-10.2 11.0, -10.0 11.0)");
+  // La meme route qui continue 55 km au-dela de B : hors du corridor (l'ellipse ne depasse les villes que de 20 km).
+  await troncon("C-RN-APRES-B", "RN-BANC", "RN", "LINESTRING(-11.5 11.0, -11.45 11.0)");
   // Une voie de la voirie promue dans la bande : hors du reseau classe, rendue seulement avec perimetre=tout.
   await troncon("C-VOIRIE-BANDE", "Rue synthetique", "NON_CLASSEE", "LINESTRING(-12.8 11.03, -12.79 11.04)", false, "voirie_locale:banc-1");
 
   const c1 = await codes({ latA: A.lat, lonA: A.lon, latB: B.lat, lonB: B.lon });
   verifier("la meme route a l'autre bout du pays n'entre pas dans le corridor entre les deux villes", !c1.includes("C-RN-AUTRE-BOUT"), c1);
+  verifier("la meme route 55 km au-dela de la ville d'arrivee n'entre pas dans le corridor", !c1.includes("C-RN-APRES-B"), c1);
   verifier("par defaut (reseau classe), la voirie promue de la bande n'est pas rendue", !c1.includes("C-VOIRIE-BANDE"), c1);
   const cTout = await codes({ latA: A.lat, lonA: A.lon, latB: B.lat, lonB: B.lon }, { perimetre: "tout" });
   verifier("perimetre=tout : la voirie promue de la bande est rendue", cTout.includes("C-VOIRIE-BANDE"), cTout);

@@ -111,9 +111,10 @@ async function idsSansGeometrie(): Promise<string[]> {
  *
  * - Bande : tout troncon a moins de `rayonM` (20 km) du SEGMENT A -> B (pas de la droite infinie : rien au-dela des villes).
  * - Route suivie : les routes nationales et regionales (RN/RR) qui touchent cette bande donnent leurs noms ; leurs troncons
- *   sont gardes jusqu'a une bande plus large (`rayonRouteM` : 60 km, ou la moitie de la distance A-B si elle est plus grande).
- *   Le coude d'une route (RN22 a 45 km de la ligne droite Sangaredi -> Telemele, 04/11) reste donc dans le corridor, mais la
- *   meme route a l'autre bout du pays n'y entre plus (revue du 02/12 : toute la RN1 revenait pour Conakry -> Coyah).
+ *   sont gardes dans l'ELLIPSE dont les deux villes sont les foyers : distance a A + distance a B <= longueur A-B + 2 x 20 km.
+ *   L'ellipse ne depasse chaque ville que de 20 km, mais s'elargit au milieu du trajet (51 km pour 109 km de trajet) : le coude
+ *   d'une route (RN22 a 45 km de la ligne droite Sangaredi -> Telemele, 04/11) reste dans le corridor, et la meme route au-dela
+ *   des villes n'y entre plus (revues du 02/12 : toute la RN1 revenait pour Conakry -> Coyah, puis 60 km au-dela des villes).
  * - Une seule ville (A = B) : la bande seule, aucune route suivie (« autour d'une ville »).
  * - Le perimetre de la liste est respecte DANS la requete (reseau classe par defaut) : la voirie promue n'est plus ramassee
  *   pour etre ecartee ensuite. Les troncons supprimes ne sont pas exclus ici : la liste applique deja `deletedAt` selon la
@@ -134,11 +135,11 @@ async function idsCorridor(c: NonNullable<TronconListParams["corridor"]>, perime
            SELECT DISTINCT t.nom FROM troncons t, seg
            WHERE seg.longueur >= 1 AND t."deletedAt" IS NULL AND t.geom IS NOT NULL AND t.classe IN ('RN', 'RR')
              AND ST_DWithin(t.geom::geography, seg.g, ${rayonM}))
-    SELECT DISTINCT t.id::text AS id FROM troncons t, seg
+    SELECT DISTINCT t.id::text AS id FROM troncons t, seg, a, b
     WHERE t.geom IS NOT NULL ${perimetreSql}
       AND (ST_DWithin(t.geom::geography, seg.g, ${rayonM})
            OR (t.nom IN (SELECT nom FROM routes)
-               AND ST_DWithin(t.geom::geography, seg.g, GREATEST(${rayonM} * 3, seg.longueur / 2))))
+               AND ST_Distance(t.geom::geography, a.g) + ST_Distance(t.geom::geography, b.g) <= seg.longueur + 2 * ${rayonM}))
     LIMIT ${PLAFOND_CORRIDOR + 1}`;
   if (lignes.length > PLAFOND_CORRIDOR) throw new ApiError(422, "Corridor trop large : restreignez d'abord par région ou par classe de route.");
   return lignes.map((l) => l.id);

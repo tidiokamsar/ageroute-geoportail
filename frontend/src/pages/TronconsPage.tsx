@@ -135,7 +135,11 @@ export function TronconsPage() {
   const filtresActifs = FILTRES.some((k) => params.get(k)) || params.get("latA") !== null;
   // A seul : autour d'une ville (le serveur prend B = A). A et B : corridor entre deux villes. Des coordonnees illisibles ne
   // produisent ni filtre ni badge : le serveur les ignorerait, la page ne doit pas annoncer un filtre qui n'agit pas.
-  const nombre = (k: string) => { const v = params.get(k); return v !== null && v.trim() !== "" && Number.isFinite(Number(v)) ? v : null; };
+  const nombre = (k: string) => {
+    const v = params.get(k);
+    const borne = k.startsWith("lat") ? 90 : 180;
+    return v !== null && v.trim() !== "" && Number.isFinite(Number(v)) && Math.abs(Number(v)) <= borne ? v : null;
+  };
   const corridorFiltre = nombre("latA") && nombre("lonA")
     ? { latA: nombre("latA")!, lonA: nombre("lonA")!, ...(nombre("latB") && nombre("lonB") ? { latB: nombre("latB")!, lonB: nombre("lonB")! } : {}) }
     : null;
