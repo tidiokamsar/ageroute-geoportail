@@ -11,19 +11,33 @@ const filtresTroncons = z.object({
   geometrie: z.enum(["absente", "presente"]).optional(),
 });
 
+/**
+ * Corridor entre deux villes. Le client envoie corridor[latA]=..&corridor[lonA]=..&corridor[latB]=..&corridor[lonB]=..
+ * (notation a crochets d'axios). L'analyseur de requete d'Express 4 (`qs`, mode « extended ») en fait un OBJET
+ * `req.query.corridor = { latA, lonA, ... }` : la cle plate `req.query["corridor[latA]"]` n'existe pas, et un corridor lu
+ * ainsi n'etait jamais applique. Les deux formes sont lues (la plate reste possible si l'analyseur change).
+ * Les quatre nombres sont exiges ensemble et dans leurs bornes : un corridor a moitie defini ou hors bornes est ignore,
+ * jamais devine.
+ */
+export function lireCorridor(query: Request["query"]): { latA: number; lonA: number; latB: number; lonB: number } | undefined {
+  const objet = query.corridor !== null && typeof query.corridor === "object" && !Array.isArray(query.corridor)
+    ? query.corridor as Record<string, unknown> : {};
+  const lire = (cle: "latA" | "lonA" | "latB" | "lonB"): number => {
+    const brut = objet[cle] ?? query[`corridor[${cle}]`];
+    const v = Array.isArray(brut) ? brut[0] : brut;
+    return typeof v === "string" && v.trim() !== "" ? Number(v) : Number.NaN;
+  };
+  const c = { latA: lire("latA"), lonA: lire("lonA"), latB: lire("latB"), lonB: lire("lonB") };
+  const latOk = (n: number) => Number.isFinite(n) && n >= -90 && n <= 90;
+  const lonOk = (n: number) => Number.isFinite(n) && n >= -180 && n <= 180;
+  return latOk(c.latA) && lonOk(c.lonA) && latOk(c.latB) && lonOk(c.lonB) ? c : undefined;
+}
+
 /** Les filtres de la liste, lus une fois : la liste et l'export recoivent les memes. */
 function paramsListe(req: Request) {
   const q = parseListQuery(req);
   const f = filtresTroncons.parse({ revetement: req.query.revetement, pk: req.query.pk, geometrie: req.query.geometrie });
-  // Corridor entre deux villes : le client envoie corridor[latA]=..&corridor[lonA]=..&corridor[latB]=..&corridor[lonB]=..
-  // (bracket notation d'axios). Les 4 nombres sont exigés ensemble — un corridor à moitié défini est refusé, pas deviné.
-  const cLatA = Number(Array.isArray(req.query["corridor[latA]"]) ? req.query["corridor[latA]"][0] : req.query["corridor[latA]"]);
-  const cLonA = Number(Array.isArray(req.query["corridor[lonA]"]) ? req.query["corridor[lonA]"][0] : req.query["corridor[lonA]"]);
-  const cLatB = Number(Array.isArray(req.query["corridor[latB]"]) ? req.query["corridor[latB]"][0] : req.query["corridor[latB]"]);
-  const cLonB = Number(Array.isArray(req.query["corridor[lonB]"]) ? req.query["corridor[lonB]"][0] : req.query["corridor[lonB]"]);
-  const corridor = [cLatA, cLonA, cLatB, cLonB].every((n) => Number.isFinite(n))
-    ? { latA: cLatA, lonA: cLonA, latB: cLatB, lonB: cLonB }
-    : undefined;
+  const corridor = lireCorridor(req.query);
   return {
     corridor,
     page: q.page, pageSize: q.pageSize, sortBy: q.sortBy, sortDir: q.sortDir,

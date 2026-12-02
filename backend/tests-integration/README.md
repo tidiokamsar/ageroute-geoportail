@@ -182,3 +182,7 @@ dix minutes a deux heures et **n'est pas lance par `run.sh`**. Voir `perf/README
   code : elles caractérisent le comportement actuel, elles ne prouvent pas qu'il est le bon au sens métier.
 - Une vérification vraie prouve que le code fait ce que le banc attend, pas que le banc attend la bonne
   chose.
+
+## Banc du filtre « route entre deux villes » (liste des troncons)
+
+`troncons-corridor.integration.mts` cree le clone `essai_troncons_corridor` et y seme une region et six troncons synthetiques. Il eprouve par `tronconsService.list` les deux passes du corridor : bande de 20 km autour du segment, plus tous les troncons des routes RN/RR qui la touchent (coude d'une route hors bande compris). Il verifie aussi l'absence de doublon et de troncon supprime, le repli sur la bande seule et la combinaison avec un filtre de classe. Aucune migration a appliquer.
