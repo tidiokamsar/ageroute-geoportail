@@ -19,6 +19,7 @@ import { violationsAccessibilite } from "../test/accessibilite";
  */
 
 const h = vi.hoisted(() => ({
+  lecturesFile: [] as unknown[],
   etat: { pendingCount: 0, conflitCount: 0, abandonCount: 0, refusDroitsCount: 0, syncing: false, online: true },
   file: [] as Record<string, unknown>[],
   /** Saisies des deux autres files, lues par le panneau des refus de droits. */
@@ -38,7 +39,9 @@ vi.mock("../lib/toast", () => ({ toast: { success: h.toastSucces, error: vi.fn()
 vi.mock("../hooks/useOfflineSync", () => ({ useOfflineSync: () => ({ ...h.etat, syncNow: h.sync }) }));
 vi.mock("../lib/offlineDb", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  getAllPendingObservations: async () => { if (h.lireEchec) throw h.lireEchec; return h.file; },
+  getAllPendingObservations: async (options?: unknown) => { h.lecturesFile.push(options); if (h.lireEchec) throw h.lireEchec; return h.file; },
+  // La relance relit la saisie ENTIERE (ses photos) avant de la reecrire.
+  getPendingObservation: async (id: string) => (h.file as Array<{ localId: string }>).find((o) => o.localId === id) ?? null,
   getAllPendingDefauts: async () => h.defauts,
   getAllPendingPortions: async () => h.portions,
 }));
@@ -349,5 +352,14 @@ describe("Accessibilite (axe-core, WCAG 2.1 A et AA, contraste exclu)", () => {
     await user.click(screen.getByRole("button", { name: "Enregistrer sur ce téléphone" }));
     await screen.findByRole("alert");
     expect(await violationsAccessibilite(container)).toEqual([]);
+  });
+});
+
+describe("revue G2, MOYEN 4 : la liste ne déchiffre pas les photos", () => {
+  it("la file est toujours lue SANS photos (métadonnées seulement), à chaque relecture", async () => {
+    h.lecturesFile = [];
+    render(<MemoryRouter><ObservationsTerrainPage /></MemoryRouter>);
+    await waitFor(() => expect(h.lecturesFile.length).toBeGreaterThan(0));
+    expect(h.lecturesFile.every((o) => JSON.stringify(o) === JSON.stringify({ sansPhotos: true }))).toBe(true);
   });
 });

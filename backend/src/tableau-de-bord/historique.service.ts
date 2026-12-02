@@ -61,7 +61,9 @@ async function lireConstatsDuTroncon(depot: DepotHistorique, tronconId: string):
     depot.observation.findMany({
       // Hors observations CONTENEURS : chaque defaut materialise sa propre observation (`field/observation-conteneur.ts`), au meme
       // troncon. La compter ferait compter DEUX FOIS chaque defaut. Une observation qui porte un defaut est lue par son defaut.
-      where: { tronconId, deletedAt: null, defauts: { none: {} } },
+      // Lot G2 (revue, MAJEUR 1) : un lot de photos automatiques (`natureCapture` non nul) n'est pas un constat ; il n'entre ni dans
+      // l'historique ni dans ses dates (contrat CONTRAT-CAPTURE-TERRAIN.md, 8.3 et 14.6).
+      where: { tronconId, deletedAt: null, natureCapture: null, defauts: { none: {} } },
       select: { id: true, type: true, gravite: true, statut: true, observeA: true },
       orderBy: { observeA: "desc" },
       take: PLAFOND_CONSTATS_LUS + 1,
@@ -142,7 +144,8 @@ export async function aControler(
       take: PLAFOND_CLASSEMENT + 1,
     }),
     depot.observation.findMany({
-      where: { deletedAt: null, tronconId: { not: null }, defauts: { none: {} }, ...filtreRegion },
+      // Lot G2 (revue, MAJEUR 1) : un lot de photos automatiques n'est pas un constat (ni « en attente », ni recurrence, ni date).
+      where: { deletedAt: null, tronconId: { not: null }, natureCapture: null, defauts: { none: {} }, ...filtreRegion },
       select: { id: true, tronconId: true, type: true, gravite: true, statut: true, observeA: true },
       orderBy: { observeA: "desc" },
       take: PLAFOND_CLASSEMENT + 1,

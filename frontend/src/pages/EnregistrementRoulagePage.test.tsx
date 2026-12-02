@@ -1027,36 +1027,30 @@ describe("hors ligne", () => {
   });
 });
 
-describe("complétude et indice d'irrégularité en fin de session", () => {
-  function secousse(z: number) {
-    act(() => { window.dispatchEvent(Object.assign(new Event("devicemotion"), { accelerationIncludingGravity: { x: 0, y: 0, z } })); });
-  }
-
-  it("l'indice d'irrégularité s'affiche APRES l'arret quand l'agent a activé l'accéléromètre, avec son avertissement expérimental", async () => {
+describe("complétude et secousses (lot G2 : l'indice v1 est remplacé par les secousses par section)", () => {
+  it("la case « Mesurer les secousses » remplace l'ancien module : plus d'indice d'irrégularité v1 en fin de session", async () => {
     installerGeolocalisation();
     Object.defineProperty(window, "DeviceMotionEvent", { configurable: true, value: class {} });
     rendre();
-    fireEvent.click(screen.getByRole("checkbox", { name: /Mesurer les irrégularités/ }));
+    expect(screen.queryByRole("checkbox", { name: /Mesurer les irrégularités/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Mesurer les secousses/ }));
+    expect(await screen.findByText(/En attente de la première section de 100 m/)).toBeInTheDocument();
     await demarrer();
-    for (let i = 0; i < 4; i += 1) secousse(9.81 + 20);
-    for (let s = 0; s < 4; s += 1) emettre(s);
-    fireEvent.click(screen.getByRole("button", { name: /Arrêter/ }));
-    await screen.findByText("Terminée, à envoyer");
-    const indice = await screen.findByRole("region", { name: /Indice d'irrégularité/ });
-    expect(indice).toHaveTextContent(/4 pic\(s\)/);
-    expect(indice).toHaveTextContent(/EXPÉRIMENTAL/);
-  });
-
-  it("sans activation de l'accéléromètre, aucun indice n'est affiché", async () => {
-    installerGeolocalisation();
-    Object.defineProperty(window, "DeviceMotionEvent", { configurable: true, value: class {} });
-    rendre();
-    await demarrer();
-    secousse(9.81 + 20);
     for (let s = 0; s < 4; s += 1) emettre(s);
     fireEvent.click(screen.getByRole("button", { name: /Arrêter/ }));
     await screen.findByText("Terminée, à envoyer");
     expect(screen.queryByRole("region", { name: /Indice d'irrégularité/ })).not.toBeInTheDocument();
+  });
+
+  it("sans capteur de mouvement, l'écran le dit et ne bloque rien", async () => {
+    installerGeolocalisation();
+    // @ts-expect-error -- absence du capteur simulee
+    delete window.DeviceMotionEvent;
+    rendre();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Mesurer les secousses/ }));
+    expect(await screen.findByText(/Capteur de mouvement absent/)).toBeInTheDocument();
+    await demarrer();
+    expect(screen.getByRole("button", { name: /Arrêter/ })).toBeEnabled();
   });
 
   it("la complétude parle de TEMPS avec signal, pas d'une « couverture » de la route, et rappelle qu'elle n'est pas un verdict d'inspection", async () => {

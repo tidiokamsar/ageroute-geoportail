@@ -895,3 +895,38 @@ describe("apercu d'un produit (lu cote serveur)", () => {
     expect(vus).toEqual([expect.stringContaining("datahub.creodias.eu"), "https://zipper.creodias.eu/odata/v1/Assets(1)/$value"]);
   });
 });
+
+describe("un lot de photos automatiques ne fonde jamais seul un verdict (revue G2, MOYEN 2)", () => {
+  const LOT = U(95), ORDINAIRE = U(96);
+  beforeEach(() => {
+    etat.propositions.push({ id: P1, statut: "A_VERIFIER", regionId: null, missionId: null, type: "INONDATION" });
+    etat.observations.push({ id: LOT, agentId: "u-x", regionId: 1, natureCapture: "PHOTOS_AUTO" }, { id: ORDINAIRE, agentId: "u-x", regionId: 1, natureCapture: null });
+  });
+  const t = (corps: unknown) => appeler("post", `/propositions/${P1}/transition`, corps, "u-gest");
+
+  it("verdict definitif qui ne cite que des lots, sans reference de constat : 400 CONSTAT_CAPTURE_AUTOMATIQUE, rien n'est ecrit", async () => {
+    for (const vers of ["CONFIRMEE", "INFIRMEE"]) {
+      const r = await t({ vers, motif: "Vu sur les photos", observationIds: [LOT] });
+      expect(r.status).toBe(400);
+      expect(r.body.code).toBe("CONSTAT_CAPTURE_AUTOMATIQUE");
+    }
+    expect(etat.journal).toHaveLength(0);
+    expect(etat.preuves).toHaveLength(0);
+  });
+
+  it("un lot reste une piece jointe : avec une observation ordinaire, ou avec une reference de constat, le verdict passe", async () => {
+    const r = await t({ vers: "CONFIRMEE", motif: "Constat et photos", observationIds: [LOT, ORDINAIRE] });
+    expect(r.status).toBe(200);
+    expect(etat.preuves.map((p) => p.observationId).sort()).toEqual([LOT, ORDINAIRE].sort());
+  });
+
+  it("avec une reference de constat, le lot cite seul est accepte comme piece jointe", async () => {
+    const r = await t({ vers: "INFIRMEE", motif: "Rien sur place", constatRef: "mission:VER-2", observationIds: [LOT] });
+    expect(r.status).toBe(200);
+  });
+
+  it("une transition non definitive peut citer un lot seul (piece jointe)", async () => {
+    const r = await t({ vers: "NON_CONCLUANTE", motif: "Photos a revoir", observationIds: [LOT] });
+    expect(r.status).toBe(200);
+  });
+});

@@ -102,7 +102,7 @@ export function creerPrisma() {
       createMany: async ({ data }: { data: Ligne[] }) => { etat.preuves.push(...data); return { count: data.length }; },
     },
     observation: {
-      findMany: async ({ where }: { where: { id: { in: string[] } } }) => etat.observations.filter((o) => where.id.in.includes(o.id as string)).map((o) => ({ id: o.id })),
+      findMany: async ({ where }: { where: { id: { in: string[] } } }) => etat.observations.filter((o) => where.id.in.includes(o.id as string)).map((o) => ({ id: o.id, natureCapture: o.natureCapture ?? null })),
     },
     sourceObservation: {
       findFirst: async ({ where }: { where: { code: string } }) => etat.sources.find((s) => s.code === where.code) ?? null,
@@ -140,7 +140,7 @@ export function creerPrisma() {
     // citation d'observations par un compte REGIONAL : seules celles dont la region est dans son perimetre existent pour lui
     if (sql.includes('FROM "observations" o WHERE o."id" = ANY(')) {
       const [ids, regions] = valeurs as [string[], number[]];
-      return etat.observations.filter((o) => ids.includes(o.id as string) && regions.includes(o.regionId as number)).map((o) => ({ id: o.id }));
+      return etat.observations.filter((o) => ids.includes(o.id as string) && regions.includes(o.regionId as number)).map((o) => ({ id: o.id, natureCapture: o.natureCapture ?? null }));
     }
     if (sql.includes('FROM "missions" m LEFT JOIN')) return [];
     if (sql.includes("FROM \"propositions_teledetection\" pt JOIN")) return etat.lignesListe;

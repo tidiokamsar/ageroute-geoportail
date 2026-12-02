@@ -481,7 +481,9 @@ async function main() {
     tdL.status === 403 && tdL.body?.code === "MODULE_NON_AUTORISE", [tdL.status, tdL.body]);
   const lectInsp = await mkUser("lectinsp@acces.invalid", "LECTEUR", ["inspections"]);
   const dev = await appeler("post", "/api/v2/devices", jeton(lectInsp), { plateforme: "android", nom: "Telephone d'un LECTEUR" });
-  verifier("CONSTAT (decision D-C1-6 en attente) : un compte de role LECTEUR qui a le module `inspections` enregistre un appareil de collecte (201) : aucune route de collecte v2 ne controle le role, seulement le module et la portee par agent",
+  // D-C1-6 TRANCHEE par l'utilisateur le 01/12/2026 (docs/terrain/DECISIONS-RELEVE-ET-VISION.md) : le LECTEUR dote du module collecte. Ce qu'il
+  // ne peut pas faire (valider, trancher, inspection, saisie d'autrui) est prouve par le banc capture-terrain, section L.
+  verifier("D-C1-6 (decidee le 01/12/2026) : un compte de role LECTEUR qui a le module `inspections` enregistre un appareil de collecte (201)",
     dev.status === 201, [dev.status, dev.body]);
 
   // D-C1-9 (corrige, 25/10/2026) : la garde de role ADMIN/GESTIONNAIRE ne s'applique plus qu'aux deux routes d'archivage en masse ;

@@ -26,6 +26,11 @@ import { fermerBase, revoquerAppareilsDeTest } from "./base";
 export interface OptionsProfil {
   /** Horloge simulee installee AVANT toute page (Playwright `clock`) : date de depart. Le temps continue ensuite de s'ecouler. */
   horloge?: Date;
+  /**
+   * Lot G2 : camera et micro SIMULES par Chromium (mire et son de synthese), autorises sans fenetre. Rien d'un vrai telephone :
+   * l'essai prouve le circuit (lot, file, serveur), pas la qualite des images ni la tenue de la batterie.
+   */
+  media?: boolean;
 }
 
 export interface Profil {
@@ -89,7 +94,8 @@ export const test = base.extend<Fixtures>({
         serviceWorkers,
         extraHTTPHeaders: { "X-Forwarded-For": adresse },
         // Position GPS d'un point de la RN1 pres de Conakry, precision annoncee de 5 m.
-        permissions: ["geolocation"],
+        permissions: options?.media ? ["geolocation", "camera", "microphone"] : ["geolocation"],
+        ...(options?.media ? { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] } : {}),
         geolocation: { latitude: 9.53, longitude: -13.68, accuracy: 5 },
         acceptDownloads: true,
       });

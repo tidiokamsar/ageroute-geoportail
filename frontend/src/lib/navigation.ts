@@ -121,6 +121,7 @@ export const ESPACES: readonly Espace[] = [
       // porte par le compte (`peutDeleguerValidation`), comme la garde de route et le serveur (delegations.controller.ts).
       { to: "/gouvernance", roles: A, ouvertAuxDelegants: true },
       { to: "/administration", roles: A },
+      { to: "/administration/parametres-collecte", roles: A },
       { to: "/administration/baremes", roles: AG },
       { to: "/inspections/defauts/catalogue", roles: AG },
       { to: "/veille/configuration", roles: AG },

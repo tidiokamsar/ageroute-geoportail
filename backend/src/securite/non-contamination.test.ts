@@ -39,6 +39,7 @@ const AUTORISES: Record<string, string> = {
   "prisma/migrations/20261105100000_mises_a_jour_terrain/migration.sql": "la migration du lot : cree les deux tables et leurs declencheurs",
   "prisma/descentes/20261105100000_mises_a_jour_terrain.sql": "la descente de la migration du lot",
   "tests-integration/mises-a-jour-terrain.integration.mts": "le banc du lot : il lit la table pour la prouver contre une base reelle",
+  "tests-integration/capture-terrain.integration.mts": "le banc du lot G2 : il ENVOIE une proposition fondee sur un lot de photos automatiques pour prouver qu'elle est REFUSEE (aucune lecture ni ecriture de constat)",
 };
 const DOSSIER_DU_LOT = "src/terrain/";
 

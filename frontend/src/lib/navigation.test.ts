@@ -84,8 +84,10 @@ const utilisateur = (role: Role, modulesAutorises: string[] = TOUS_MODULES, peut
 const ids = (es: { id: string }[]) => es.map((e) => e.id);
 
 describe("aucune URL ne change", () => {
-  it("les routes de App.tsx sont celles d'avant le chantier, plus `terrain` et rien d'autre", () => {
-    expect(pathsActuels()).toEqual([...PATHS_AVANT, "terrain"].sort());
+  // `administration/parametres-collecte` vient du lot des decisions de collecte (01/12/2026), pas du chantier de navigation : un
+  // AJOUT de route, comme `terrain`, aucune URL existante ne change.
+  it("les routes de App.tsx sont celles d'avant le chantier, plus `terrain` et `administration/parametres-collecte`", () => {
+    expect(pathsActuels()).toEqual([...PATHS_AVANT, "terrain", "administration/parametres-collecte"].sort());
   });
 
   it("chaque route de la navigation existe dans App.tsx", () => {

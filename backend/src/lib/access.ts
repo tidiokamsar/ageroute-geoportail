@@ -136,6 +136,8 @@ export const MODULE_PAR_ENTITE: Record<string, ModuleKey | null> = {
   // (creation et consommation, jeux couverts, beneficiaire, justification).
   ExportDossierProjetVoirie: "projets-voirie",
   DerogationExportProjetVoirie: "projets-voirie",
+  // Parametres de collecte administres (D-C1-4 « collecte », 01/12/2026) : lisibles par tout compte du module de collecte, ecrits par un ADMIN.
+  ConfigurationCollecte: "inspections",
   User: null,
   AppSetting: null,
 };

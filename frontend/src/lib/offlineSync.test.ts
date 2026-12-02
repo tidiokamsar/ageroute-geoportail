@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 
 /**
  * Synchronisation hors-ligne des inspections terrain.
@@ -562,3 +562,38 @@ describe("Relance d'un défaut abandonné qui a déjà un serverId", () => {
     expect(defautsLocaux.get(id)).toMatchObject({ status: "error", tentatives: 2 });
   });
 });
+
+describe("D-C1-3 « collecte » (01/12/2026) : inspections et défauts partent, leurs photos attendent le Wi-Fi", () => {
+  const reseau = (type: string | undefined) => Object.defineProperty(navigator, "connection", { configurable: true, writable: true, value: type === undefined ? undefined : { type } });
+  afterEach(() => reseau("wifi"));
+
+  it("inspection en réseau mobile : créée (donnée légère), photos gardées, aucune tentative comptée ; en Wi-Fi les photos partent", async () => {
+    reseau("cellular");
+    deposer("w", 2);
+    await syncPendingOfflineData();
+    expect(appels.creations).toBe(1);
+    expect(appels.photos).toBe(0);
+    expect(base.get("w")).toMatchObject({ serverId: "srv-1", status: "pending" });
+    expect((base.get("w")?.photos as unknown[]).length).toBe(2);
+    expect(base.get("w")?.tentatives ?? 0).toBe(0);
+    reseau("wifi");
+    await syncPendingOfflineData();
+    expect(appels.creations).toBe(1);
+    expect(appels.photos).toBe(2);
+    expect(base.has("w")).toBe(false);
+  });
+
+  it("défaut sur un réseau de type inconnu : créé, sa photo gardée (prudence) ; jamais un abandon", async () => {
+    reseau(undefined);
+    defautsLocaux.set("d-w", {
+      localId: "d-w", ownerUserId: "u1", createdAt: "2026-10-08T10:00:00.000Z", status: "pending",
+      payload: { catalogueCode: "NID_POULE", lat: 9.5, lon: -13.7, constateA: "2026-10-08T10:00:00.000Z", gravite: 2 },
+      photos: [{ name: "d.jpg", blob: new Blob(["x"]), capturedA: "2026-10-08T10:00:00.000Z" }],
+    });
+    for (let i = 0; i < 6; i++) await syncPendingOfflineData();
+    expect(appels.photos).toBe(0);
+    expect(defautsLocaux.get("d-w")).toMatchObject({ serverId: "defaut-1", status: "pending" });
+    expect((defautsLocaux.get("d-w")?.photos as unknown[]).length).toBe(1);
+  });
+});
+

@@ -59,6 +59,10 @@ programmation) voient désormais une décision de corridor comme une valeur obse
 
 ## 2. Accès
 
+> **Révisé le 01/12/2026 (décision D-C1-6 de l'utilisateur, `CONTRAT-CAPTURE-TERRAIN.md` 14.1)** : le LECTEUR doté du module
+> `inspections` a désormais les droits de l'INSPECTEUR sur les six routes de lecture et de proposition ci-dessous (portée « ses relevés et
+> ceux de ses missions », ses propositions seulement) ; valider et rejeter restent ADMIN et GESTIONNAIRE.
+
 Toutes les routes : jeton valide ET clé de module `inspections` (la même que la collecte), périmètre régional du compte.
 
 | Route | Rôles | Périmètre |

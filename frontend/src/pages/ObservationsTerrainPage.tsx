@@ -9,7 +9,8 @@ import { BandeauTronconEnDirect } from "../components/terrain/BandeauTronconEnDi
 import { useAuth } from "../lib/auth";
 import { usePositionGps } from "../hooks/usePositionGps";
 import { useOfflineSync } from "../hooks/useOfflineSync";
-import { getAllPendingObservations, GRAVITES_OBSERVATION, TYPES_OBSERVATION, type PendingObservation } from "../lib/offlineDb";
+import { getAllPendingObservations, getPendingObservation, GRAVITES_OBSERVATION, TYPES_OBSERVATION, type PendingObservation, type SansPhotos } from "../lib/offlineDb";
+import { ReglageEnvoiPhotos } from "../components/capture/ReglageEnvoiPhotos";
 import { relancerObservation, syncPendingOfflineData } from "../lib/offlineSync";
 import {
   LIBELLES_GRAVITE, LIBELLES_TYPE, enregistrerObservation, libelleStatutObservation,
@@ -47,7 +48,7 @@ export function ObservationsTerrainPage() {
   const [description, setDescription] = useState("");
   const [erreurs, setErreurs] = useState<string[]>([]);
   const [enCours, setEnCours] = useState(false);
-  const [file, setFile] = useState<PendingObservation[]>([]);
+  const [file, setFile] = useState<SansPhotos<PendingObservation>[]>([]);
   // File locale illisible ou action sur la file refusee (coffre verrouille, aucun compte...) : dite, sans rejet non gere.
   const [erreurFile, setErreurFile] = useState<string | null>(null);
   // Le panneau des saisies refusees pour droits se monte des qu'il y en a, et RESTE monte : le compte rendu d'un renvoi reussi ne doit
@@ -58,7 +59,9 @@ export function ObservationsTerrainPage() {
   /** Ne leve jamais : un echec est dit (`erreurFile`) et la liste est videe, rien de periime n'est montre. */
   const charger = useCallback(async () => {
     try {
-      const toutes = await getAllPendingObservations();
+      // Revue G2 (MOYEN 4) : la liste n'a besoin que des métadonnées ; les photos (jusqu'à des centaines, chiffrées) ne sont PAS déchiffrées
+      // à chaque changement de compteur. Une saisie n'est relue entière que pour un geste qui la réécrit (relance).
+      const toutes = await getAllPendingObservations({ sansPhotos: true });
       setFile(
         toutes
           .filter((o) => o.ownerUserId === user?.id)
@@ -132,6 +135,7 @@ export function ObservationsTerrainPage() {
       )}
 
       {panneauRefusDroits && <PanneauRefusDroits compteId={user?.id} />}
+      {file.some((o) => o.nbPhotos > 0) && <section aria-label="Envoi des photos" className="rounded-lg border border-gray-200 bg-white p-3"><ReglageEnvoiPhotos compteId={user?.id} /></section>}
 
       <form onSubmit={enregistrer} noValidate className="space-y-3 rounded-lg border bg-white p-4" aria-label="Nouvelle observation">
         <h2 className="font-semibold">Nouvelle observation</h2>
@@ -238,7 +242,9 @@ export function ObservationsTerrainPage() {
                       type="button" size="sm" variant="outline"
                       onClick={async () => {
                         try {
-                          await relancerObservation(o);
+                          // Relue ENTIÈRE : réécrire la version légère ferait perdre ses photos.
+                          const entiere = await getPendingObservation(o.localId);
+                          if (entiere) await relancerObservation(entiere);
                         } catch (e) {
                           setErreurFile(messageStockageLocal(e, "enregistrer") ?? "La saisie n'a pas pu être remise en file sur ce téléphone.");
                           return;

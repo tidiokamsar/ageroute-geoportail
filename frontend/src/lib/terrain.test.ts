@@ -83,7 +83,8 @@ describe("Libellés", () => {
 
 describe("Droits d'affichage (le serveur reste la référence)", () => {
   const avec = (role: string, modulesAutorises: string[] = ["inspections"]) => ({ role, modulesAutorises });
-  it.each([["ADMIN", true], ["GESTIONNAIRE", true], ["INSPECTEUR", true], ["LECTEUR", false]])("%s : lit les relevés et propose = %s", (role, attendu) => {
+  // CONTRAT MODIFIE (D-C1-6, 01/12/2026) : le LECTEUR lit SES relevés et propose ; il ne tranche pas (assertion suivante, inchangée).
+  it.each([["ADMIN", true], ["GESTIONNAIRE", true], ["INSPECTEUR", true], ["LECTEUR", true], ["VISITEUR", false]])("%s : lit les relevés et propose = %s", (role, attendu) => {
     expect(peutVoirReleves(avec(role))).toBe(attendu);
     expect(peutProposerMiseAJour(avec(role))).toBe(attendu);
   });
@@ -98,7 +99,12 @@ describe("Droits d'affichage (le serveur reste la référence)", () => {
   });
   it("la superposition est ouverte à tout compte qui a le module, même sans droit de lire les relevés", () => {
     expect(peutVoirSuperposition(avec("LECTEUR"))).toBe(true);
-    expect(peutVoirReleves(avec("LECTEUR"))).toBe(false);
+    expect(peutVoirSuperposition(avec("VISITEUR"))).toBe(true);
+    expect(peutVoirReleves(avec("VISITEUR"))).toBe(false);
+  });
+  it("D-C1-6 : un LECTEUR sans le module `inspections` ne lit ni ne propose rien", () => {
+    expect(peutVoirReleves(avec("LECTEUR", []))).toBe(false);
+    expect(peutProposerMiseAJour(avec("LECTEUR", []))).toBe(false);
   });
   it("l'auteur d'une proposition est reconnu par son identifiant", () => {
     expect(estAuteurDeLaProposition(miseAJour(), "u-agent")).toBe(true);

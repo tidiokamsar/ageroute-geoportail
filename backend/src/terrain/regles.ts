@@ -214,7 +214,7 @@ export interface ReleveEtat {
   tronconId: string | null;
   ouvrageId: string | null;
   chantierId: string | null;
-  /** Portion : une portion importee ou decoupee n'est pas un releve de terrain. */
+  /** Portion : une portion importee ou decoupee n'est pas un releve de terrain. Observation : un lot de photos automatiques (G2) non plus. */
   deTerrain: boolean;
 }
 
@@ -241,7 +241,11 @@ export function diagnosticReleve(r: ReleveEtat | null, cible: TypeCible, cibleId
   if (r === null) return non("RELEVE_INTROUVABLE", "Le relevé d'origine n'existe plus.");
   if (r.supprime) return non("RELEVE_SUPPRIME", "Le relevé d'origine a été supprimé depuis la proposition.");
   if (r.remplace) return non("PORTION_REMPLACEE", "La portion d'origine a été remplacée par une version plus récente.");
-  if (!r.deTerrain) return non("NON_ISSU_DU_TERRAIN", "La portion d'origine n'est pas un relevé de terrain.");
+  if (!r.deTerrain) {
+    return non("NON_ISSU_DU_TERRAIN", r.type === "OBSERVATION"
+      ? "Le relevé d'origine est un lot de photos automatiques, pas un constat."
+      : "La portion d'origine n'est pas un relevé de terrain.");
+  }
   const v = validationDuReleve(r.type, r.statutBrut);
   if (v === "REJETE") return non("RELEVE_REJETE", "Le relevé d'origine a été rejeté par un responsable depuis la proposition.");
   if (r.type === "OBSERVATION" && (r.statutBrut === "BROUILLON" || r.statutBrut === null)) return non("RELEVE_BROUILLON", "Le relevé d'origine est redevenu un brouillon.");

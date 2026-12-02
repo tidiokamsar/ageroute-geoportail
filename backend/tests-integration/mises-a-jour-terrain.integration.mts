@@ -188,7 +188,9 @@ async function main() {
   r = await get(T.agent, `/api/v2/terrain/troncons/${T1}/dernier-releve`);
   verifier("A7 l'auteur voit les siens", r.status === 200 && r.body.dernierReleve?.id === insp.id);
   r = await get(T.lecteur, `/api/v2/terrain/troncons/${T1}/dernier-releve`);
-  verifier("A7 un LECTEUR n'a pas acces au detail des releves (403)", r.status === 403);
+  // CONTRAT MODIFIE (D-C1-6 de l'utilisateur, 01/12/2026) : le LECTEUR lit les releves avec la portee d'un INSPECTEUR (les siens et ceux de
+  // ses missions). Avant : 403. Ce qui reste prouve : il ne voit AUCUN releve d'autrui.
+  verifier("A7 D-C1-6 : un LECTEUR lit le dernier releve (200) mais ne voit AUCUN releve d'autrui", r.status === 200 && r.body.dernierReleve === null, { statut: r.status, releve: r.body.dernierReleve?.id });
 
   // Perimetre regional : meme 404 qu'un troncon inconnu.
   const horsZone = await get(T.chefR2, `/api/v2/terrain/troncons/${T1}/dernier-releve`);
@@ -324,7 +326,9 @@ async function main() {
   const futurObs = await mkObs({ agentId: agent.id, observeA: new Date("2030-01-01T00:00:00Z"), missionId: mission.id });
   verifier("D3 un releve date dans le futur ne fonde rien (422 DATE_DE_CONSTAT_FUTURE)", (await proposer(T.agent, { releve: { type: "OBSERVATION", id: futurObs.id } })).body.code === "DATE_DE_CONSTAT_FUTURE");
   verifier("D3 un releve que le compte ne voit pas : 404 (l'inspecteur etranger)", (await proposer(T.agent2, { releve: { type: "OBSERVATION", id: obsNew.id } })).status === 404);
-  verifier("D3 un LECTEUR ne propose pas (403)", (await proposer(T.lecteur, { releve: { type: "OBSERVATION", id: obsNew.id } })).status === 403);
+  // CONTRAT MODIFIE (D-C1-6, 01/12/2026) : le LECTEUR propose depuis SES releves ; celui d'autrui lui est invisible (404, comme l'inspecteur etranger).
+  const propLecteur = await proposer(T.lecteur, { releve: { type: "OBSERVATION", id: obsNew.id } });
+  verifier("D3 D-C1-6 : un LECTEUR ne propose pas depuis le releve d'autrui (404 INTROUVABLE, reference releve)", propLecteur.status === 404 && propLecteur.body.reference === "releve", propLecteur.body);
   verifier("D3 un agent d'une autre region ne peut pas viser T1 (404 masque)", (await proposer(T.agentR2, { releve: { type: "OBSERVATION", id: obsNew.id } })).status === 404);
   verifier("D3 portion importee : ne fonde pas une mise a jour (422)", (await proposer(T.chef, { releve: { type: "PORTION", id: pImport.id } })).status === 422);
   verifier("D3 une portion ne peut pas viser un ouvrage (400)", (await proposer(T.chef, { cible: { type: "OUVRAGE", id: O1.id }, releve: { type: "PORTION", id: pTerrain.id } })).status === 400);

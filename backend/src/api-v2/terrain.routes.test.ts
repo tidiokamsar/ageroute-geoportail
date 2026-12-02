@@ -103,12 +103,14 @@ describe("dernier releve du troncon", () => {
     expect(r.body.code).toBe("INTROUVABLE");
   });
 
-  it("un LECTEUR n'a pas acces aux releves (403) ; un INSPECTEUR oui", async () => {
+  it("D-C1-6 (01/12/2026) : un LECTEUR lit le dernier releve (portee « les siens », prouvee par le banc) ; un role hors liste : 403", async () => {
     h.dernierReleveDuTroncon.mockResolvedValue({ troncon: { id: "t-1" } });
     h.compte = { id: "l-1", role: "LECTEUR" };
-    expect((await request(app).get("/api/v2/terrain/troncons/t-1/dernier-releve")).status).toBe(403);
+    expect((await request(app).get("/api/v2/terrain/troncons/t-1/dernier-releve")).status).toBe(200);
     h.compte = { id: "a-1", role: "INSPECTEUR" };
     expect((await request(app).get("/api/v2/terrain/troncons/t-1/dernier-releve")).status).toBe(200);
+    h.compte = { id: "v-1", role: "VISITEUR" };
+    expect((await request(app).get("/api/v2/terrain/troncons/t-1/dernier-releve")).status).toBe(403);
   });
 
   it("hors perimetre regional : le MEME 404 qu'un troncon inconnu, et le service n'est pas appele", async () => {
@@ -173,8 +175,10 @@ describe("carte", () => {
     expect(arg.depuis instanceof Date).toBe(true);
   });
 
-  it("un LECTEUR n'a pas acces aux epingles de releves", async () => {
+  it("D-C1-6 : un LECTEUR lit les epingles de SES releves (la portee est dans la requete) ; un role hors liste : 403", async () => {
     h.compte = { id: "l-1", role: "LECTEUR" };
+    expect((await request(app).get(`${url}?bbox=-13.8,9.4,-13.5,9.8`)).status).toBe(200);
+    h.compte = { id: "v-1", role: "VISITEUR" };
     expect((await request(app).get(`${url}?bbox=-13.8,9.4,-13.5,9.8`)).status).toBe(403);
   });
 });
@@ -257,12 +261,17 @@ describe("proposer une mise a jour", () => {
     expect((await post(proposition)).status).toBe(500);
   });
 
-  it("un LECTEUR ne propose pas (403) ; un INSPECTEUR oui", async () => {
+  it("D-C1-6 : un LECTEUR propose (201, le service juge la visibilite du releve) ; un role hors liste : 403 sans appel du service", async () => {
     h.proposerEnTransaction.mockResolvedValue({ cree: true, miseAJour: { id: "m" } });
     h.compte = { id: "l-1", role: "LECTEUR" };
-    expect((await post(proposition)).status).toBe(403);
+    expect((await post(proposition)).status).toBe(201);
+    expect(h.proposerEnTransaction).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ id: "l-1", role: "LECTEUR" }), expect.anything());
     h.compte = { id: "a-1", role: "INSPECTEUR" };
     expect((await post(proposition)).status).toBe(201);
+    h.proposerEnTransaction.mockClear();
+    h.compte = { id: "v-1", role: "VISITEUR" };
+    expect((await post(proposition)).status).toBe(403);
+    expect(h.proposerEnTransaction).not.toHaveBeenCalled();
   });
 
   it("cible hors perimetre (ou inconnue) pour un compte regional : 404 masque, le service n'est pas appele", async () => {
@@ -363,9 +372,9 @@ describe("lister et lire", () => {
     expect((await request(app).get("/api/v2/terrain/mises-a-jour?regionId=2")).status).toBe(403);
   });
 
-  it("le detail d'une proposition d'un autre n'est pas montre a un inspecteur (meme 404 qu'une proposition inconnue)", async () => {
+  it.each(["INSPECTEUR", "LECTEUR"])("le detail d'une proposition d'un autre n'est pas montre a un %s (meme 404 qu'une proposition inconnue) ; la sienne oui", async (role) => {
     h.detail.mockResolvedValue({ detail: { id: UUID_B }, regionId: 1, auteurId: "quelqu-un-d-autre" });
-    h.compte = { id: "a-1", role: "INSPECTEUR" };
+    h.compte = { id: "a-1", role };
     const refuse = await request(app).get(`/api/v2/terrain/mises-a-jour/${UUID_B}`);
     h.detail.mockResolvedValue(null);
     const inconnu = await request(app).get(`/api/v2/terrain/mises-a-jour/${UUID_B}`);

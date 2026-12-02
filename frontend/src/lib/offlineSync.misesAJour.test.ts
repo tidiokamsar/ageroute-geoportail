@@ -86,7 +86,7 @@ const erreurServeur = () => new AxiosError("Request failed", "ERR_BAD_RESPONSE",
 beforeEach(() => {
   vi.stubGlobal("indexedDB", new IDBFactory());
   vi.stubGlobal("localStorage", fauxLocalStorage());
-  vi.stubGlobal("navigator", { onLine: true, userAgent: "essai" });
+  vi.stubGlobal("navigator", { onLine: true, userAgent: "essai", connection: { type: "wifi" } }); // Wi-Fi : voir src/test/setup.ts (D-C1-3)
   pushs.length = 0;
   serveur.push = () => ({ statut: "SYNCHRONISE" });
   fermerCompte();

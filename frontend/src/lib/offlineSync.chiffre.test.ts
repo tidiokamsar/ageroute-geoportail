@@ -102,7 +102,7 @@ const portion = (localId: string) => ({
 beforeEach(() => {
   vi.stubGlobal("indexedDB", new IDBFactory());
   vi.stubGlobal("localStorage", fauxLocalStorage());
-  vi.stubGlobal("navigator", { onLine: true, userAgent: "essai" });
+  vi.stubGlobal("navigator", { onLine: true, userAgent: "essai", connection: { type: "wifi" } }); // Wi-Fi : voir src/test/setup.ts (D-C1-3)
   appels.length = 0; photosRecues.length = 0;
   Object.assign(etat, { echouerPush: 0, echouerPhotoNo: 0, photosPostees: 0, dechiffreesAvantPremierePhoto: -1 });
   fermerCompte();

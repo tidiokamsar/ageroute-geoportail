@@ -76,6 +76,7 @@ export const GLOSSAIRE = {
   "/utilisateurs": { libelle: "Utilisateurs", description: "Les comptes, leurs rôles et les modules auxquels ils ont accès." },
   "/gouvernance": { libelle: "Validateurs", description: "Désigner les comptes habilités à valider." },
   "/administration": { libelle: "Paramètres", description: "Les paramètres de la plateforme." },
+  "/administration/parametres-collecte": { libelle: "Paramètres de collecte", description: "Les seuils de la collecte terrain (espacement des photos, précision GPS, alertes de stockage), modifiés par un administrateur avec justification." },
   "/administration/baremes": { libelle: "Prix unitaires", description: "Les barèmes de coût des travaux (prix unitaires), posés puis approuvés par un autre compte." },
   "/inspections/defauts/catalogue": { libelle: "Catalogue des défauts", description: "La liste des défauts que le terrain peut relever." },
   "/veille/configuration": { libelle: "Configuration de la veille", description: "Le paramétrage de la cellule de veille." },

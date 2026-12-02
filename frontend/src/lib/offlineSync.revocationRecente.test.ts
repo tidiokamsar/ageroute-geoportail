@@ -121,7 +121,7 @@ beforeEach(() => {
   vi.setSystemTime(T0);
   vi.stubGlobal("indexedDB", new IDBFactory());
   vi.stubGlobal("localStorage", fauxLocalStorage());
-  vi.stubGlobal("navigator", { onLine: true, userAgent: "essai" });
+  vi.stubGlobal("navigator", { onLine: true, userAgent: "essai", connection: { type: "wifi" } }); // Wi-Fi : voir src/test/setup.ts (D-C1-3)
   appels.length = 0;
   serveur.nDevices = 0;
   serveur.devices = () => { throw revocationRecente(10 * MIN); };

@@ -15,6 +15,8 @@ import { et, filtreRegionObservation, regionsVisibles } from "../territoire/terr
 import { requireRole } from "../middleware/rbac.middleware";
 import { apparier, type Appariement } from "../geo/appariement";
 import { uploadPhoto } from "../middleware/upload-photo.middleware";
+import { uploadAudio, typeAudioNu, signatureAudioValide } from "../middleware/upload-audio.middleware";
+import { ROLES_COLLECTE, estRoleCollecte } from "../field/observation-sync-payload";
 import { plafondPhotos } from "../middleware/quota-photos.middleware";
 import { photoAbsolutePath } from "../lib/photos";
 
@@ -152,6 +154,15 @@ observationsV2Router.post("/:id/validate", requireAuth, requireModuleAccess("ins
     const user = req.user!;
     const o = await prisma.observation.findFirst({ where: { id: req.params.id, deletedAt: null } });
     if (!o) return res.status(404).json({ message: "Observation introuvable" });
+
+    // Lot G2 : un lot de photos automatiques n'est pas un constat, il n'y a rien a VALIDER (une validation en ferait une donnee
+    // officielle). Le REJET reste possible : photo inutilisable, deplacee, ou qui n'aurait pas du etre prise.
+    if (o.natureCapture === "PHOTOS_AUTO" && c.decision === "VALIDEE") {
+      return res.status(422).json({
+        code: "CAPTURE_AUTOMATIQUE_NON_VALIDABLE",
+        message: "Ce sont des photos automatiques, pas un constat : elles ne se valident pas. Elles peuvent être rejetées.",
+      });
+    }
 
     /**
      * QUI EST DESIGNE POUR TRANCHER CE DOMAINE (paragraphe 35 du cahier).
@@ -325,12 +336,17 @@ observationsV2Router.post("/:id/photos", requireAuth, requireModuleAccess("inspe
     const user = req.user;
     const observation = await prisma.observation.findFirst({
       where: { id: req.params.id, deletedAt: null },
-      select: { id: true, agentId: true },
+      select: { id: true, agentId: true, natureCapture: true },
     });
     const gestionnaire = user.role === "ADMIN" || user.role === "GESTIONNAIRE";
     if (!observation || (!gestionnaire && observation.agentId !== user.id)) {
       await supprimerTemporaire(fichier.path);
       return res.status(404).json({ message: "Observation introuvable." });
+    }
+    // Lot G2 : un lot de photos automatiques exige un role de collecte (liste fermee ; le LECTEUR en est depuis D-C1-6, 01/12/2026).
+    if (observation.natureCapture === "PHOTOS_AUTO" && !estRoleCollecte(user.role)) {
+      await supprimerTemporaire(fichier.path);
+      return res.status(403).json({ code: "ROLE_INSUFFISANT", message: "Rôle insuffisant pour ajouter des photos automatiques." });
     }
 
     const octets = await readFile(fichier.path);
@@ -339,7 +355,8 @@ observationsV2Router.post("/:id/photos", requireAuth, requireModuleAccess("inspe
     if (existante) {
       await supprimerTemporaire(fichier.path);
       if (existante.observationId !== observation.id) {
-        return res.status(409).json({ message: "Cette photo est déjà rattachée à une autre preuve." });
+        // Code TYPE (revue G2, MOYEN 1) : c'est le seul 409 que le telephone lit comme « octets deja sauvegardes sur le serveur ».
+        return res.status(409).json({ code: "PHOTO_DEJA_RATTACHEE", message: "Cette photo est déjà rattachée à une autre preuve." });
       }
       return res.status(200).json(existante);
     }
@@ -372,7 +389,96 @@ observationsV2Router.post("/:id/photos", requireAuth, requireModuleAccess("inspe
     } catch (err) {
       await supprimerTemporaire(photoAbsolutePath(fichier.filename));
       if (typeof err === "object" && err !== null && "code" in err && (err as { code?: string }).code === "P2002") {
-        return res.status(409).json({ message: "Cette photo a déjà été enregistrée." });
+        return res.status(409).json({ code: "PHOTO_DEJA_RATTACHEE", message: "Cette photo a déjà été enregistrée." });
+      }
+      throw err;
+    }
+  } catch (err) {
+    if (req.file) await supprimerTemporaire(req.file.path);
+    return next(err);
+  }
+});
+
+/**
+ * `POST /api/v2/observations/:id/audio` : une NOTE VOCALE rattachee a une observation (lot G2, contrat CONTRAT-CAPTURE-TERRAIN.md, 8.2).
+ *
+ * Meme discipline que les photos (route ci-dessus) : envoyee APRES la creation de l'observation par `/sync/push`, plafond de medias par
+ * objet et de disque AVANT l'ecriture, empreinte SHA-256 unique (un renvoi apres une reponse perdue rend la ligne existante, 200), un 404
+ * identique pour « n'existe pas » et « n'est pas a vous », controle territorial, ecriture auditee. EN PLUS : un role de collecte (liste
+ * fermee ; le LECTEUR en est depuis D-C1-6, 01/12/2026), un intergiciel qui n'accepte que l'audio et fixe l'extension, et la signature du
+ * contenu. Aucune transcription : l'audio est conserve.
+ */
+observationsV2Router.post("/:id/audio", requireAuth, requireModuleAccess("inspections"), requireRole(...ROLES_COLLECTE), territoireObservation, plafondPhotos(compterPhotosObservation), uploadAudio, async (req, res, next) => {
+  try {
+    if (!req.user) return res.status(401).json({ message: "Authentification requise." });
+    if (!req.file) return res.status(400).json({ code: "AUDIO_MANQUANT", message: "Note vocale manquante (champ « audio »)." });
+    const fichier = req.file;
+    const c = z.object({
+      lat: z.coerce.number().min(-90).max(90).optional(),
+      lon: z.coerce.number().min(-180).max(180).optional(),
+      precisionM: z.coerce.number().positive().max(10_000).optional(),
+      capturedA: z.string().datetime().optional(),
+    }).strict().safeParse(req.body);
+    if (!c.success || (c.data.lat !== undefined) !== (c.data.lon !== undefined)) {
+      await supprimerTemporaire(fichier.path);
+      return res.status(400).json({ code: "METADONNEES_INVALIDES", message: "Métadonnées de la note vocale invalides : latitude et longitude vont ensemble." });
+    }
+
+    const user = req.user;
+    const observation = await prisma.observation.findFirst({
+      where: { id: req.params.id, deletedAt: null },
+      select: { id: true, agentId: true },
+    });
+    const gestionnaire = user.role === "ADMIN" || user.role === "GESTIONNAIRE";
+    if (!observation || (!gestionnaire && observation.agentId !== user.id)) {
+      await supprimerTemporaire(fichier.path);
+      return res.status(404).json({ message: "Observation introuvable." });
+    }
+
+    const octets = await readFile(fichier.path);
+    // Le type annonce par le client ne suffit pas : le contenu doit en porter la signature (revue G2, mineur 1).
+    if (!signatureAudioValide(fichier.mimetype, octets)) {
+      await supprimerTemporaire(fichier.path);
+      return res.status(415).json({ code: "FORMAT_AUDIO_REFUSE", message: "Le contenu reçu n'est pas une note vocale du format annoncé." });
+    }
+    const sha256 = createHash("sha256").update(octets).digest("hex");
+    const existante = await prisma.mediaObservation.findUnique({ where: { sha256 } });
+    if (existante) {
+      await supprimerTemporaire(fichier.path);
+      if (existante.observationId !== observation.id) {
+        return res.status(409).json({ code: "AUDIO_DEJA_RATTACHE", message: "Cette note vocale est déjà rattachée à une autre observation." });
+      }
+      return res.status(200).json(existante);
+    }
+
+    try {
+      const media = await prisma.$transaction(async (tx) => {
+        const cree = await tx.mediaObservation.create({
+          data: {
+            observationId: observation.id,
+            type: "AUDIO",
+            chemin: fichier.filename,
+            sha256,
+            mimeType: typeAudioNu(fichier.mimetype),
+            tailleOctets: fichier.size,
+            lat: c.data.lat ?? null,
+            lon: c.data.lon ?? null,
+            precisionM: c.data.precisionM ?? null,
+            capturedA: c.data.capturedA ? new Date(c.data.capturedA) : new Date(),
+          },
+        });
+        await logAuditTransactionnelle(tx, {
+          userId: user.id, action: "CREATE", entityType: "MediaObservation", entityId: cree.id,
+          after: { observationId: observation.id, type: "AUDIO", sha256, mimeType: cree.mimeType, tailleOctets: cree.tailleOctets, lat: cree.lat, lon: cree.lon },
+          ipAddress: req.ip,
+        });
+        return cree;
+      });
+      return res.status(201).json(media);
+    } catch (err) {
+      await supprimerTemporaire(photoAbsolutePath(fichier.filename));
+      if (typeof err === "object" && err !== null && "code" in err && (err as { code?: string }).code === "P2002") {
+        return res.status(409).json({ code: "AUDIO_DEJA_RATTACHE", message: "Cette note vocale a déjà été enregistrée." });
       }
       throw err;
     }

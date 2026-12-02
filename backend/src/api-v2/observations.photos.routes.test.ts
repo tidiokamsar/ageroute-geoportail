@@ -126,6 +126,8 @@ describe("POST /observations/:id/photos", () => {
     h.p2002 = true;
     const r = await envoyer();
     expect(r.status).toBe(409);
+    // Revue G2, MOYEN 1 : le doublon porte un code TYPE, le seul que le telephone lit comme « deja sauvegardee ».
+    expect(r.body.code).toBe("PHOTO_DEJA_RATTACHEE");
     expect(fichierRetire()).toBe(true);
   });
 
@@ -133,6 +135,7 @@ describe("POST /observations/:id/photos", () => {
     h.mediaExistant = { id: "m0", observationId: "autre", sha256: "x" };
     const r = await envoyer();
     expect(r.status).toBe(409);
+    expect(r.body.code).toBe("PHOTO_DEJA_RATTACHEE");
     expect(fichierRetire()).toBe(true);
   });
 
@@ -167,6 +170,8 @@ describe("POST /observations/:id/photos", () => {
     const r = await envoyer();
     expect(r.status).toBe(409);
     expect(r.body).toMatchObject({ motif: "PLAFOND_PAR_OBJET", dejaPresentes: 30 });
+    // Le plafond n'est PAS un doublon : son 409 ne porte pas le code du doublon (le telephone garde la photo).
+    expect(r.body.code).not.toBe("PHOTO_DEJA_RATTACHEE");
     h.compte = { id: "agent-2", role: "INSPECTEUR" };
     const autre = await envoyer();
     expect(autre.status).toBe(404);

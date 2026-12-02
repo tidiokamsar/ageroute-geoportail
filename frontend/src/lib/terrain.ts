@@ -355,9 +355,13 @@ export function etendueAcceptable(b: Bbox): boolean {
 // ---------------------------------------------------------------------------------------------------------
 
 type Compte = { role?: string; modulesAutorises?: string[] } | null | undefined;
-const ROLES_RELEVES = ["ADMIN", "GESTIONNAIRE", "INSPECTEUR"];
+/**
+ * DÉCISION D-C1-6 DE L'UTILISATEUR (01/12/2026) : le LECTEUR lit ses relevés et propose une correction depuis eux, comme un INSPECTEUR
+ * (le serveur restreint la portée aux siens et à ceux de ses missions). Trancher reste ADMIN et GESTIONNAIRE (`peutValiderMiseAJour`).
+ */
+const ROLES_RELEVES = ["ADMIN", "GESTIONNAIRE", "INSPECTEUR", "LECTEUR"];
 
-/** Lire les relevés (carte, dernier relevé) : un des trois rôles ET le module `inspections`. */
+/** Lire les relevés (carte, dernier relevé) : un des quatre rôles ET le module `inspections`. */
 export function peutVoirReleves(c: Compte): boolean {
   return !!c?.role && ROLES_RELEVES.includes(c.role) && hasModuleAccess(c.modulesAutorises, c.role, "inspections");
 }
@@ -367,7 +371,7 @@ export function peutVoirSuperposition(c: Compte): boolean {
   return !!c?.role && hasModuleAccess(c.modulesAutorises, c.role, "inspections");
 }
 
-/** Proposer une mise à jour : ADMIN, GESTIONNAIRE et INSPECTEUR avec le module. Aucun autre rôle ne voit le bouton. */
+/** Proposer une mise à jour : ADMIN, GESTIONNAIRE, INSPECTEUR et LECTEUR (D-C1-6) avec le module, depuis un relevé qu'il voit. */
 export function peutProposerMiseAJour(c: Compte): boolean {
   return peutVoirReleves(c);
 }

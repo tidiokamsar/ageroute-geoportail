@@ -207,6 +207,18 @@ export function verifierTransition(d: DemandeTransition): Verdict {
   return { ok: true };
 }
 
+/**
+ * UN LOT DE PHOTOS AUTOMATIQUES NE FONDE JAMAIS SEUL UN VERDICT (revue du lot G2, MOYEN 2 ; decision de l'architecte du 01/12/2026, selon la
+ * decision de l'utilisateur « aucun etat deduit d'une photo »). Un verdict definitif SANS reference de constat dont TOUTES les observations
+ * citees sont des lots (`natureCapture` non nul) est refuse. Un lot reste citable comme piece jointe, a cote d'un vrai constat.
+ */
+export function verifierConstatNonAutomatique(d: { vers: string; constatRef?: string | null; naturesCitees: readonly (string | null)[] }): Verdict {
+  if (estDefinitif(d.vers) && vide(d.constatRef) && d.naturesCitees.length > 0 && d.naturesCitees.every((n) => n !== null)) {
+    return refus("CONSTAT_CAPTURE_AUTOMATIQUE", "Des photos automatiques ne sont pas un constat : un verdict cite un constat de terrain (une observation ordinaire ou une reference de constat). Les photos peuvent l'accompagner.");
+  }
+  return { ok: true };
+}
+
 /** Reference du constat inscrite avec un verdict : la reference donnee, sinon les observations citees. */
 export function construireConstatRef(constatRef: string | null | undefined, observationIds: readonly string[] | null | undefined): string | null {
   if (!vide(constatRef)) return (constatRef as string).trim();

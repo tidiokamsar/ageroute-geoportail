@@ -5,6 +5,9 @@
 import axios from "axios";
 import { noterArbitrage, type ArbitrageServeur } from "./ecartsRattachement";
 import { api } from "./api";
+import { politiqueEnvoiPhotos, type PolitiquePhotos } from "../capture/reseau";
+import { photosEnDonneesMobiles } from "./parametresCollecte";
+import { siAucuneCapture } from "./verrouCapture";
 import {
   compterFile,
   getAllPending,
@@ -581,6 +584,8 @@ async function syncOne(item: PendingInspection): Promise<boolean> {
       // Un changement de compte pendant l'envoi d'une photo arrête la file avant
       // l'envoi de la preuve suivante avec les nouvelles informations de session.
       if (utilisateurSyncId !== item.ownerUserId) return false;
+      // D-C1-3 : l'inspection est enregistree ; ses photos attendent le Wi-Fi. Ni erreur ni tentative comptee.
+      if (!etatEnvoiPhotos().permis) { await updatePendingInspection({ ...etat, tentatives: item.tentatives ?? 0 }); return false; }
       const photo = etat.photos[0];
       const formData = new FormData();
       formData.append("photo", photo.blob, photo.name);
@@ -822,6 +827,8 @@ async function syncOneDefaut(item: PendingDefaut, userId: string): Promise<boole
 
     while (etat.photos?.length) {
       if (utilisateurSyncId !== userId) return false;
+      // D-C1-3 : le defaut est enregistre ; ses photos attendent le Wi-Fi. Ni erreur ni tentative comptee.
+      if (!etatEnvoiPhotos().permis) { await updatePendingDefaut({ ...etat, tentatives: item.tentatives ?? 0 }); return false; }
       const photo = etat.photos[0];
       const form = new FormData();
       form.append("photo", photo.blob, photo.name);
@@ -997,6 +1004,43 @@ async function syncOneMiseAJour(item: PendingMiseAJour, userId: string): Promise
   }
 }
 
+type MediaObservationLocal = NonNullable<PendingObservation["photos"]>[number];
+
+/**
+ * Vrai si le serveur CONFIRME que ce fichier (meme empreinte SHA-256) est deja sauvegarde : 409 AU CODE TYPE `PHOTO_DEJA_RATTACHEE`
+ * (revue du lot G2, MOYEN 1). Tout autre 409, dont le plafond de medias par objet (`PLAFOND_PAR_OBJET`), ou un ancien serveur sans
+ * code, n'est PAS une confirmation : la photo reste sur le telephone (D-C1-2 « collecte » : rien n'est libere sans sauvegarde confirmee).
+ */
+function estDejaEnregistre(err: unknown): boolean {
+  const r = typeof err === "object" && err !== null ? (err as { response?: { status?: number; data?: { code?: unknown } | null } }).response : undefined;
+  return r?.status === 409 && r.data?.code === "PHOTO_DEJA_RATTACHEE";
+}
+
+/**
+ * Envoie UN media d'une observation acceptee par le serveur : photo (`/photos`) ou note vocale (`/audio`, lot G2). Position par paire,
+ * precision et cap seulement quand ils sont connus (jamais inventes). Leve l'erreur du serveur, sauf un cas : une photo AUTOMATIQUE que le
+ * serveur dit deja sauvegardee (409 `PHOTO_DEJA_RATTACHEE`, meme empreinte : image identique) est consideree comme passee, ses octets sont
+ * sur le serveur ; la regle d'avant (arret du lot) reste celle des photos prises a la main.
+ */
+async function envoyerMediaObservation(observationId: string, media: MediaObservationLocal): Promise<void> {
+  const audio = media.nature === "AUDIO";
+  const form = new FormData();
+  form.append(audio ? "audio" : "photo", media.blob, media.name);
+  form.append("capturedA", media.capturedA);
+  if (media.lat !== undefined && media.lon !== undefined) {
+    form.append("lat", String(media.lat));
+    form.append("lon", String(media.lon));
+  }
+  if (media.precisionM !== undefined) form.append("precisionM", String(media.precisionM));
+  if (!audio && media.cap !== undefined && Number.isFinite(media.cap) && media.cap >= 0 && media.cap <= 360) form.append("cap", String(media.cap));
+  try {
+    await api.post(`/v2/observations/${observationId}/${audio ? "audio" : "photos"}`, form);
+  } catch (err) {
+    if (media.auto && estDejaEnregistre(err)) return;
+    throw err;
+  }
+}
+
 /**
  * Synchronise une observation saisie hors ligne (`POST /v2/sync/push`, entityType `Observation`, CREATE).
  *
@@ -1014,6 +1058,8 @@ async function syncOneMiseAJour(item: PendingMiseAJour, userId: string): Promise
  */
 async function syncOneObservation(item: PendingObservation, userId: string): Promise<boolean> {
   if (item.status === "abandonnee" || item.status === STATUT_REFUS_DROITS || arretActif()) return false;
+  // Un lot de photos automatiques encore ouvert appartient a la capture : rien ne part avant sa fermeture (contrat G2, 3.4).
+  if (item.captureOuverte) return false;
   const tentatives = (item.tentatives ?? 0) + 1;
   // L'etat qui AVANCE (photos deja confirmees retirees) : c'est lui qu'on conserve apres un echec, pas l'etat de depart.
   let etat: PendingObservation = item;
@@ -1033,16 +1079,10 @@ async function syncOneObservation(item: PendingObservation, userId: string): Pro
       if (etat.photos?.length) await updatePendingObservation(etat);
       while (etat.photos?.length) {
         if (utilisateurSyncId !== userId) return false;
-        const photo = etat.photos[0];
-        const form = new FormData();
-        form.append("photo", photo.blob, photo.name);
-        form.append("capturedA", photo.capturedA);
-        if (photo.lat !== undefined && photo.lon !== undefined) {
-          form.append("lat", String(photo.lat));
-          form.append("lon", String(photo.lon));
-        }
-        if (photo.precisionM !== undefined) form.append("precisionM", String(photo.precisionM));
-        await api.post(`/v2/observations/${etat.serverId}/photos`, form);
+        const media = etat.photos[0];
+        // D-C1-3 : l'observation est enregistree ; une PHOTO attend le Wi-Fi (une note vocale, donnee legere, part). Ni erreur ni tentative.
+        if (media.nature !== "AUDIO" && !etatEnvoiPhotos().permis) return false;
+        await envoyerMediaObservation(etat.serverId as string, media);
         etat = { ...etat, photos: etat.photos.slice(1) };
         await updatePendingObservation(etat);
       }
@@ -1190,6 +1230,18 @@ async function completer<T extends { localId: string }>(
  */
 export interface OptionsSynchronisation { readonly manuel?: boolean }
 
+/** Ferme, sous le verrou de capture du compte, les lots restes ouverts sans capture active. Sans Web Locks : rien (voir verrouCapture). */
+async function fermerLotsOrphelins(userId: string): Promise<void> {
+  const legers = (await getAllPendingObservations({ sansPhotos: true })).filter((l) => l.ownerUserId === userId && l.captureOuverte);
+  if (legers.length === 0) return;
+  await siAucuneCapture(userId, async () => {
+    for (const l of legers) {
+      const entier = await getPendingObservation(l.localId);
+      if (entier && entier.captureOuverte) await updatePendingObservation({ ...entier, captureOuverte: false });
+    }
+  });
+}
+
 /** Synchronisation lancee par un geste de l'agent. */
 export const synchroniserManuellement = (): Promise<void> => syncPendingOfflineData({ manuel: true });
 
@@ -1238,6 +1290,9 @@ export async function syncPendingOfflineData(options?: OptionsSynchronisation): 
     }
     if (arretActif()) return;
 
+    // Revue G2 (mineur 2) : un lot de photos automatiques reste « ouvert » si l'onglet a ete tue pendant la capture. Si AUCUNE capture ne
+    // tient le verrou du compte, personne ne le fermera : il est ferme ici (relu ENTIER, ses photos intactes) et part comme toute saisie.
+    await fermerLotsOrphelins(userId);
     // Les plus anciennes d'abord : l'ordre de saisie est celui du terrain, pas celui des cles.
     const observations = (await getAllPendingObservations({ sansPhotos: true }))
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.localId.localeCompare(b.localId));
@@ -1245,6 +1300,9 @@ export async function syncPendingOfflineData(options?: OptionsSynchronisation): 
       if (utilisateurSyncId !== userId || arretActif()) break;
       if (leger.ownerUserId !== userId) continue;
       if (leger.status === "abandonnee" || leger.status === STATUT_REFUS_DROITS) continue;
+      // Lot G2 : un lot de photos automatiques encore alimente par la capture ne part pas. Un lot n'est QUE des photos : il attend en
+      // entier le Wi-Fi (D-C1-3, 01/12/2026 ; l'ancien drapeau `envoiDiffere` n'a plus d'effet).
+      if (leger.captureOuverte || (leger.payload.capture && !etatEnvoiPhotos().permis)) continue;
       const item = await completer(leger, (id) => getPendingObservation(id));
       if (item) await syncOneObservation(item, userId);
     }
@@ -1393,12 +1451,27 @@ function issueRelance(apres: { status: string } | null): IssueRelanceDroits {
 /** Alias conservé pour les pages qui déclenchent la sync depuis le parcours inspection. */
 export const syncPendingInspections = syncPendingOfflineData;
 
+/**
+ * ENVOI DES PHOTOS SELON LE RESEAU (decision D-C1-3 « collecte » de l'utilisateur, 01/12/2026 ; contrat G2, 14.4). Les entites (observation,
+ * defaut, inspection, proposition, session de roulage) partent sur tout reseau ; une PHOTO ne part qu'en Wi-Fi (ou filaire), ou si l'agent a
+ * autorise les photos en donnees mobiles (reglage par compte). Type de reseau inconnu = pas Wi-Fi. Le bouton « Synchroniser » suit la meme
+ * regle. Une photo retenue reste sur le telephone, sans erreur ni tentative comptee ; elle partira au prochain cycle permis.
+ */
+export function etatEnvoiPhotos(): PolitiquePhotos {
+  const connexion = typeof navigator !== "undefined" ? (navigator as unknown as { connection?: { type?: unknown } }).connection : undefined;
+  return politiqueEnvoiPhotos(connexion, photosEnDonneesMobiles());
+}
+
 let started = false;
 export function startOfflineSync() {
   if (started) return;
   started = true;
   refreshPendingCount();
   window.addEventListener("online", () => syncPendingOfflineData());
+  // Le passage du reseau mobile au Wi-Fi ne declenche pas « online » : le changement de type relance l'envoi (photos retenues).
+  const connexion = (navigator as unknown as { connection?: EventTarget }).connection;
+  if (connexion && typeof connexion.addEventListener === "function") connexion.addEventListener("change", () => { if (navigator.onLine) void syncPendingOfflineData(); });
+  window.addEventListener("bdri:reglage-photos", () => { if (navigator.onLine) void syncPendingOfflineData(); });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && navigator.onLine) syncPendingOfflineData();
   });

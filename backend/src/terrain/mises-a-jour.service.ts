@@ -184,6 +184,8 @@ export interface ReleveLu extends ReleveEtat {
   /** Date du constat, ou `null` quand le releve n'en porte pas (portion sans date d'observation). */
   constateLe: Date | null;
   missionId: string | null;
+  /** Lot G2 : l'observation n'est qu'un lot de photos automatiques (`natureCapture`), pas un constat. */
+  captureAuto?: boolean;
 }
 
 export interface RefReleve { type: TypeReleve; id: string }
@@ -196,7 +198,7 @@ export async function lireReleves(client: Client, refs: readonly RefReleve[]): P
   const [obs, def, ins, por] = await Promise.all([
     ids("OBSERVATION").length === 0 ? [] : client.observation.findMany({
       where: { id: { in: ids("OBSERVATION") } },
-      select: { id: true, agentId: true, observeA: true, statut: true, deletedAt: true, tronconId: true, ouvrageId: true, chantierId: true, missionId: true },
+      select: { id: true, agentId: true, observeA: true, statut: true, deletedAt: true, tronconId: true, ouvrageId: true, chantierId: true, missionId: true, natureCapture: true },
     }),
     ids("DEFAUT").length === 0 ? [] : client.defaut.findMany({
       where: { id: { in: ids("DEFAUT") } },
@@ -211,7 +213,8 @@ export async function lireReleves(client: Client, refs: readonly RefReleve[]): P
       select: { id: true, creeParId: true, observeeLe: true, statutValidation: true, deletedAt: true, remplaceeLe: true, tronconId: true, origine: true },
     }),
   ]);
-  for (const o of obs) sortie.set(cleReleve("OBSERVATION", o.id), { type: "OBSERVATION", id: o.id, auteurId: o.agentId, constateLe: o.observeA, statutBrut: o.statut, supprime: o.deletedAt !== null, remplace: false, tronconId: o.tronconId, ouvrageId: o.ouvrageId, chantierId: o.chantierId, missionId: o.missionId, deTerrain: true });
+  // Un lot de photos automatiques (lot G2) n'est pas un constat : il ne fonde aucune mise a jour (`deTerrain` faux, `captureAuto` vrai).
+  for (const o of obs) sortie.set(cleReleve("OBSERVATION", o.id), { type: "OBSERVATION", id: o.id, auteurId: o.agentId, constateLe: o.observeA, statutBrut: o.statut, supprime: o.deletedAt !== null, remplace: false, tronconId: o.tronconId, ouvrageId: o.ouvrageId, chantierId: o.chantierId, missionId: o.missionId, deTerrain: o.natureCapture === null, captureAuto: o.natureCapture !== null });
   for (const d of def) sortie.set(cleReleve("DEFAUT", d.id), { type: "DEFAUT", id: d.id, auteurId: d.constateParId, constateLe: d.constateA, statutBrut: d.statutValidation, supprime: d.deletedAt !== null, remplace: false, tronconId: d.tronconId, ouvrageId: d.ouvrageId, chantierId: null, missionId: d.missionId, deTerrain: true });
   for (const i of ins) sortie.set(cleReleve("INSPECTION", i.id), { type: "INSPECTION", id: i.id, auteurId: i.inspecteurId, constateLe: i.dateInspection, statutBrut: i.statutValidation, supprime: i.deletedAt !== null, remplace: false, tronconId: i.tronconId, ouvrageId: i.ouvrageId, chantierId: null, missionId: i.missionId, deTerrain: true });
   for (const p of por) sortie.set(cleReleve("PORTION", p.id), { type: "PORTION", id: p.id, auteurId: p.creeParId, constateLe: p.observeeLe, statutBrut: p.statutValidation, supprime: p.deletedAt !== null, remplace: p.remplaceeLe !== null, tronconId: p.tronconId, ouvrageId: null, chantierId: null, missionId: null, deTerrain: p.origine === "SAISIE_TERRAIN" });
@@ -291,7 +294,8 @@ export async function lirePropositionsEnAttente(client: Client, cibles: Readonly
            COALESCE(o."tronconId", d."tronconId", i."tronconId", p."tronconId") AS "releveTronconId",
            COALESCE(o."ouvrageId", d."ouvrageId", i."ouvrageId") AS "releveOuvrageId",
            o."chantierId" AS "releveChantierId",
-           COALESCE(p."origine"::text = 'SAISIE_TERRAIN', TRUE) AS "releveDeTerrain"
+           -- Lot G2 (revue, mineur 5) : un lot de photos automatiques n'est pas un releve de terrain, comme dans lireReleves.
+           COALESCE(p."origine"::text = 'SAISIE_TERRAIN', o."natureCapture" IS NULL) AS "releveDeTerrain"
       FROM "mises_a_jour_terrain" m
       JOIN "users" u ON u."id" = m."auteurId"
       LEFT JOIN "observations" o ON m."releveType" = 'Observation' AND o."id" = m."releveId"
@@ -375,6 +379,9 @@ export async function proposer(
   if (!releve || !(await releveVisible(tx, releve, user))) throw new ErreurTerrain("INTROUVABLE", "Relevé introuvable.", { reference: "releve" });
   if (!releveRattacheA(releve, p.cible.type, p.cible.id)) {
     throw new ErreurTerrain("RELEVE_NON_RATTACHE", "Ce relevé n'est pas rattaché à cette cible : un responsable doit d'abord confirmer le rattachement.", { releve: p.releve });
+  }
+  if (releve.captureAuto) {
+    throw new ErreurTerrain("RELEVE_NON_RETENU", "Des photos automatiques ne sont pas un constat : elles ne peuvent pas fonder une mise à jour.", { motif: "CAPTURE_AUTOMATIQUE" });
   }
   if (!releve.deTerrain) throw new ErreurTerrain("RELEVE_NON_RETENU", "Cette portion n'est pas un relevé de terrain (import ou découpe) : elle ne peut pas fonder une mise à jour.");
   if (!releveProposable({ type: p.releve.type, statutBrut: releve.statutBrut, supprime: releve.supprime, remplace: releve.remplace })) {

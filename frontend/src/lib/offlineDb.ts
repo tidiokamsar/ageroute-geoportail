@@ -305,7 +305,24 @@ export interface PendingObservation {
      * est celle d'avant. Le serveur rejoue l'appariement sur sa géométrie et fait foi ; `tronconId` doit être celui du bloc.
      */
     rattachement?: RattachementLocal;
+    /**
+     * Lot G2 (« capture sur le téléphone ») : l'observation n'est que le porteur d'un LOT DE PHOTOS AUTOMATIQUES, pas un constat.
+     * Extension ADDITIVE du contrat serveur (docs/terrain/CONTRAT-CAPTURE-TERRAIN.md, 8.1) : type AUTRE, sans gravité.
+     */
+    capture?: { nature: "PHOTOS_AUTO" };
   };
+  /**
+   * Lot G2 : lot de photos automatiques ENCORE ALIMENTÉ par la capture. La synchronisation l'ignore tant qu'il est ouvert (seule la
+   * capture y écrit) ; il est fermé à 10 photos, au changement de tronçon, à la pause, à l'arrêt, et à la réouverture de l'écran.
+   */
+  captureOuverte?: boolean;
+  /**
+   * Lot G2 : ancien drapeau d'envoi différé. SANS EFFET depuis la décision D-C1-3 « collecte » (01/12/2026) : un lot attend le Wi-Fi (ou
+   * l'autorisation des données mobiles) comme toute photo. Gardé pour lire les lots déjà en file.
+   */
+  envoiDiffere?: boolean;
+  /** Lot G2 : octets des photos du lot, lisibles sans déchiffrer les photos (plafond local de la capture). */
+  octetsCapture?: number;
   /**
    * Photos de l'observation, conservées comme Blob et envoyées APRÈS son acceptation par `POST /v2/observations/:id/photos`
    * (le fichier ne passe pas dans le lot JSON de `/sync/push`, dont le schéma est strict). Chaque photo est retirée de la liste
@@ -317,7 +334,18 @@ export interface PendingObservation {
     lat?: number;
     lon?: number;
     precisionM?: number;
+    /** Cap de déplacement au moment de la prise ; absent quand le GPS n'en donne pas (jamais inventé). */
+    cap?: number;
     capturedA: string;
+    /**
+     * Lot G2 : `AUDIO` pour une note vocale (envoyée par `POST /v2/observations/:id/audio`), absent ou `PHOTO` pour une photo. Une note
+     * vocale vit dans la même liste que les photos : même magasin chiffré, même plafond de cinq médias par saisie, même envoi un à un.
+     */
+    nature?: "PHOTO" | "AUDIO";
+    /** Durée d'une note vocale, en millisecondes (affichage). */
+    dureeMs?: number;
+    /** Lot G2 : photo AUTOMATIQUE. Un 409 du serveur (déjà enregistrée ailleurs) la retire de la file au lieu d'arrêter le lot. */
+    auto?: boolean;
   }[];
   createdAt: string;
   /**

@@ -45,7 +45,7 @@ export type Defaut = {
   constatePar?: { id: string; nomComplet: string } | null;
   mission?: { id: string; code: string; intitule: string } | null;
   validations?: Historique[];
-  medias?: { id: string; chemin: string; sha256: string; mimeType: string; tailleOctets: number; lat: number | null; lon: number | null; precisionM: number | null; capturedA: string | null }[];
+  medias?: { id: string; chemin: string; sha256: string; mimeType: string; tailleOctets: number; lat: number | null; lon: number | null; precisionM: number | null; capturedA: string | null; type?: string; cap?: number | null }[];
 };
 type AppariementSuggestion = {
   tronconId: string;
@@ -74,8 +74,10 @@ type Observation = {
   rattachementDetail?: unknown;
   mission?: { id: string; code: string; intitule: string } | null;
   validations?: Historique[];
-  /** Preuves photo jointes depuis le terrain (`POST /v2/observations/:id/photos`). */
+  /** Preuves photo jointes depuis le terrain (`POST /v2/observations/:id/photos`), et notes vocales (lot G2, `type: AUDIO`). */
   medias?: Defaut["medias"];
+  /** Lot G2 : `PHOTOS_AUTO` quand l'observation n'est qu'un lot de photos automatiques (aucun constat, non validable). */
+  natureCapture?: string | null;
 };
 
 const UNITES: Record<string, string> = {
@@ -99,6 +101,26 @@ export function DetailHistorique({ lignes }: { lignes?: Historique[] }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+/** Lot G2 : une note vocale s'écoute ; elle n'est pas transcrite. Même service de fichiers, mêmes contrôles d'accès que les photos. */
+export function NoteVocaleMedia({ media }: { media: NonNullable<Defaut["medias"]>[number] }) {
+  const [source, setSource] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    let objectUrl: string | null = null;
+    api.get(`/photos/${encodeURIComponent(media.chemin)}`, { responseType: "blob" })
+      .then(({ data }) => { if (!active) return; objectUrl = URL.createObjectURL(data as Blob); setSource(objectUrl); })
+      .catch(() => { if (active) setSource(null); });
+    return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [media.chemin]);
+  return (
+    <figure className="col-span-2 rounded-md border border-gray-200 p-2">
+      {source ? <audio controls src={source} className="w-full" aria-label={`Note vocale, ${media.capturedA ? dateFr(media.capturedA) : "sans date"}`} />
+        : <p className="text-xs text-gray-500">Note vocale indisponible</p>}
+      <figcaption className="mt-1 text-[11px] text-gray-500">Note vocale (non transcrite) · {media.capturedA ? dateFr(media.capturedA) : "date non renseignée"} · {(media.tailleOctets / 1024).toFixed(0)} Ko</figcaption>
+    </figure>
   );
 }
 
@@ -333,7 +355,7 @@ export function DefautsValidationPage() {
                 : observations.length === 0 ? <Card><div className="flex items-center gap-3 text-gray-600"><CheckCircle2 className="h-5 w-5 text-green-700" /><p>Aucune observation en attente de validation.</p></div></Card>
                   : observations.map((item) => (
                     <Card key={item.id} className={selection?.id === item.id ? "border-navy ring-1 ring-navy/20" : ""}>
-                      <div className="flex items-start justify-between gap-3"><div><p className="font-semibold text-navy">{item.type}</p><p className="mt-1 text-xs text-gray-500">{dateFr(item.observeA)} · {item.mission?.code ?? "hors mission"}</p></div><span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800">À valider</span></div>
+                      <div className="flex items-start justify-between gap-3"><div><p className="font-semibold text-navy">{item.type}{item.natureCapture === "PHOTOS_AUTO" ? " · Photos automatiques, aucun constat" : ""}</p><p className="mt-1 text-xs text-gray-500">{dateFr(item.observeA)} · {item.mission?.code ?? "hors mission"}</p></div><span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800">À valider</span></div>
                       <p className="mt-3 line-clamp-3 text-sm text-gray-700">{item.description ?? "Aucune description"}</p>
                       <div className="mt-3 flex items-center justify-between gap-3"><span className="text-xs text-gray-500">{item.lat != null && item.lon != null ? `${item.lat.toFixed(5)}, ${item.lon.toFixed(5)}` : item.pk != null ? `PK ${item.pk}` : "Position non renseignée"}</span><Button size="sm" variant="secondary" onClick={() => choisirSelection("Observation", item.id)}><Eye className="h-4 w-4" /> Examiner</Button></div>
                     </Card>
@@ -349,7 +371,12 @@ export function DefautsValidationPage() {
             {selection?.type === "Observation" && detail ? (
               <Card className="space-y-4 xl:sticky xl:top-4">
                 <div><h2 className="font-semibold text-navy">Revue de l’observation</h2><p className="mt-2 text-sm text-gray-700">{(detail as Observation).description ?? "Aucune description"}</p></div>
-                {!!(detail as Observation).medias?.length && <div><h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Photos de preuve</h3><div className="grid grid-cols-2 gap-2">{(detail as Observation).medias!.map((media) => <PreuvePhoto key={media.id} media={media} />)}</div></div>}
+                {(detail as Observation).natureCapture === "PHOTOS_AUTO" && (
+                  <p role="note" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950">
+                    Photos automatiques prises en roulant : ce n'est pas un constat, aucune dégradation n'en est déduite. Elles ne se valident pas ; elles peuvent être rejetées.
+                  </p>
+                )}
+                {!!(detail as Observation).medias?.length && <div><h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Photos de preuve</h3><div className="grid grid-cols-2 gap-2">{(detail as Observation).medias!.map((media) => (media.type === "AUDIO" || media.mimeType?.startsWith("audio/") ? <NoteVocaleMedia key={media.id} media={media} /> : <PreuvePhoto key={media.id} media={media} />))}</div></div>}
                 <div><h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Historique de validation</h3><DetailHistorique lignes={(detail as Observation).validations} /></div>
                 <section aria-label="Rattachement à un tronçon" className="rounded-md bg-gray-50 p-3">
                   <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">Rattachement à un tronçon</h3>
@@ -367,7 +394,7 @@ export function DefautsValidationPage() {
                 <label className="block text-xs font-medium text-gray-700" htmlFor="commentaire-observation">Motif du rejet (obligatoire pour rejeter)
                   <textarea id="commentaire-observation" value={commentaire} onChange={(event) => setCommentaires((old) => ({ ...old, [selection.id]: event.target.value }))} rows={3} maxLength={2000} className="mt-1 w-full rounded-md border border-gray-300 p-2 text-sm focus:border-navy focus:outline-none focus:ring-2 focus:ring-navy/20" />
                 </label>
-                <div className="flex flex-wrap gap-2"><Button disabled={refreshing} onClick={() => actionObservation("VALIDEE")}><CheckCircle2 className="h-4 w-4" /> Valider</Button><Button variant="danger" disabled={refreshing || !commentaire.trim()} onClick={() => actionObservation("REJETEE")}><XCircle className="h-4 w-4" /> Rejeter</Button></div>
+                <div className="flex flex-wrap gap-2"><Button disabled={refreshing || (detail as Observation | undefined)?.natureCapture === "PHOTOS_AUTO"} onClick={() => actionObservation("VALIDEE")}><CheckCircle2 className="h-4 w-4" /> Valider</Button><Button variant="danger" disabled={refreshing || !commentaire.trim()} onClick={() => actionObservation("REJETEE")}><XCircle className="h-4 w-4" /> Rejeter</Button></div>
               </Card>
             ) : <Card><p className="text-sm text-gray-500">Sélectionnez une observation pour examiner son historique et la décider.</p></Card>}
           </section>
