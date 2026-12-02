@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   config: null as Record<string, unknown> | null,
   historique: [] as Record<string, unknown>[],
   audits: [] as Record<string, unknown>[],
+  p2002: false,
 }));
 
 vi.mock("../middleware/auth.middleware", () => ({
@@ -27,7 +28,10 @@ vi.mock("../lib/prisma", () => {
   const client = {
     configurationCollecte: {
       findUnique: async () => (h.config ? { ...h.config, approuvePar: { id: "admin-1", nomComplet: "Admin" } } : null),
-      create: async ({ data }: { data: Ligne }) => { h.config = { ...data }; return h.config; },
+      create: async ({ data }: { data: Ligne }) => {
+        if (h.p2002) throw Object.assign(new Error("unique"), { code: "P2002" });
+        h.config = { ...data }; return h.config;
+      },
       updateMany: async ({ where, data }: { where: { version: number }; data: Ligne }) => {
         if (!h.config || h.config.version !== where.version) return { count: 0 };
         h.config = { ...h.config, ...data }; return { count: 1 };
@@ -48,7 +52,7 @@ app.use(express.json());
 app.use("/t/parametres-collecte", parametresCollecteV2Router);
 app.use((_e: unknown, _q: express.Request, res: express.Response, _n: express.NextFunction) => { res.status(500).json({ message: "erreur" }); });
 
-beforeEach(() => { h.compte = { id: "admin-1", role: "ADMIN" }; h.config = null; h.historique = []; h.audits = []; });
+beforeEach(() => { h.compte = { id: "admin-1", role: "ADMIN" }; h.config = null; h.historique = []; h.audits = []; h.p2002 = false; });
 const lire = () => request(app).get("/t/parametres-collecte");
 const ecrire = (corps: unknown) => request(app).put("/t/parametres-collecte").send(corps as object);
 
@@ -58,7 +62,7 @@ describe("GET /parametres-collecte", () => {
     const r = await lire();
     expect(r.status).toBe(200);
     expect(r.body.parametres).toMatchObject({ profil: "DEFAUT", version: 0, valeurs: VALEURS_DEFAUT, lisible: true });
-    expect(r.body.parametres.valeurs).toEqual({ espacementPhotoM: 100, precisionGps: { souhaiteeM: 10, acceptableM: 20, degradeeMaxM: 50 }, stockage: { alertePct: 70, critiquePct: 85 }, capaciteIndicative: { photos: 400, mo: 120 } });
+    expect(r.body.parametres.valeurs).toEqual({ espacementPhotoM: 100, precisionGps: { souhaiteeM: 10, acceptableM: 20, degradeeMaxM: 50 }, stockage: { alertePct: 70, critiquePct: 85 }, capaciteIndicative: { photos: 400, mo: 120 }, capaciteMaxMo: 2048 });
     expect(r.body.profils.map((p: { code: string }) => p.code)).toEqual(["DEFAUT", "EXPERIMENTATION_RN1"]);
     expect(r.headers["cache-control"]).toBe("no-store");
   });
@@ -67,6 +71,29 @@ describe("GET /parametres-collecte", () => {
     h.config = { cle: "PARAMETRES_COLLECTE", valeur: { espacementPhotoM: "beaucoup" }, profil: "PERSONNALISE", version: 3 };
     const r = await lire();
     expect(r.body.parametres).toMatchObject({ valeurs: VALEURS_DEFAUT, lisible: false, version: 3 });
+  });
+});
+
+describe("revue du lot (02/12/2026)", () => {
+  it("MOYEN 3 : une version posee avant la borne absolue se lit avec la borne par defaut (2048 Mo), sans devenir illisible", async () => {
+    const { capaciteMaxMo: _ignoree, ...ancienne } = VALEURS_DEFAUT as unknown as Record<string, unknown>;
+    h.config = { cle: "PARAMETRES_COLLECTE", valeur: ancienne, profil: "EXPERIMENTATION_RN1", version: 1 };
+    const r = await lire();
+    expect(r.body.parametres).toMatchObject({ lisible: true, valeurs: { capaciteMaxMo: 2048 } });
+  });
+
+  it("mineur 5 : l'approbateur et la justification ne sont rendus qu'a un ADMIN", async () => {
+    await ecrire({ profil: "EXPERIMENTATION_RN1", justification: "Lancement de l'essai sur la RN1" });
+    expect((await lire()).body.parametres).toMatchObject({ justification: "Lancement de l'essai sur la RN1", approuvePar: { id: "admin-1" } });
+    h.compte = { id: "l", role: "LECTEUR" };
+    expect((await lire()).body.parametres).toMatchObject({ justification: null, approuvePar: null, version: 1, profil: "EXPERIMENTATION_RN1" });
+  });
+
+  it("mineur 5 : deux ADMIN posent la premiere version en meme temps : 409 MODIFICATION_CONCURRENTE, pas 500", async () => {
+    h.p2002 = true;
+    const r = await ecrire({ profil: "DEFAUT", justification: "Premiere version posee" });
+    expect(r.status).toBe(409);
+    expect(r.body.code).toBe("MODIFICATION_CONCURRENTE");
   });
 });
 

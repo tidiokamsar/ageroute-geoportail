@@ -11,7 +11,7 @@ import {
   type EtatFileCapture, type SeuilsCapacite, type VerdictPlafond,
 } from "../capture/plafonds";
 import type { ValeursCollecte } from "../capture/parametres";
-import { prendreVerrouCapture, siAucuneCapture } from "../lib/verrouCapture";
+import { prendreVerrouCapture, rendreApresEcritures, siAucuneCapture } from "../lib/verrouCapture";
 import { demanderStockagePersistant, estimerStockage } from "../lib/roulageHote";
 import {
   ajouterMouvement, ajouterPositionSecousses, nouvelEtatSecousses, type EtatSecousses, type SectionSecousses,
@@ -74,7 +74,7 @@ async function lireFile(userId: string): Promise<EtatFileCapture> {
   return { ...compte, stockage: stockage ? { usageOctets: stockage.usageMo * 1_048_576, quotaOctets: stockage.quotaMo * 1_048_576 } : null };
 }
 
-const seuilsDe = (v: ValeursCollecte): SeuilsCapacite => ({ stockage: v.stockage, capaciteIndicative: v.capaciteIndicative });
+const seuilsDe = (v: ValeursCollecte): SeuilsCapacite => ({ stockage: v.stockage, capaciteIndicative: v.capaciteIndicative, capaciteMaxMo: v.capaciteMaxMo });
 
 /** Une image de la vidéo, réduite à 1 280 px au plus, en JPEG 0,7. `null` : image uniforme (caméra pas prête, objectif masqué). */
 async function saisirImage(video: HTMLVideoElement): Promise<Blob | null | "ECHEC"> {
@@ -132,7 +132,9 @@ export function usePhotosAuto(p: ParamsPhotosAuto): PhotosAuto {
     });
     // D-C1-2 « collecte » : un stockage non persistant peut etre purge par le navigateur ; la demande est faite au demarrage, et dite.
     void demanderStockagePersistant().then((r) => { if (vivant) setStockagePersistant(r); });
-    return () => { vivant = false; liberer?.(); setVerrouTenu(false); };
+    // Le verrou n'est rendu qu'apres la derniere ecriture en cours (photo, fermeture du lot) : sinon une synchronisation pourrait fermer et
+    // reecrire le lot entre la lecture et l'ecriture de cette photo, et la supprimer de l'appareil (revue du lot, MOYEN 1).
+    return () => { vivant = false; void rendreApresEcritures(() => chaine.current, liberer); setVerrouTenu(false); };
   }, [demandeActive, p.userId]);
   const actifReel = demandeActive && verrouTenu;
 

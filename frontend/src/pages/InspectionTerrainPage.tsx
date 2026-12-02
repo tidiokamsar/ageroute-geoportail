@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { ReglageEnvoiPhotos } from "../components/capture/ReglageEnvoiPhotos";
 import { CONSTATS, METHODES, manquesFiche, nombreOuRien, AIDE_DATE_INSPECTION, dateMaxInspection } from "../lib/inspectionTerrain";
 import { useNavigate } from "react-router-dom";
 import { MapPin, Camera, X, CloudOff, CheckCircle2, ClipboardList } from "lucide-react";
@@ -464,6 +465,8 @@ export function InspectionTerrainPage() {
       {/* Photos */}
       <div>
         <label htmlFor="inspection-terrain-page-champ-5" className="block text-sm font-medium text-gray-700 mb-1.5">Photos</label>
+        {/* D-C1-3 (revue du lot, MOYEN 2) : dit si les photos partiront maintenant ou attendront le Wi-Fi, et propose le réglage. */}
+        <div className="mb-2"><ReglageEnvoiPhotos compteId={user?.id} /></div>
         <label className="flex items-center justify-center gap-2 rounded-lg border-2 border-dashed border-gray-300 py-4 text-sm text-gray-500 cursor-pointer active:bg-gray-50">
           <input id="inspection-terrain-page-champ-5" type="file" accept="image/*" capture="environment" multiple onChange={handlePhotoCapture} className="hidden" />
           <Camera className="h-5 w-5" />

@@ -34,8 +34,13 @@ function refuserParametres(res: Response, details: unknown): void {
  *       aucune donnee regionale, aucun filtre de perimetre.
  *     tags: [Terrain v2]
  */
-parametresCollecteV2Router.get("/", requireAuth, requireModuleAccess("inspections"), sansCache, async (_req, res, next) => {
-  try { res.json(await lireParametres(prisma)); } catch (err) { next(err); }
+parametresCollecteV2Router.get("/", requireAuth, requireModuleAccess("inspections"), sansCache, async (req, res, next) => {
+  try {
+    const r = await lireParametres(prisma);
+    // L'approbateur et la justification sont des informations d'administration : seul un ADMIN les lit (revue du lot, mineur 5).
+    if (req.user?.role !== "ADMIN") r.parametres = { ...r.parametres, approuvePar: null, justification: null };
+    res.json(r);
+  } catch (err) { next(err); }
 });
 
 /**

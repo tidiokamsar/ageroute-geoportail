@@ -20,6 +20,12 @@ export const schemaValeursCollecte = z.object({
   stockage: z.object({ alertePct: entier(1, 99), critiquePct: entier(1, 99) }).strict(),
   /** Repli quand l'appareil ne dit pas son stockage : photos automatiques en file et megaoctets. */
   capaciteIndicative: z.object({ photos: entier(10, 10_000), mo: entier(10, 10_000) }).strict(),
+  /**
+   * BORNE ABSOLUE de la capture locale, en Mo, appliquee MEME quand le navigateur dit son quota (revue du lot du 02/12/2026, MOYEN 3) : le
+   * quota du site n'est pas l'espace libre du telephone. Capacite = minimum(quota, borne) ; alertes et arret calcules sur elle. Absente
+   * d'une version posee avant elle : la valeur par defaut.
+   */
+  capaciteMaxMo: entier(50, 100_000).default(2048),
 }).strict().superRefine((v, ctx) => {
   const p = v.precisionGps;
   if (!(p.souhaiteeM <= p.acceptableM && p.acceptableM <= p.degradeeMaxM)) {
@@ -38,6 +44,7 @@ export const VALEURS_DEFAUT: ValeursCollecte = Object.freeze({
   precisionGps: { souhaiteeM: 10, acceptableM: 20, degradeeMaxM: 50 },
   stockage: { alertePct: 70, critiquePct: 85 },
   capaciteIndicative: { photos: 400, mo: 120 },
+  capaciteMaxMo: 2048,
 }) as ValeursCollecte;
 
 export const PROFILS_PREDEFINIS = ["DEFAUT", "EXPERIMENTATION_RN1"] as const;

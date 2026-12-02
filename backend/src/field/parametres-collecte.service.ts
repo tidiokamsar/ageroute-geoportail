@@ -69,7 +69,15 @@ export async function ecrireParametres(
       const maj = await tx.configurationCollecte.updateMany({ where: { cle: CLE_PARAMETRES_COLLECTE, version: avant.version }, data: { ...donnees, updatedAt: maintenant } });
       if (maj.count !== 1) throw new RefusParametres(409, "MODIFICATION_CONCURRENTE", "Les paramètres ont été modifiés pendant votre saisie : relisez-les puis recommencez.");
     } else {
-      await tx.configurationCollecte.create({ data: { cle: CLE_PARAMETRES_COLLECTE, ...donnees } });
+      try {
+        await tx.configurationCollecte.create({ data: { cle: CLE_PARAMETRES_COLLECTE, ...donnees } });
+      } catch (err) {
+        // Deux ADMIN posent la PREMIERE version en meme temps : l'unicite de la cle tranche ; le second est refuse et relit (revue, mineur 5).
+        if (typeof err === "object" && err !== null && (err as { code?: string }).code === "P2002") {
+          throw new RefusParametres(409, "MODIFICATION_CONCURRENTE", "Les paramètres ont été posés pendant votre saisie : relisez-les puis recommencez.");
+        }
+        throw err;
+      }
     }
     await tx.configurationCollecteHistorique.create({
       data: { cle: CLE_PARAMETRES_COLLECTE, version, profil: v.profil, avant: (avant?.valeur ?? undefined) as object | undefined, apres: v.valeurs as object, acteurId: acteur.id, justification },

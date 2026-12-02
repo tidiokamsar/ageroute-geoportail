@@ -1077,15 +1077,20 @@ async function syncOneObservation(item: PendingObservation, userId: string): Pro
       // bandeau le montre (la trace durable est sur le serveur). Jamais bloquant : l'observation est bien enregistree.
       try { noterArbitrage({ localId: item.localId, tronconLocalId: item.payload.rattachement?.tronconId, observeA: item.payload.observeA }, resultat.rattachement); } catch { /* information seulement */ }
       if (etat.photos?.length) await updatePendingObservation(etat);
-      while (etat.photos?.length) {
+      // D-C1-3 : l'observation est enregistree ; une PHOTO attend le Wi-Fi, une NOTE VOCALE (donnee legere) part quand meme, meme placee
+      // apres une photo retenue (revue du lot, mineur 1). Ni erreur ni tentative pour ce qui attend.
+      const photosPermises = etatEnvoiPhotos().permis;
+      let i = 0;
+      while (etat.photos && i < etat.photos.length) {
         if (utilisateurSyncId !== userId) return false;
-        const media = etat.photos[0];
-        // D-C1-3 : l'observation est enregistree ; une PHOTO attend le Wi-Fi (une note vocale, donnee legere, part). Ni erreur ni tentative.
-        if (media.nature !== "AUDIO" && !etatEnvoiPhotos().permis) return false;
+        const media = etat.photos[i];
+        if (media.nature !== "AUDIO" && !photosPermises) { i += 1; continue; }
         await envoyerMediaObservation(etat.serverId as string, media);
-        etat = { ...etat, photos: etat.photos.slice(1) };
+        const rang = i;
+        etat = { ...etat, photos: etat.photos.filter((_, j) => j !== rang) };
         await updatePendingObservation(etat);
       }
+      if (etat.photos?.length) return false;
       await removePendingObservation(item.localId);
       return true;
     }
@@ -1228,7 +1233,16 @@ async function completer<T extends { localId: string }>(
  * d'un 403 APPAREIL_REVOCATION_RECENTE (voir `EtatEnregistrementAppareil`) ; un cycle automatique l'attend. Sans option : automatique
  * (le sens sur : une relance de trop coute une requete refusee, une attente de trop coute quelques minutes).
  */
-export interface OptionsSynchronisation { readonly manuel?: boolean }
+export interface OptionsSynchronisation {
+  readonly manuel?: boolean;
+  /**
+   * Si un cycle tourne deja, en relancer UN apres lui au lieu d'ignorer la demande (revue du lot, mineur 6) : un passage au Wi-Fi pendant
+   * un cycle (qui a retenu les photos) ne doit pas attendre le declencheur suivant.
+   */
+  readonly relancerApres?: boolean;
+}
+
+let relanceDemandee = false;
 
 /** Ferme, sous le verrou de capture du compte, les lots restes ouverts sans capture active. Sans Web Locks : rien (voir verrouCapture). */
 async function fermerLotsOrphelins(userId: string): Promise<void> {
@@ -1237,7 +1251,13 @@ async function fermerLotsOrphelins(userId: string): Promise<void> {
   await siAucuneCapture(userId, async () => {
     for (const l of legers) {
       const entier = await getPendingObservation(l.localId);
-      if (entier && entier.captureOuverte) await updatePendingObservation({ ...entier, captureOuverte: false });
+      if (!entier || !entier.captureOuverte) continue;
+      // COMPARER PUIS ECRIRE (revue du lot, MOYEN 1) : le lot n'est reecrit que s'il n'a pas change depuis la lecture legere (meme nombre de
+      // photos, memes octets), relu juste avant l'ecriture. Sinon une photo ajoutee entre-temps serait retiree par `persister`.
+      if ((entier.photos?.length ?? 0) !== l.nbPhotos || (entier.octetsCapture ?? 0) !== (l.octetsCapture ?? 0)) continue;
+      const relu = (await getAllPendingObservations({ sansPhotos: true })).find((x) => x.localId === l.localId);
+      if (!relu || !relu.captureOuverte || relu.nbPhotos !== l.nbPhotos || (relu.octetsCapture ?? 0) !== (l.octetsCapture ?? 0)) continue;
+      await updatePendingObservation({ ...entier, captureOuverte: false });
     }
   });
 }
@@ -1246,7 +1266,7 @@ async function fermerLotsOrphelins(userId: string): Promise<void> {
 export const synchroniserManuellement = (): Promise<void> => syncPendingOfflineData({ manuel: true });
 
 export async function syncPendingOfflineData(options?: OptionsSynchronisation): Promise<void> {
-  if (syncing) return;
+  if (syncing) { if (options?.relancerApres === true) relanceDemandee = true; return; }
   if (!navigator.onLine || !utilisateurSyncId) return;
   // Appareil retire, compte inactif : AUCUNE requete, file intacte. Voir `EtatSynchronisation`.
   if (arretAppareilRevoque || arretCompteInactif) return;
@@ -1325,6 +1345,7 @@ export async function syncPendingOfflineData(options?: OptionsSynchronisation): 
     syncing = false;
     gesteManuel = false;
     await refreshPendingCount();
+    if (relanceDemandee) { relanceDemandee = false; void syncPendingOfflineData().catch(() => undefined); }
   }
 }
 
@@ -1462,16 +1483,31 @@ export function etatEnvoiPhotos(): PolitiquePhotos {
   return politiqueEnvoiPhotos(connexion, photosEnDonneesMobiles());
 }
 
+let photosPermisesAvant: boolean | null = null;
+
+/**
+ * `change` de `navigator.connection` se declenche aussi sur une simple variation de debit (en roulant, souvent) : ne relancer QUE quand les
+ * photos DEVIENNENT permises (passage au Wi-Fi), jamais a chaque variation (revue du lot, mineur 6). Rend vrai si un cycle est demande.
+ */
+export function surChangementReseau(): boolean {
+  const permis = etatEnvoiPhotos().permis;
+  const devient = permis && photosPermisesAvant === false;
+  photosPermisesAvant = permis;
+  if (devient && navigator.onLine) { void syncPendingOfflineData({ relancerApres: true }); return true; }
+  return false;
+}
+
 let started = false;
 export function startOfflineSync() {
   if (started) return;
   started = true;
+  photosPermisesAvant = etatEnvoiPhotos().permis;
   refreshPendingCount();
   window.addEventListener("online", () => syncPendingOfflineData());
   // Le passage du reseau mobile au Wi-Fi ne declenche pas « online » : le changement de type relance l'envoi (photos retenues).
   const connexion = (navigator as unknown as { connection?: EventTarget }).connection;
-  if (connexion && typeof connexion.addEventListener === "function") connexion.addEventListener("change", () => { if (navigator.onLine) void syncPendingOfflineData(); });
-  window.addEventListener("bdri:reglage-photos", () => { if (navigator.onLine) void syncPendingOfflineData(); });
+  if (connexion && typeof connexion.addEventListener === "function") connexion.addEventListener("change", () => { surChangementReseau(); });
+  window.addEventListener("bdri:reglage-photos", () => { if (navigator.onLine) void syncPendingOfflineData({ relancerApres: true }); });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && navigator.onLine) syncPendingOfflineData();
   });

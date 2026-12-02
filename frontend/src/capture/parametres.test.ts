@@ -12,7 +12,8 @@ describe("paramètres de collecte (appareil)", () => {
     expect(serveur).toContain(`precisionGps: { souhaiteeM: ${p.souhaiteeM}, acceptableM: ${p.acceptableM}, degradeeMaxM: ${p.degradeeMaxM} },`);
     expect(serveur).toContain(`stockage: { alertePct: ${s.alertePct}, critiquePct: ${s.critiquePct} },`);
     expect(serveur).toContain(`capaciteIndicative: { photos: ${c.photos}, mo: ${c.mo} },`);
-    expect(VALEURS_COLLECTE_DEFAUT).toEqual({ espacementPhotoM: 100, precisionGps: { souhaiteeM: 10, acceptableM: 20, degradeeMaxM: 50 }, stockage: { alertePct: 70, critiquePct: 85 }, capaciteIndicative: { photos: 400, mo: 120 } });
+    expect(serveur).toContain(`capaciteMaxMo: ${VALEURS_COLLECTE_DEFAUT.capaciteMaxMo},`);
+    expect(VALEURS_COLLECTE_DEFAUT).toEqual({ espacementPhotoM: 100, precisionGps: { souhaiteeM: 10, acceptableM: 20, degradeeMaxM: 50 }, stockage: { alertePct: 70, critiquePct: 85 }, capaciteIndicative: { photos: 400, mo: 120 }, capaciteMaxMo: 2048 });
   });
 
   it("classe une précision : ≤ 10 souhaitée, ≤ 20 acceptable, ≤ 50 dégradée, au-delà non fiable ; seuils administrés", () => {

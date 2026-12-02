@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Lot G2 dans la file hors ligne EXISTANTE (contrat docs/terrain/CONTRAT-CAPTURE-TERRAIN.md, 3.4, 3.6 et 6.3). Ce que ces tests défendent :
@@ -15,6 +15,8 @@ const h = vi.hoisted(() => ({
   doublons: new Set<string>(),
   plafond: new Set<string>(),
   mobiles: false,
+  lecturesEntieres: 0,
+  ajoutConcurrent: false,
   envois: [] as Array<{ url: string; champs: Record<string, string> }>,
 }));
 
@@ -52,7 +54,17 @@ vi.mock("./offlineDb", () => ({
   getAllPending: vi.fn(async () => []),
   getAllPendingDefauts: vi.fn(async () => []),
   getAllPendingPortions: vi.fn(async () => []),
-  getAllPendingObservations: vi.fn(async () => [...observations.values()].map((o) => ({ ...o }))),
+  getAllPendingObservations: vi.fn(async (options?: { sansPhotos?: boolean }) => [...observations.values()].map((o) => (options?.sansPhotos
+    ? { ...o, photos: undefined, nbPhotos: (o.photos as unknown[] | undefined)?.length ?? 0 }
+    : { ...o }))),
+  getPendingObservation: vi.fn(async (id: string) => {
+    h.lecturesEntieres += 1;
+    const o = observations.get(id);
+    const copie = o ? { ...o, photos: [...((o.photos as unknown[]) ?? [])] } : null;
+    // Simule une capture qui ajoute une photo ENTRE la lecture légère et la lecture entière.
+    if (o && h.ajoutConcurrent) { observations.set(id, { ...o, photos: [...(o.photos as unknown[]), { name: "auto-9.jpg" }], octetsCapture: 99 }); h.ajoutConcurrent = false; }
+    return copie;
+  }),
   updatePendingInspection: vi.fn(async () => undefined),
   updatePendingDefaut: vi.fn(async () => undefined),
   updatePendingPortion: vi.fn(async () => undefined),
@@ -63,7 +75,7 @@ vi.mock("./offlineDb", () => ({
   removePendingObservation: vi.fn(async (localId: string) => { observations.delete(localId); }),
 }));
 
-import { configurerUtilisateurSync, synchroniserManuellement, syncPendingOfflineData } from "./offlineSync";
+import { configurerUtilisateurSync, surChangementReseau, synchroniserManuellement, syncPendingOfflineData } from "./offlineSync";
 
 const LOT = "55555555-5555-4555-8555-555555555555";
 const OBS = "66666666-6666-4666-8666-666666666666";
@@ -181,15 +193,16 @@ describe("D-C1-3 « collecte » : les photos en Wi-Fi seulement par défaut", ()
   });
   const reseau = (type: string | undefined) => Object.defineProperty(navigator, "connection", { configurable: true, writable: true, value: type === undefined ? undefined : { type } });
 
-  it("réseau mobile : l'observation part (sync/push), sa photo reste sur le téléphone, sans erreur ni tentative ; le lot attend en entier", async () => {
+  // CONTRAT MODIFIE (revue du lot, mineur 1 ; contrat 14.4) : la note vocale part sur tout réseau, même placée après une photo retenue.
+  it("réseau mobile : l'observation part (sync/push), sa NOTE VOCALE aussi, sa photo reste sur le téléphone sans erreur ni tentative ; le lot attend en entier", async () => {
     reseau("cellular");
     ordinaire();
     deposerLot();
     await syncPendingOfflineData();
-    expect(h.envois).toHaveLength(0);
+    expect(h.envois.map((e) => e.url)).toEqual([`/v2/observations/${OBS}/audio`]);
     const o = observations.get(OBS);
     expect(o?.serverId).toBe(OBS);
-    expect(o?.photos).toHaveLength(2);
+    expect((o?.photos as Array<{ name: string }>).map((m) => m.name)).toEqual(["main.jpg"]);
     expect(o?.status).toBe("pending");
     expect(o?.tentatives ?? 0).toBe(0);
     expect(observations.get(LOT)?.photos).toHaveLength(2);
@@ -218,10 +231,62 @@ describe("D-C1-3 « collecte » : les photos en Wi-Fi seulement par défaut", ()
     reseau("cellular");
     ordinaire();
     await syncPendingOfflineData();
-    expect(h.envois).toHaveLength(0);
+    // La note vocale est déjà partie (donnée légère) ; la photo attend.
+    expect(h.envois.map((e) => e.url)).toEqual([`/v2/observations/${OBS}/audio`]);
     reseau("wifi");
     await syncPendingOfflineData();
-    expect(h.envois.map((e) => e.url)).toEqual([`/v2/observations/${OBS}/photos`, `/v2/observations/${OBS}/audio`]);
+    expect(h.envois.map((e) => e.url)).toEqual([`/v2/observations/${OBS}/audio`, `/v2/observations/${OBS}/photos`]);
     expect(observations.has(OBS)).toBe(false);
   });
 });
+
+describe("revue du lot (02/12/2026)", () => {
+  const reseau = (type: string | undefined) => Object.defineProperty(navigator, "connection", { configurable: true, writable: true, value: type === undefined ? undefined : { type } });
+  const verrouLibre = () => Object.defineProperty(navigator, "locks", { configurable: true, writable: true, value: { request: async (_n: string, _o: unknown, fn: (v: unknown) => Promise<unknown>) => fn({}) } });
+  afterEach(() => { Object.defineProperty(navigator, "locks", { configurable: true, writable: true, value: undefined }); h.ajoutConcurrent = false; });
+
+  it("MOYEN 1 : un lot orphelin (aucune capture ne tient le verrou) est fermé puis envoyé, ses photos intactes", async () => {
+    verrouLibre();
+    deposerLot({ ouvert: true });
+    await syncPendingOfflineData();
+    expect(h.envois).toHaveLength(2);
+    expect(observations.has(LOT)).toBe(false);
+  });
+
+  it("MOYEN 1 : un lot qui change entre la lecture et l'écriture (photo ajoutée) n'est PAS réécrit : la photo ajoutée n'est jamais retirée", async () => {
+    verrouLibre();
+    deposerLot({ ouvert: true });
+    h.ajoutConcurrent = true;
+    await syncPendingOfflineData();
+    const lot = observations.get(LOT);
+    expect(lot?.captureOuverte).toBe(true);
+    expect((lot?.photos as Array<{ name: string }>).map((p) => p.name)).toEqual(["auto-1.jpg", "auto-2.jpg", "auto-9.jpg"]);
+    expect(h.envois).toHaveLength(0);
+  });
+
+  it("mineur 6 : l'évènement `change` ne relance un cycle que quand les photos DEVIENNENT permises (passage au Wi-Fi)", async () => {
+    reseau("cellular");
+    surChangementReseau();
+    expect(surChangementReseau()).toBe(false);
+    reseau("cellular");
+    expect(surChangementReseau()).toBe(false);
+    reseau("wifi");
+    deposerLot();
+    expect(surChangementReseau()).toBe(true);
+    await vi.waitFor(() => expect(observations.has(LOT)).toBe(false));
+    reseau("wifi");
+    expect(surChangementReseau()).toBe(false);
+  });
+
+  it("mineur 6 : une demande pendant un cycle en cours (passage au Wi-Fi) relance UN cycle après lui", async () => {
+    reseau("cellular");
+    deposerLot();
+    const premier = syncPendingOfflineData();
+    reseau("wifi");
+    await syncPendingOfflineData({ relancerApres: true });
+    await premier;
+    await vi.waitFor(() => expect(observations.has(LOT)).toBe(false));
+    expect(h.envois).toHaveLength(2);
+  });
+});
+

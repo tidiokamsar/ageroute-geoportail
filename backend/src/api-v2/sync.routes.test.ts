@@ -345,6 +345,18 @@ describe("POST /resolve", () => {
     expect(r.body.motif).toBe("NOUVEL_IDENTIFIANT_REQUIS");
   });
 
+  it("D-C1-6 (contrat 14.1) : un LECTEUR ne tranche aucun conflit, meme celui de SA saisie : 403, rien n'est lu", async () => {
+    compte.role = "LECTEUR";
+    h.conflit = {
+      id: uuid(5), operationId: uuid(6), entityType: "Observation", entityId: "observation-1", resolution: null,
+    };
+    const r = await request(app()).post("/api/v2/sync/resolve")
+      .send({ conflitId: uuid(5), resolution: "SERVEUR" });
+    expect(r.status).toBe(403);
+    expect(r.body.code).toBe("ROLE_INSUFFISANT");
+    compte.role = "INSPECTEUR";
+  });
+
   it("refuse à un agent de trancher le conflit d'un autre compte", async () => {
     h.conflit = {
       id: uuid(5), operationId: uuid(6), entityType: "Observation", entityId: "observation-1", resolution: null,

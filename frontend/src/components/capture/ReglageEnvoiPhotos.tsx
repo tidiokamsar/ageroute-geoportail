@@ -23,12 +23,13 @@ export function ReglageEnvoiPhotos({ compteId }: { compteId: string | undefined 
   const politique = politiqueEnvoiPhotos(connexion(), mobiles);
   return (
     <div className="space-y-1">
-      <p role="status" className={politique.permis ? "text-sm text-gray-900" : "rounded-md border border-amber-400 bg-amber-50 p-2 text-sm text-amber-950"}>
+      {/* Annoncé (role="status") seulement quand les photos ATTENDENT : un Wi-Fi qui va bien n'a pas à être lu à chaque écran. */}
+      <p role={politique.permis ? undefined : "status"} className={politique.permis ? "text-sm text-gray-900" : "rounded-md border border-amber-400 bg-amber-50 p-2 text-sm text-amber-950"}>
         {politique.permis ? (mobiles ? "Les photos partent sur tout réseau (données mobiles autorisées)." : "Wi-Fi : les photos partent.") : messageAttentePhotos(politique.raison)}
       </p>
       <label className="flex min-h-12 items-center gap-2 text-sm">
         <input type="checkbox" checked={mobiles} onChange={(e) => setMobiles(e.target.checked)} />
-        Envoyer aussi les photos en données mobiles (réglage de ce compte sur cet appareil)
+        Envoyer les photos sur tout réseau, y compris en données mobiles (réglage de ce compte sur cet appareil)
       </label>
     </div>
   );

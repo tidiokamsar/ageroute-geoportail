@@ -302,3 +302,13 @@ describe("apercus des photos : revoques au verrou, recrees au deverrouillage, ja
     expect(nombreUrlsApercu()).toBe(0);
   });
 });
+
+describe("revue du lot (MOYEN 2) : l'écran dit si les photos attendent le Wi-Fi", () => {
+  afterEach(() => { Object.defineProperty(navigator, "connection", { configurable: true, writable: true, value: { type: "wifi" } }); });
+  it("type de réseau inconnu : le message et le réglage « photos sur tout réseau » sont sur l'écran d'inspection", async () => {
+    Object.defineProperty(navigator, "connection", { configurable: true, writable: true, value: undefined });
+    rendre();
+    expect(await screen.findByText(/Type de réseau inconnu/)).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /Envoyer les photos sur tout réseau/ })).toBeInTheDocument();
+  });
+});

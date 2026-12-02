@@ -46,4 +46,15 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Revue du lot (02/12/2026, MAJEUR 1) : sans ces deux declarations, Android refuse d'emblee la position que Capacitor demande pour la
+         page (BridgeWebChromeClient.onGeolocationPermissionsShowPrompt, @capacitor/android 8.5.3 ; Bridge active setGeolocationEnabled) :
+         ni roulage, ni rattachement G1, ni photo automatique dans l'APK. COARSE seule suffit sur Android 12+ (position approchee). -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Declarer CAMERA et la position rend ces materiels OBLIGATOIRES pour le magasin d'applications ; ils ne le sont pas : la saisie
+         manuelle reste possible sans eux. -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 </manifest>
