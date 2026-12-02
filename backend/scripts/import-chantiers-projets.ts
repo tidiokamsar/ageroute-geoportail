@@ -11,8 +11,15 @@
  *
  * Usage : PROJETS_XLSX_PATH=/chemin/fichier.xlsx tsx scripts/import-chantiers-projets.ts
  */
-import * as XLSX from "xlsx";
+import { openWorkbook, Workbook } from "./lib/excel-grid";
 import { PrismaClient } from "@prisma/client";
+
+// Ce script ecrit en base SANS passer par audit_logs (regle 3 de AGENTS.md : toute ecriture est auditee). Il ne s'execute
+// que sur accord explicite de l'operateur, qui sait que ses ecritures ne seront pas journalisees (revue du 02/12/2026).
+if (process.env.SCRIPT_SANS_AUDIT !== "OUI") {
+  console.error("Refus : ce script ecrit sans journal d'audit. Pour l'executer en connaissance de cause : SCRIPT_SANS_AUDIT=OUI.");
+  process.exit(2);
+}
 
 const xlsPath = process.env.PROJETS_XLSX_PATH;
 if (!xlsPath) {
@@ -78,8 +85,8 @@ interface Row {
   observations?: string;
 }
 
-function readSheet(wb: XLSX.WorkBook, name: string, hasCode: boolean): Row[] {
-  const raw = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[name], { header: 1, defval: "" });
+function readSheet(wb: Workbook, name: string, hasCode: boolean): Row[] {
+  const raw = wb.sheet(name);
   const off = hasCode ? 1 : 0;
   const rows: Row[] = [];
   for (let i = 2; i < raw.length; i++) {
@@ -106,7 +113,7 @@ function readSheet(wb: XLSX.WorkBook, name: string, hasCode: boolean): Row[] {
 }
 
 async function main() {
-  const wb = XLSX.readFile(xlsPath!);
+  const wb = await openWorkbook(xlsPath!);
   const rows = [
     ...readSheet(wb, "FER", false),
     ...readSheet(wb, "BND-FINEX", true),
