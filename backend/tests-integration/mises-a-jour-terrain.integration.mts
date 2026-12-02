@@ -327,8 +327,8 @@ async function main() {
   verifier("D3 un releve date dans le futur ne fonde rien (422 DATE_DE_CONSTAT_FUTURE)", (await proposer(T.agent, { releve: { type: "OBSERVATION", id: futurObs.id } })).body.code === "DATE_DE_CONSTAT_FUTURE");
   verifier("D3 un releve que le compte ne voit pas : 404 (l'inspecteur etranger)", (await proposer(T.agent2, { releve: { type: "OBSERVATION", id: obsNew.id } })).status === 404);
   // CONTRAT MODIFIE (D-C1-6, 01/12/2026) : le LECTEUR propose depuis SES releves ; celui d'autrui lui est invisible (404, comme l'inspecteur etranger).
-  const parLecteur = await proposer(T.lecteur, { releve: { type: "OBSERVATION", id: obsNew.id } });
-  verifier("D3 D-C1-6 : un LECTEUR ne propose pas depuis le releve d'autrui (404 INTROUVABLE, reference releve)", parLecteur.status === 404 && parLecteur.body.reference === "releve", parLecteur.body);
+  const propLecteur = await proposer(T.lecteur, { releve: { type: "OBSERVATION", id: obsNew.id } });
+  verifier("D3 D-C1-6 : un LECTEUR ne propose pas depuis le releve d'autrui (404 INTROUVABLE, reference releve)", propLecteur.status === 404 && propLecteur.body.reference === "releve", propLecteur.body);
   verifier("D3 un agent d'une autre region ne peut pas viser T1 (404 masque)", (await proposer(T.agentR2, { releve: { type: "OBSERVATION", id: obsNew.id } })).status === 404);
   verifier("D3 portion importee : ne fonde pas une mise a jour (422)", (await proposer(T.chef, { releve: { type: "PORTION", id: pImport.id } })).status === 422);
   verifier("D3 une portion ne peut pas viser un ouvrage (400)", (await proposer(T.chef, { cible: { type: "OUVRAGE", id: O1.id }, releve: { type: "PORTION", id: pTerrain.id } })).status === 400);

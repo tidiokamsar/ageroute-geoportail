@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Activity, Camera, Landmark, Mic, Square, X } from "lucide-react";
-import { PAS_DEFAUT_M, PAS_PROPOSES, bornerPas, type PositionCapture } from "../../capture/declenchement";
+import { PAS_PROPOSES, bornerPas, type PositionCapture } from "../../capture/declenchement";
 import { APPROCHE_INITIALE, libelleEtatOfficiel, suivreApproche, type Alerte, type EtatApproche, type OuvrageProche } from "../../capture/approcheOuvrage";
 import { verdictNote, extensionNote } from "../../capture/plafonds";
-import { CLE_ENVOI_DIFFERE, CLE_PAS_PHOTOS } from "../../capture/modeRoute";
 import { AVERTISSEMENT_SECOUSSES, SEUILS_SECOUSSES, type SectionSecousses } from "../../roulage/indices";
 import { usePhotosAuto, useSecousses, useNoteVocale, type NoteEnregistree } from "../../hooks/useCaptureTerrain";
-import { ecrireStockageLocal, lireStockageLocal } from "../../lib/compteCourant";
+import { classePrecision, LIBELLE_PRECISION, LIBELLE_PROFIL } from "../../capture/parametres";
+import { useParametresCollecte } from "../../lib/parametresCollecte";
+import { ReglageEnvoiPhotos } from "./ReglageEnvoiPhotos";
 import { enregistrerObservation, LIBELLES_GRAVITE } from "../../lib/observationsTerrain";
 import { GRAVITES_OBSERVATION, type RattachementLocal } from "../../lib/offlineDb";
 import { toast } from "../../lib/toast";
@@ -23,7 +24,11 @@ import { messageStockageLocal } from "../AlerteStockageLocal";
  * Le mode route (gros boutons) est porté par l'écran hôte. Toutes les positions sont celles RETENUES par l'enregistreur.
  */
 
-export const ROLES_CAPTURE = ["ADMIN", "GESTIONNAIRE", "INSPECTEUR"] as const;
+/**
+ * Rôles qui capturent. DÉCISION D-C1-6 DE L'UTILISATEUR (01/12/2026) : le LECTEUR doté du module `inspections` capture aussi (photos
+ * automatiques, note vocale, constat d'ouvrage) ; tout part comme proposition, validée par un tiers. Le serveur refait le contrôle.
+ */
+export const ROLES_CAPTURE = ["ADMIN", "GESTIONNAIRE", "INSPECTEUR", "LECTEUR"] as const;
 
 interface Props {
   userId: string | undefined;
@@ -67,17 +72,20 @@ const jour = (iso: string) => new Date(iso).toLocaleDateString("fr-FR");
 export function CaptureTerrainPanneau(p: Props) {
   const peutEcrire = !!p.role && (ROLES_CAPTURE as readonly string[]).includes(p.role);
 
-  // --- Réglages de l'agent, gardés par compte (préfixe du compte : effacés avec lui).
+  // --- Paramètres de collecte administrés (D-C1-4 « collecte ») : le pas proposé est l'espacement en vigueur ; l'agent peut le changer
+  // pour la session (son choix n'est plus gardé : une révision des seuils s'applique à la session suivante).
+  const parametres = useParametresCollecte(p.userId);
   const [photosDemandees, setPhotosDemandees] = useState(false);
-  const [pasM, setPasM] = useState(() => bornerPas(Number(lireStockageLocal(CLE_PAS_PHOTOS) ?? PAS_DEFAUT_M)));
-  const [envoiDiffere, setEnvoiDiffere] = useState(() => lireStockageLocal(CLE_ENVOI_DIFFERE) !== "non");
-  const changerPas = (v: number) => { const b = bornerPas(v); setPasM(b); ecrireStockageLocal(CLE_PAS_PHOTOS, String(b)); };
-  const changerDiffere = (v: boolean) => { setEnvoiDiffere(v); ecrireStockageLocal(CLE_ENVOI_DIFFERE, v ? "oui" : "non"); };
+  const [pasChoisi, setPasChoisi] = useState<number | null>(null);
+  const pasM = bornerPas(pasChoisi ?? parametres.valeurs.espacementPhotoM);
+  const pasProposes = [...new Set([...PAS_PROPOSES, bornerPas(parametres.valeurs.espacementPhotoM)])].sort((a, b) => a - b);
+  const changerPas = (v: number) => setPasChoisi(bornerPas(v));
 
   const photos = usePhotosAuto({
     actif: peutEcrire && photosDemandees && p.sessionEnCours, userId: p.userId, sessionId: p.sessionId, missionId: p.missionId,
-    tronconId: p.tronconId, rattachement: p.rattachement, position: p.position, pasM, envoiDiffere,
+    tronconId: p.tronconId, rattachement: p.rattachement, position: p.position, pasM, valeurs: parametres.valeurs,
   });
+  const classeGps = classePrecision(p.position?.precisionM ?? null, parametres.valeurs.precisionGps);
   const secousses = useSecousses(p.position ? { tMs: p.position.tMs, lat: p.position.lat, lon: p.position.lon, precisionM: p.position.precisionM, vitesseKmH: p.position.vitesseKmH } : null);
 
   // --- Note vocale à un point. Les props sont lues par une référence : l'écran hôte reconstruit la position à chaque rendu, et une
@@ -168,9 +176,16 @@ export function CaptureTerrainPanneau(p: Props) {
       <h2 id="capture-titre" className="text-base font-semibold text-navy">Capture sur le téléphone</h2>
       {!peutEcrire && (
         <p role="status" className="rounded-md border border-gray-300 bg-gray-50 p-2 text-sm text-gray-900">
-          Votre rôle permet de consulter : les photos automatiques et la note vocale sont réservées aux rôles qui saisissent (inspecteur,
-          gestionnaire, administrateur). Les secousses et les alertes d'ouvrage restent disponibles.
+          Votre rôle ne permet pas la capture : les secousses et les alertes d'ouvrage restent disponibles.
         </p>
+      )}
+      <p className="text-xs text-gray-700">
+        Seuils {parametres.source === "SERVEUR" ? `du profil ${LIBELLE_PROFIL[parametres.profil]} (version ${parametres.version})` : "par défaut (jamais lus sur cet appareil)"} :
+        photo tous les {parametres.valeurs.espacementPhotoM} m ; précision GPS souhaitée ≤ {parametres.valeurs.precisionGps.souhaiteeM} m, acceptable ≤ {parametres.valeurs.precisionGps.acceptableM} m,
+        non fiable au-delà de {parametres.valeurs.precisionGps.degradeeMaxM} m. Seuils provisoires.
+      </p>
+      {p.position && (
+        <p role="status" className="text-sm">Précision GPS actuelle : {p.position.precisionM !== null ? `${Math.round(p.position.precisionM)} m, ` : ""}{LIBELLE_PRECISION[classeGps]}.</p>
       )}
 
       {/* ------------------------------------------------------------ Ouvrage à l'approche */}
@@ -211,13 +226,10 @@ export function CaptureTerrainPanneau(p: Props) {
           <input type="checkbox" checked={photosDemandees} onChange={(e) => setPhotosDemandees(e.target.checked)} />
           Prendre une photo tous les
           <select aria-label="Pas des photos automatiques" value={pasM} onChange={(e) => changerPas(Number(e.target.value))} className="rounded-md border border-gray-300 px-2 py-1">
-            {PAS_PROPOSES.map((v) => <option key={v} value={v}>{v} m</option>)}
+            {pasProposes.map((v) => <option key={v} value={v}>{v} m</option>)}
           </select>
         </label>
-        <label className="flex min-h-12 items-center gap-2 text-sm">
-          <input type="checkbox" checked={envoiDiffere} onChange={(e) => changerDiffere(e.target.checked)} />
-          Garder les photos sur le téléphone jusqu'au bouton « Synchroniser » (Wi-Fi au bureau, données mobiles épargnées)
-        </label>
+        <ReglageEnvoiPhotos compteId={p.userId} />
         <p className="text-xs text-gray-700">
           Ce sont des photos, jamais un constat : aucune dégradation n'en est déduite. Volume estimé (non mesuré) : 1 à 3 Mo par km au pas de 100 m.
         </p>
@@ -230,6 +242,10 @@ export function CaptureTerrainPanneau(p: Props) {
               {photos.file ? ` En attente d'envoi sur ce téléphone : ${photos.file.photosEnFile} photo(s), ${mo(photos.file.octetsEnFile)} Mo.` : ""}
               {photos.ecartees > 0 ? ` ${photos.ecartees} image(s) uniforme(s) écartée(s) (caméra pas prête ou masquée).` : ""}
             </p>
+            {photos.plafond.ok && photos.plafond.alerte && <p role="status" className="rounded-md border border-amber-400 bg-amber-50 p-2 text-sm text-amber-950">{photos.plafond.alerte}</p>}
+            {photos.stockagePersistant === false && (
+              <p role="status" className="text-xs text-gray-800">Le navigateur n'a pas accordé le stockage persistant : s'il manque de place, il pourrait purger les données de ce site. Envoyez les photos dès que le Wi-Fi le permet.</p>
+            )}
             {!photos.plafond.ok && (
               <div role="alert" className="rounded-md border border-red-400 bg-red-50 p-2 text-sm text-red-950">
                 {photos.plafond.message}

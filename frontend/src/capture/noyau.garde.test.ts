@@ -14,7 +14,7 @@ const retirerCommentaires = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").re
 
 describe("noyau pur de la capture", () => {
   it("le dossier porte les noyaux attendus", () => {
-    expect(sources.sort()).toEqual(["approcheOuvrage.ts", "declenchement.ts", "modeRoute.ts", "plafonds.ts"]);
+    expect(sources.sort()).toEqual(["approcheOuvrage.ts", "declenchement.ts", "modeRoute.ts", "parametres.ts", "plafonds.ts", "reseau.ts"]);
   });
 
   for (const f of sources) {

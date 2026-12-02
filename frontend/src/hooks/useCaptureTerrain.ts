@@ -5,15 +5,18 @@
  * veille GPS ici : les positions sont celles que l'enregistreur de roulage a RETENUES, passées par l'écran (contrat G1, 7.1).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { avancer, bornerPas, DECLENCHEUR_INITIAL, PRECISION_MAX_M, type EtatDeclencheur, type PositionCapture } from "../capture/declenchement";
+import { avancer, bornerPas, DECLENCHEUR_INITIAL, type EtatDeclencheur, type PositionCapture } from "../capture/declenchement";
 import {
   choisirFormatNote, dimensionsReduites, imageUniforme, lieuCapturable, motifFermetureLot, NOTE_DEBIT_BPS, NOTE_DUREE_MAX_MS, verdictPlafond,
-  type EtatFileCapture, type VerdictPlafond,
+  type EtatFileCapture, type SeuilsCapacite, type VerdictPlafond,
 } from "../capture/plafonds";
+import type { ValeursCollecte } from "../capture/parametres";
+import { prendreVerrouCapture, siAucuneCapture } from "../lib/verrouCapture";
+import { demanderStockagePersistant, estimerStockage } from "../lib/roulageHote";
 import {
   ajouterMouvement, ajouterPositionSecousses, nouvelEtatSecousses, type EtatSecousses, type SectionSecousses,
 } from "../roulage/indices";
-import { ajouterPhotoAuLot, compterFileCapture, espaceRestant, fermerLot, fermerLotsOuverts } from "../lib/captureTerrain";
+import { ajouterPhotoAuLot, compterFileCapture, fermerLot, fermerLotsOuverts } from "../lib/captureTerrain";
 import type { RattachementLocal } from "../lib/offlineDb";
 import { messageStockageLocal } from "../components/AlerteStockageLocal";
 
@@ -33,7 +36,8 @@ export interface ParamsPhotosAuto {
   rattachement: RattachementLocal | null;
   position: PositionCapture | null;
   pasM: number;
-  envoiDiffere: boolean;
+  /** Paramètres de collecte administrés en vigueur (D-C1-4 « collecte ») : seuil de précision, seuils de stockage, capacité indicative. */
+  valeurs: ValeursCollecte;
 }
 
 export interface PhotosAuto {
@@ -57,14 +61,20 @@ export interface PhotosAuto {
   prendreMaintenant: () => void;
   /** Après un plafond atteint, un geste de l'agent relit la file et relance la capture si elle est redescendue. */
   reessayer: () => void;
+  /** Réponse du navigateur à la demande de stockage persistant (`null` : pas encore demandée). */
+  stockagePersistant: boolean | null;
+  /** Vrai si une autre capture (autre onglet) tient le verrou du compte : celle-ci ne démarre pas. */
+  verrouRefuse: boolean;
 }
 
-const PLAFOND_OK: VerdictPlafond = { ok: true };
+const PLAFOND_OK: VerdictPlafond = { ok: true, alerte: null, partPct: null, capaciteRestantePhotos: null };
 
 async function lireFile(userId: string): Promise<EtatFileCapture> {
-  const [compte, espace] = await Promise.all([compterFileCapture(userId), espaceRestant()]);
-  return { ...compte, espaceRestantOctets: espace };
+  const [compte, stockage] = await Promise.all([compterFileCapture(userId), estimerStockage()]);
+  return { ...compte, stockage: stockage ? { usageOctets: stockage.usageMo * 1_048_576, quotaOctets: stockage.quotaMo * 1_048_576 } : null };
 }
+
+const seuilsDe = (v: ValeursCollecte): SeuilsCapacite => ({ stockage: v.stockage, capaciteIndicative: v.capaciteIndicative });
 
 /** Une image de la vidéo, réduite à 1 280 px au plus, en JPEG 0,7. `null` : image uniforme (caméra pas prête, objectif masqué). */
 async function saisirImage(video: HTMLVideoElement): Promise<Blob | null | "ECHEC"> {
@@ -96,6 +106,9 @@ export function usePhotosAuto(p: ParamsPhotosAuto): PhotosAuto {
   const [plafond, setPlafond] = useState<VerdictPlafond>(PLAFOND_OK);
   const [erreur, setErreur] = useState<string | null>(null);
   const [cachee, setCachee] = useState(() => typeof document !== "undefined" && document.visibilityState === "hidden");
+  const [stockagePersistant, setStockagePersistant] = useState<boolean | null>(null);
+  const [verrouRefuse, setVerrouRefuse] = useState(false);
+  const [verrouTenu, setVerrouTenu] = useState(false);
 
   const declencheur = useRef<EtatDeclencheur>(DECLENCHEUR_INITIAL);
   const chaine = useRef<Promise<void>>(Promise.resolve());
@@ -105,7 +118,23 @@ export function usePhotosAuto(p: ParamsPhotosAuto): PhotosAuto {
   const params = useRef(p);
   params.current = p;
 
-  const actifReel = p.actif && !cachee && !!p.userId && !!p.sessionId;
+  const demandeActive = p.actif && !cachee && !!p.userId && !!p.sessionId;
+  // Une seule capture par compte (revue G2, mineur 4) : le verrou est pris tant que la capture est demandee, et rendu ensuite.
+  useEffect(() => {
+    if (!demandeActive || !p.userId) { setVerrouTenu(false); setVerrouRefuse(false); return undefined; }
+    let vivant = true;
+    let liberer: (() => void) | null = null;
+    void prendreVerrouCapture(p.userId).then((l) => {
+      if (!vivant) { l?.(); return; }
+      liberer = l;
+      setVerrouTenu(l !== null);
+      setVerrouRefuse(l === null);
+    });
+    // D-C1-2 « collecte » : un stockage non persistant peut etre purge par le navigateur ; la demande est faite au demarrage, et dite.
+    void demanderStockagePersistant().then((r) => { if (vivant) setStockagePersistant(r); });
+    return () => { vivant = false; liberer?.(); setVerrouTenu(false); };
+  }, [demandeActive, p.userId]);
+  const actifReel = demandeActive && verrouTenu;
 
   // Page cachée : la caméra s'arrête et le lot se ferme (le navigateur suspendrait de toute façon la vidéo).
   useEffect(() => {
@@ -120,8 +149,12 @@ export function usePhotosAuto(p: ParamsPhotosAuto): PhotosAuto {
     if (!p.userId) return;
     const userId = p.userId;
     chaine.current = chaine.current.then(async () => {
-      try { await fermerLotsOuverts(userId); } catch { /* coffre verrouillé : refait à la prochaine ouverture */ }
-      try { const f = await lireFile(userId); fileRef.current = f; setFile(f); setPlafond(verdictPlafond(f)); } catch { /* idem */ }
+      // Un lot ouvert n'est ferme que si AUCUNE capture (autre onglet) ne l'alimente (revue G2, mineur 4). Sans Web Locks : comme avant.
+      try {
+        const r = await siAucuneCapture(userId, () => fermerLotsOuverts(userId));
+        if (r === "SANS_VERROU") await fermerLotsOuverts(userId);
+      } catch { /* coffre verrouillé : refait à la prochaine ouverture */ }
+      try { const f = await lireFile(userId); fileRef.current = f; setFile(f); setPlafond(verdictPlafond(f, seuilsDe(params.current.valeurs))); } catch { /* idem */ }
     });
   }, [p.userId]);
 
@@ -191,7 +224,7 @@ export function usePhotosAuto(p: ParamsPhotosAuto): PhotosAuto {
     chaine.current = chaine.current.then(async () => {
       // Le plafond est relu avec la photo de plus comptée AVANT la prise.
       const f = fileRef.current ?? await lireFile(userId);
-      const verdict = verdictPlafond(f);
+      const verdict = verdictPlafond(f, seuilsDe(params.current.valeurs));
       setPlafond(verdict);
       if (!verdict.ok) return;
       const image = await saisirImage(video);
@@ -209,7 +242,7 @@ export function usePhotosAuto(p: ParamsPhotosAuto): PhotosAuto {
           precisionM: position.precisionM, capDeg: position.capDeg,
         }, {
           userId, sessionId, missionId: ctx.missionId, rattachement: ctx.tronconId ? ctx.rattachement : null,
-          pasM: bornerPas(ctx.pasM), envoiDiffere: ctx.envoiDiffere,
+          pasM: bornerPas(ctx.pasM), envoiDiffere: false,
         });
         const suivant = { id: r.lotId, nbPhotos: r.nbPhotos, tronconId: r.nouveauLot ? ctx.tronconId : (lotRef.current?.tronconId ?? ctx.tronconId) };
         lotRef.current = suivant;
@@ -239,7 +272,7 @@ export function usePhotosAuto(p: ParamsPhotosAuto): PhotosAuto {
   useEffect(() => {
     const position = params.current.position;
     if (!actifReel || !position || camera !== "ACTIVE") return;
-    const issue = avancer(declencheur.current, position, params.current.pasM);
+    const issue = avancer(declencheur.current, position, params.current.pasM, params.current.valeurs.precisionGps.degradeeMaxM);
     declencheur.current = issue.etat;
     if (issue.declenche) capturer(issue.position);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- une position se reconnaît à son heure.
@@ -256,7 +289,7 @@ export function usePhotosAuto(p: ParamsPhotosAuto): PhotosAuto {
   const prendreMaintenant = useCallback(() => {
     const position = params.current.position;
     if (!position || camera !== "ACTIVE") return;
-    if (position.precisionM !== null && position.precisionM > PRECISION_MAX_M) return;
+    if (position.precisionM !== null && position.precisionM > params.current.valeurs.precisionGps.degradeeMaxM) return;
     capturer(position);
   }, [camera, capturer]);
 
@@ -265,13 +298,14 @@ export function usePhotosAuto(p: ParamsPhotosAuto): PhotosAuto {
     if (!userId) return;
     chaine.current = chaine.current.then(async () => {
       const f = await lireFile(userId);
-      fileRef.current = f; setFile(f); setPlafond(verdictPlafond(f));
+      fileRef.current = f; setFile(f); setPlafond(verdictPlafond(f, seuilsDe(params.current.valeurs)));
     }).catch(() => undefined);
   }, []);
 
   let suspension: string | null = null;
   if (!p.actif) suspension = null;
   else if (!p.sessionId) suspension = "La capture démarre avec l'enregistrement.";
+  else if (verrouRefuse) suspension = "Une capture automatique tourne déjà pour ce compte (autre onglet ou autre fenêtre) : une seule à la fois. Fermez l'autre écran pour capturer ici.";
   else if (cachee) suspension = "Page cachée : la caméra est arrêtée. Revenez sur cet écran pour reprendre.";
   else if (camera === "REFUSEE") suspension = "La caméra est refusée pour ce site. L'autoriser dans les réglages du navigateur.";
   else if (camera === "ABSENTE") suspension = "Aucune caméra utilisable sur cet appareil.";
@@ -279,13 +313,13 @@ export function usePhotosAuto(p: ParamsPhotosAuto): PhotosAuto {
   else if (!plafond.ok) suspension = plafond.message;
   else if (!lieuCapturable({ tronconId: p.tronconId, missionId: p.missionId })) {
     suspension = "En attente d'un tronçon désigné (bandeau « Vous êtes sur ») ou d'une mission liée à la session : sans l'un ou l'autre, le serveur ne saurait pas ranger les photos.";
-  } else if (p.position && p.position.precisionM !== null && p.position.precisionM > PRECISION_MAX_M) {
-    suspension = "Précision GPS insuffisante (au-delà de 50 m) : aucune photo n'est prise.";
+  } else if (p.position && p.position.precisionM !== null && p.position.precisionM > p.valeurs.precisionGps.degradeeMaxM) {
+    suspension = `Précision GPS non fiable (au-delà de ${p.valeurs.precisionGps.degradeeMaxM} m) : aucune photo n'est prise.`;
   }
 
   return {
     camera, suspension, photosSession, ecartees, lot: lot ? { id: lot.id, nbPhotos: lot.nbPhotos } : null, plafond, file, erreur, flux,
-    attacherVideo, prendreMaintenant, reessayer,
+    attacherVideo, prendreMaintenant, reessayer, stockagePersistant, verrouRefuse,
   };
 }
 
@@ -428,7 +462,15 @@ export function useNoteVocale(surArretAuto?: (note: NoteEnregistree) => void): N
       setEtat("REFUSE");
       return;
     }
-    const recorder = new MR(flux, { mimeType: type, audioBitsPerSecond: NOTE_DEBIT_BPS });
+    let recorder: MediaRecorder;
+    try {
+      recorder = new MR(flux, { mimeType: type, audioBitsPerSecond: NOTE_DEBIT_BPS });
+    } catch {
+      // Revue G2 (mineur 3) : l'enregistreur refuse ce format ou ce flux. Le micro est rendu tout de suite, l'ecran le dit.
+      flux.getTracks().forEach((t) => t.stop());
+      setEtat("INDISPONIBLE");
+      return;
+    }
     const morceaux: Blob[] = [];
     recorder.addEventListener("dataavailable", (e: BlobEvent) => { if (e.data && e.data.size > 0) morceaux.push(e.data); });
     const debut = Date.now();
@@ -439,7 +481,13 @@ export function useNoteVocale(surArretAuto?: (note: NoteEnregistree) => void): N
     }, NOTE_DUREE_MAX_MS);
     const horloge = window.setInterval(() => setDureeMs(Date.now() - debut), 500);
     rec.current = { recorder, flux, morceaux, debut, type, minuteur, horloge };
-    recorder.start(1_000);
+    try {
+      recorder.start(1_000);
+    } catch {
+      liberer();
+      setEtat("INDISPONIBLE");
+      return;
+    }
     setEtat("ENREGISTRE");
   }, [arreter]);
 

@@ -5,7 +5,8 @@ import { deplacer } from "../../roulage/geodesie";
 /**
  * Panneau « Capture sur le téléphone » (lot G2). Les accès au navigateur (caméra, capteur, micro) sont simulés ; l'alerte d'ouvrage
  * passe par le VRAI noyau. Ce que ces tests défendent :
- *   - un LECTEUR n'a ni photos automatiques ni note vocale (ni geste de constat), mais garde les secousses et l'alerte d'ouvrage ;
+ *   - D-C1-6 (01/12/2026) : un LECTEUR capture comme un INSPECTEUR (photos automatiques, note vocale, geste de constat) ; un rôle hors de la
+ *     liste n'a ni photos, ni note, ni geste, mais garde les secousses et l'alerte d'ouvrage ;
  *   - l'alerte d'ouvrage montre l'état OFFICIEL du pack et sa date, et le dit ; jamais une autre valeur ;
  *   - le constat d'ouvrage est une observation OUVRAGE liée à l'ouvrage, avec la gravité CHOISIE (rien n'est déduit) ;
  *   - les secousses se présentent comme indicatives, jamais comme un IRI ni un état.
@@ -41,9 +42,16 @@ function monter(role: string, estM = 0, tMs = 1) {
 beforeEach(() => { h.enregistrees = []; });
 
 describe("droits", () => {
-  it("LECTEUR : photos automatiques et note vocale désactivées, et l'écran dit pourquoi ; secousses disponibles", () => {
+  it("D-C1-6 : un LECTEUR a les photos automatiques et la note vocale", () => {
     monter("LECTEUR");
-    expect(screen.getByText(/Votre rôle permet de consulter/)).toBeInTheDocument();
+    expect(screen.queryByText(/Votre rôle ne permet pas la capture/)).not.toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /Prendre une photo tous les/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /Enregistrer une note vocale/ })).toBeEnabled();
+  });
+
+  it("rôle hors de la liste : photos automatiques et note vocale désactivées, et l'écran dit pourquoi ; secousses disponibles", () => {
+    monter("VISITEUR");
+    expect(screen.getByText(/Votre rôle ne permet pas la capture/)).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: /Prendre une photo tous les/ })).toBeDisabled();
     expect(screen.getByRole("button", { name: /Enregistrer une note vocale/ })).toBeDisabled();
     expect(screen.getByRole("checkbox", { name: /Mesurer les secousses/ })).toBeEnabled();
@@ -51,7 +59,7 @@ describe("droits", () => {
 
   it("INSPECTEUR : tout est proposé", () => {
     monter("INSPECTEUR");
-    expect(screen.queryByText(/Votre rôle permet de consulter/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Votre rôle ne permet pas la capture/)).not.toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: /Prendre une photo tous les/ })).toBeEnabled();
   });
 });
@@ -72,8 +80,15 @@ describe("ouvrage à l'approche", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("LECTEUR : l'alerte s'affiche, sans geste de constat ; « Plus tard » la ferme", async () => {
+  it("D-C1-6 : un LECTEUR a le geste de constat d'ouvrage", async () => {
     const { avancer } = monter("LECTEUR", 600, 1000);
+    avancer(720, 2000);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Pont de la Sonfonia/);
+    expect(screen.getByRole("button", { name: "Forte" })).toBeInTheDocument();
+  });
+
+  it("rôle hors de la liste : l'alerte s'affiche, sans geste de constat ; « Plus tard » la ferme", async () => {
+    const { avancer } = monter("VISITEUR", 600, 1000);
     avancer(720, 2000);
     expect(await screen.findByRole("alert")).toHaveTextContent(/Pont de la Sonfonia/);
     expect(screen.queryByRole("button", { name: "Forte" })).not.toBeInTheDocument();

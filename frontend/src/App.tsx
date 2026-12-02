@@ -45,6 +45,7 @@ const MisesAJourTerrainPage = lazy(() => import("./pages/MisesAJourTerrainPage")
 const CatalogueDefautsPage = lazy(() => import("./pages/CatalogueDefautsPage").then((m) => ({ default: m.CatalogueDefautsPage })));
 const RapportBailleurPage = lazy(() => import("./pages/RapportBailleurPage").then((m) => ({ default: m.RapportBailleurPage })));
 const UsersPage = lazy(() => import("./pages/UsersPage").then((m) => ({ default: m.UsersPage })));
+const ParametresCollectePage = lazy(() => import("./pages/ParametresCollectePage").then((m) => ({ default: m.ParametresCollectePage })));
 const SecuritePage = lazy(() => import("./pages/SecuritePage").then((m) => ({ default: m.SecuritePage })));
 const AdministrationPage = lazy(() => import("./pages/AdministrationPage").then((m) => ({ default: m.AdministrationPage })));
 const GouvernancePage = lazy(() => import("./pages/GouvernancePage").then((m) => ({ default: m.GouvernancePage })));
@@ -137,6 +138,7 @@ const router = createBrowserRouter(
         <Route element={<AppLayout />}>
           <Route path="utilisateurs" element={<LazyPage><UsersPage /></LazyPage>} handle={{ title: "Utilisateurs" }} />
           <Route path="administration" element={<LazyPage><AdministrationPage /></LazyPage>} handle={{ title: "Administration" }} />
+          <Route path="administration/parametres-collecte" element={<LazyPage><ParametresCollectePage /></LazyPage>} handle={{ title: "Paramètres de collecte" }} />
         </Route>
       </Route>
       {/* Designation des validateurs : ADMIN ou compte portant `peutDeleguerValidation`,

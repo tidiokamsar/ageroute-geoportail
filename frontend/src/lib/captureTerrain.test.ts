@@ -93,10 +93,12 @@ describe("fermeture", () => {
     expect(await fermerLot(a.lotId)).toBe(false);
   });
 
-  it("envoi différé : fermé, mais aucun envoi lancé", async () => {
+  // CONTRAT MODIFIE (D-C1-3 « collecte », 01/12/2026) : l'ancien « envoi différé » n'a plus d'effet ; la fermeture lance la synchronisation,
+  // qui applique elle-même la règle du réseau (photos en Wi-Fi seulement par défaut : offlineSync.capture.test.ts le prouve).
+  it("ancien drapeau « envoi différé » : sans effet, la fermeture lance la synchronisation (qui décide selon le réseau)", async () => {
     const a = await ajouterPhotoAuLot(null, photo(1), ctx({ envoiDiffere: true }));
     await fermerLot(a.lotId);
-    expect(h.syncs).toBe(0);
+    expect(h.syncs).toBe(1);
   });
 
   it("à l'ouverture de l'écran, les lots restés ouverts de CE compte sont fermés", async () => {

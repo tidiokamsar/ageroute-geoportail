@@ -230,8 +230,9 @@ describe("Droits : le bouton « Proposer une mise à jour » (contenu chargé av
     expect(await screen.findByText("Relevé le plus récent du tronçon")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Proposer une mise à jour du tronçon" })).toBeInTheDocument();
   });
-  it("un LECTEUR ne voit pas le bloc et rien n'est demandé au serveur", async () => {
-    h.user = { id: "u-l", role: "LECTEUR", modulesAutorises: ["inspections"] };
+  // CONTRAT MODIFIE (D-C1-6, 01/12/2026) : le LECTEUR lit SES relevés (le serveur borne la portée) ; un rôle hors liste ne voit rien.
+  it("un rôle hors de la liste ne voit pas le bloc et rien n'est demandé au serveur", async () => {
+    h.user = { id: "u-l", role: "VISITEUR", modulesAutorises: ["inspections"] };
     const { container } = monter();
     await Promise.resolve();
     expect(container).toBeEmptyDOMElement();

@@ -133,7 +133,7 @@ const enregistrements = () => appels.filter((a) => a.url === "/v2/devices");
 beforeEach(() => {
   vi.stubGlobal("indexedDB", new IDBFactory());
   vi.stubGlobal("localStorage", fauxLocalStorage());
-  vi.stubGlobal("navigator", { onLine: true, userAgent: "essai" });
+  vi.stubGlobal("navigator", { onLine: true, userAgent: "essai", connection: { type: "wifi" } }); // Wi-Fi : voir src/test/setup.ts (D-C1-3)
   appels.length = 0; photosRecues.length = 0;
   serveur.nPush = 0; serveur.nDevices = 0;
   serveur.push = () => ({ statut: "SYNCHRONISE" });
@@ -508,7 +508,7 @@ describe("DROITS_MODIFIES : quarantaine `refus_droits`, non rejouee, comptee, re
     it("hors ligne : rien ne part, la saisie reste en quarantaine", async () => {
       await deposerEtRefuser("HORS_PERIMETRE");
       appels.length = 0;
-      vi.stubGlobal("navigator", { onLine: false, userAgent: "essai" });
+      vi.stubGlobal("navigator", { onLine: false, userAgent: "essai", connection: { type: "wifi" } }); // Wi-Fi : voir src/test/setup.ts (D-C1-3)
       expect(await relancerRefusDroits("obs-1", "observations")).toBe("HORS_LIGNE");
       expect(appels).toEqual([]);
       expect((await getPendingObservation("obs-1"))!.status).toBe("refus_droits");

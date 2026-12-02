@@ -122,3 +122,11 @@ describe("avancer : une photo tous les N mètres", () => {
     expect(avancer(etat, pos(60, 0), 100)).toMatchObject({ raison: "TROU" });
   });
 });
+
+describe("seuil de précision administré (D-C1-4 « collecte »)", () => {
+  it("une position à 30 m déclenche avec le seuil par défaut (50 m) mais pas avec un seuil administré de 20 m", () => {
+    const p = { tMs: 0, lat: 9.6, lon: -13.6, precisionM: 30, vitesseKmH: 40, capDeg: null };
+    expect(avancer(DECLENCHEUR_INITIAL, p, 100)).not.toMatchObject({ raison: "PRECISION" });
+    expect(avancer(DECLENCHEUR_INITIAL, p, 100, 20)).toMatchObject({ declenche: false, raison: "PRECISION" });
+  });
+});

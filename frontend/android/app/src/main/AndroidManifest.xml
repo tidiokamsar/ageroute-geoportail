@@ -38,4 +38,12 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Decisions de collecte (01/12/2026) et lot G2 : la WebView ne donne la camera et le micro a la page que si l'application les
+         declare ; Capacitor (BridgeWebChromeClient.onPermissionRequest) les demande alors a l'execution. ACCESS_NETWORK_STATE permet a la
+         WebView de dire le type de reseau (navigator.connection.type : Wi-Fi ou mobile, photos en Wi-Fi seulement par defaut).
+         Aucun plugin ajoute. NON EPROUVE sur un telephone (voir docs/reports/LOT-DECISIONS-COLLECTE-RAPPORT.md). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 </manifest>

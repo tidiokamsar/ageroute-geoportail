@@ -7,8 +7,8 @@
  * de cette observation, envoyés un à un par la synchronisation existante (`POST /v2/observations/:id/photos`).
  *
  * LOT OUVERT, LOT FERMÉ. Tant que la capture l'alimente, le lot porte `captureOuverte` et la synchronisation l'ignore : seule la capture
- * y écrit, il n'y a donc pas de course avec l'envoi. Fermé, il part comme toute observation (ou attend un geste de l'agent quand
- * `envoiDiffere` est posé). Les écritures d'un même écran sont SÉRIALISÉES par l'appelant (une promesse à la fois).
+ * y écrit, il n'y a donc pas de course avec l'envoi. Fermé, il part comme toute observation quand le réseau permet les photos
+ * (D-C1-3 « collecte », 01/12/2026 : Wi-Fi, ou données mobiles autorisées ; l'ancien drapeau `envoiDiffere` n'a plus d'effet). Les écritures d'un même écran sont SÉRIALISÉES par l'appelant (une promesse à la fois).
  *
  * Rien n'est supprimé : un lot quitte la file seulement quand le serveur a confirmé l'observation et chacune de ses photos.
  */
@@ -93,7 +93,8 @@ export async function fermerLot(lotId: string): Promise<boolean> {
   const lot = await getPendingObservation(lotId);
   if (!lot || !lot.captureOuverte) return false;
   await updatePendingObservation({ ...lot, captureOuverte: false });
-  await envoyerSiPermis(lot.envoiDiffere === true);
+  // La règle du réseau (photos en Wi-Fi) est appliquée par la synchronisation elle-même (`offlineSync.etatEnvoiPhotos`).
+  await envoyerSiPermis(false);
   return true;
 }
 

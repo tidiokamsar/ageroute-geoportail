@@ -117,6 +117,7 @@ export function Sidebar({ open = false, onClose }: { open?: boolean; onClose?: (
   const administration = [
     { to: "/utilisateurs", label: "Utilisateurs" },
     { to: "/administration", label: "Paramètres" },
+    { to: "/administration/parametres-collecte", label: "Paramètres de collecte" },
   ];
   const peutDesigner = user?.role === "ADMIN" || user?.peutDeleguerValidation === true;
   const itemsAdministration = [

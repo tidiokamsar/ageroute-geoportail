@@ -13,7 +13,10 @@ export const PAS_PROPOSES = [25, 50, 100, 200, 500] as const;
 export const PAS_DEFAUT_M = 100;
 export const PAS_MIN_M = 25;
 export const PAS_MAX_M = 500;
-/** Au-delà, la position ne compte pas et ne déclenche rien (seuil de rattachement du lot G1). */
+/**
+ * Au-delà, la position ne compte pas et ne déclenche rien. Valeur PAR DÉFAUT seulement : le seuil en vigueur est le paramètre administré
+ * `precisionGps.degradeeMaxM` (D-C1-4 « collecte », 01/12/2026), passé par l'appelant.
+ */
 export const PRECISION_MAX_M = 50;
 /** Sous ce déplacement, ou sous cette vitesse annoncée, le mouvement est le bruit du GPS à l'arrêt. */
 export const DEPLACEMENT_MIN_M = 5;
@@ -62,9 +65,9 @@ const fini = (v: number | null): v is number => typeof v === "number" && Number.
  * Une position de plus. Rend le nouvel état et dit si une photo doit être prise MAINTENANT, à CETTE position (jamais interpolée).
  * Le pas est borné ici aussi : un appelant ne peut pas demander une photo tous les mètres.
  */
-export function avancer(etat: EtatDeclencheur, position: PositionCapture, pas: number): IssueDeclencheur {
+export function avancer(etat: EtatDeclencheur, position: PositionCapture, pas: number, precisionMaxM: number = PRECISION_MAX_M): IssueDeclencheur {
   const pasM = bornerPas(pas);
-  if (fini(position.precisionM) && position.precisionM > PRECISION_MAX_M) return { etat, declenche: false, raison: "PRECISION" };
+  if (fini(position.precisionM) && position.precisionM > precisionMaxM) return { etat, declenche: false, raison: "PRECISION" };
   if (!etat.reference || etat.derniereMs === null) {
     return { etat: { ...etat, reference: position, derniereMs: position.tMs, distanceM: 0 }, declenche: false, raison: "PREMIERE" };
   }

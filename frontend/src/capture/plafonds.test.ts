@@ -1,27 +1,43 @@
 import { describe, expect, it } from "vitest";
 import {
   choisirFormatNote, dimensionsReduites, extensionNote, imageUniforme, lieuCapturable, MARGE_ESPACE_OCTETS, motifFermetureLot,
-  PHOTOS_PAR_LOT, PLAFOND_OCTETS_AUTO, PLAFOND_PHOTOS_AUTO, verdictNote, verdictPlafond,
+  PHOTOS_PAR_LOT, verdictNote, verdictPlafond,
 } from "./plafonds";
 
 /** Plafonds et règles de lot de la capture (contrat G2, 3.4, 3.5, 6.1). */
-describe("verdictPlafond", () => {
-  const base = { photosEnFile: 0, octetsEnFile: 0, espaceRestantOctets: 10 * MARGE_ESPACE_OCTETS };
-  it("sous tous les plafonds : la capture continue", () => {
-    expect(verdictPlafond(base)).toEqual({ ok: true });
-    expect(verdictPlafond({ ...base, photosEnFile: PLAFOND_PHOTOS_AUTO - 1 })).toEqual({ ok: true });
+describe("verdictPlafond (D-C1-2 « collecte » : capacité adaptée au stockage réel)", () => {
+  const seuils = { stockage: { alertePct: 70, critiquePct: 85 }, capaciteIndicative: { photos: 400, mo: 120 } };
+  const Go = 1024 * 1024 * 1024;
+  const avec = (usage: number, quota = 10 * Go, photos = 0, octets = 0) => ({ photosEnFile: photos, octetsEnFile: octets, stockage: { usageOctets: usage, quotaOctets: quota } });
+
+  it("stockage connu : 400 photos n'est PAS un plafond ; sous l'alerte, la capture continue et la capacité restante est estimée", () => {
+    const v = verdictPlafond(avec(1 * Go, 10 * Go, 1200, 1200 * 250 * 1024), seuils);
+    expect(v).toMatchObject({ ok: true, alerte: null, partPct: 10 });
+    if (v.ok) expect(v.capaciteRestantePhotos).toBeGreaterThan(20_000);
   });
-  it("400 photos en file : arrêt, et le message dit que rien n'est effacé", () => {
-    const v = verdictPlafond({ ...base, photosEnFile: PLAFOND_PHOTOS_AUTO });
-    expect(v).toMatchObject({ ok: false, motif: "PHOTOS" });
+  it("au seuil d'alerte (70 %) : alerte dite, la capture continue", () => {
+    const v = verdictPlafond(avec(7 * Go), seuils);
+    expect(v.ok).toBe(true);
+    if (v.ok) expect(v.alerte).toMatch(/70 %/);
+  });
+  it("au seuil critique (85 %) : arrêt, et le message dit que rien n'est effacé", () => {
+    const v = verdictPlafond(avec(8.5 * Go), seuils);
+    expect(v).toMatchObject({ ok: false, motif: "CRITIQUE" });
     if (!v.ok) expect(v.message).toMatch(/rien n'est effacé/);
   });
-  it("120 Mo en file : arrêt", () => {
-    expect(verdictPlafond({ ...base, octetsEnFile: PLAFOND_OCTETS_AUTO })).toMatchObject({ ok: false, motif: "OCTETS" });
+  it("les seuils viennent des paramètres administrés (jamais figés) : 60/75 arrêtent plus tôt", () => {
+    expect(verdictPlafond(avec(7.6 * Go), { ...seuils, stockage: { alertePct: 60, critiquePct: 75 } })).toMatchObject({ ok: false, motif: "CRITIQUE" });
+    expect(verdictPlafond(avec(7.6 * Go), seuils).ok).toBe(true);
   });
-  it("moins de 50 Mo libres : arrêt ; espace inconnu : on ne suppose rien", () => {
-    expect(verdictPlafond({ ...base, espaceRestantOctets: MARGE_ESPACE_OCTETS - 1 })).toMatchObject({ ok: false, motif: "ESPACE" });
-    expect(verdictPlafond({ ...base, espaceRestantOctets: null })).toEqual({ ok: true });
+  it("moins de 50 Mo libres pour le site : arrêt, même sous le seuil critique", () => {
+    expect(verdictPlafond(avec(100 * 1024 * 1024 - (MARGE_ESPACE_OCTETS - 1), 100 * 1024 * 1024), { ...seuils, stockage: { alertePct: 98, critiquePct: 99 } })).toMatchObject({ ok: false, motif: "ESPACE" });
+  });
+  it("stockage inconnu : repli prudent sur la capacité indicative administrée (400 photos, 120 Mo)", () => {
+    const base = { photosEnFile: 0, octetsEnFile: 0, stockage: null };
+    expect(verdictPlafond({ ...base, photosEnFile: 399 }, seuils)).toMatchObject({ ok: true, capaciteRestantePhotos: 1 });
+    expect(verdictPlafond({ ...base, photosEnFile: 400 }, seuils)).toMatchObject({ ok: false, motif: "PHOTOS" });
+    expect(verdictPlafond({ ...base, octetsEnFile: 120 * 1024 * 1024 }, seuils)).toMatchObject({ ok: false, motif: "OCTETS" });
+    expect(verdictPlafond({ ...base, photosEnFile: 400 }, { ...seuils, capaciteIndicative: { photos: 800, mo: 240 } }).ok).toBe(true);
   });
 });
 

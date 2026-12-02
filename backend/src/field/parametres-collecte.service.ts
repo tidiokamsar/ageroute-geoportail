@@ -1,6 +1,6 @@
 /**
  * Parametres de collecte : lecture (tout compte du module `inspections`), ecriture ADMIN justifiee, versionnee, historisee et auditee dans
- * UNE transaction. Meme discipline que `projets-voirie/territoires/configuration.service.ts`. Contrat : CONTRAT-CAPTURE-TERRAIN.md, 14.2.
+ * UNE transaction. Meme discipline que la configuration nationale du lot T1 (docs : CONTRAT-TERRITOIRES.md, 3.3). Contrat : CONTRAT-CAPTURE-TERRAIN.md, 14.2.
  */
 import type { PrismaClient } from "@prisma/client";
 import { logAuditTransactionnelle } from "../utils/audit";

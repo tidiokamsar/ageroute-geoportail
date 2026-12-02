@@ -317,8 +317,8 @@ export interface PendingObservation {
    */
   captureOuverte?: boolean;
   /**
-   * Lot G2 : envoi différé (données mobiles). La synchronisation AUTOMATIQUE laisse ce lot sur l'appareil ; seul un geste de l'agent
-   * (« Synchroniser ») l'envoie. Les autres saisies partent comme avant.
+   * Lot G2 : ancien drapeau d'envoi différé. SANS EFFET depuis la décision D-C1-3 « collecte » (01/12/2026) : un lot attend le Wi-Fi (ou
+   * l'autorisation des données mobiles) comme toute photo. Gardé pour lire les lots déjà en file.
    */
   envoiDiffere?: boolean;
   /** Lot G2 : octets des photos du lot, lisibles sans déchiffrer les photos (plafond local de la capture). */

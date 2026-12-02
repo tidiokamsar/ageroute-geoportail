@@ -1,42 +1,71 @@
 /**
  * Plafonds de la capture sur le téléphone (lot G2, contrat 3.5 et 6.1). NOYAU PUR.
  *
- * Rien n'est jamais supprimé pour faire de la place : quand un plafond est atteint, la capture AUTOMATIQUE s'arrête et l'écran le dit.
- * Les saisies faites à la main ne sont jamais bloquées par ces plafonds.
+ * Rien n'est jamais supprimé pour faire de la place : quand un seuil est atteint, la capture AUTOMATIQUE s'arrête et l'écran le dit.
+ * Les saisies faites à la main ne sont jamais bloquées par ces seuils.
  */
 
-/** Photos automatiques en file sur l'appareil (lots fermés et lot ouvert). */
-export const PLAFOND_PHOTOS_AUTO = 400;
-export const PLAFOND_OCTETS_AUTO = 120 * 1024 * 1024;
-/** Espace libre minimal du navigateur (quota moins usage) pour continuer à capturer. */
+/**
+ * CAPACITÉ LOCALE (décision D-C1-2 « collecte » de l'utilisateur, 01/12/2026 ; contrat G2, 14.3). 400 photos n'est plus un plafond
+ * universel : quand le navigateur dit son stockage (quota et usage du site), la capacité suit la part occupée, avec les seuils ADMINISTRÉS
+ * (alerte, critique) ; sinon, repli prudent sur la capacité indicative administrée (400 photos, 120 Mo). Rien n'est jamais supprimé pour
+ * faire de la place : au seuil critique, la capture AUTOMATIQUE s'arrête et l'écran le dit.
+ */
+/** Espace libre minimal du navigateur (quota moins usage) pour continuer à capturer : filet sous les seuils en pourcentage. */
 export const MARGE_ESPACE_OCTETS = 50 * 1024 * 1024;
+/** Taille supposée d'une photo automatique tant qu'aucune n'est en file (estimation de la capacité restante, jamais un plafond). */
+export const TAILLE_PHOTO_SUPPOSEE_OCTETS = 250 * 1024;
 /** Photos par lot : un lot est une observation, le serveur en accepte 30 médias. */
 export const PHOTOS_PAR_LOT = 10;
 
 export interface EtatFileCapture {
   photosEnFile: number;
   octetsEnFile: number;
-  /** Quota moins usage du navigateur, ou `null` quand le navigateur ne le dit pas (on ne suppose rien). */
-  espaceRestantOctets: number | null;
+  /** Quota et usage du site dits par le navigateur, ou `null` quand il ne les dit pas (on ne suppose rien). */
+  stockage: { usageOctets: number; quotaOctets: number } | null;
 }
 
-export type MotifPlafond = "PHOTOS" | "OCTETS" | "ESPACE";
-export type VerdictPlafond = { ok: true } | { ok: false; motif: MotifPlafond; message: string };
+/** Seuils administrés utiles ici (`ParametresCollecte.valeurs`). */
+export interface SeuilsCapacite {
+  stockage: { alertePct: number; critiquePct: number };
+  capaciteIndicative: { photos: number; mo: number };
+}
+
+export type MotifPlafond = "CRITIQUE" | "ESPACE" | "PHOTOS" | "OCTETS";
+export type VerdictPlafond =
+  | { ok: true; alerte: string | null; partPct: number | null; capaciteRestantePhotos: number | null }
+  | { ok: false; motif: MotifPlafond; message: string; partPct: number | null };
 
 const mo = (o: number) => Math.round(o / (1024 * 1024));
+const RIEN_EFFACE = "La capture automatique est arrêtée ; rien n'est effacé, aucune photo non envoyée n'est supprimée.";
 
-/** Peut-on prendre une photo automatique de plus ? Une photo de plus est comptée AVANT d'être prise. */
-export function verdictPlafond(e: EtatFileCapture): VerdictPlafond {
-  if (e.photosEnFile >= PLAFOND_PHOTOS_AUTO) {
-    return { ok: false, motif: "PHOTOS", message: `${e.photosEnFile} photos automatiques attendent l'envoi sur ce téléphone (plafond : ${PLAFOND_PHOTOS_AUTO}). La capture automatique est arrêtée ; rien n'est effacé. Envoyez-les (bouton « Synchroniser », en Wi-Fi de préférence) puis relancez la capture.` };
+/** Peut-on prendre une photo automatique de plus ? */
+export function verdictPlafond(e: EtatFileCapture, seuils: SeuilsCapacite): VerdictPlafond {
+  const s = e.stockage;
+  if (s && s.quotaOctets > 0) {
+    const partPct = Math.round((s.usageOctets / s.quotaOctets) * 1000) / 10;
+    if (partPct >= seuils.stockage.critiquePct) {
+      return { ok: false, motif: "CRITIQUE", partPct, message: `Stockage du site occupé à ${partPct} % (seuil critique : ${seuils.stockage.critiquePct} %). ${RIEN_EFFACE} Envoyez les photos (Wi-Fi) puis relancez la capture.` };
+    }
+    if (s.quotaOctets - s.usageOctets < MARGE_ESPACE_OCTETS) {
+      return { ok: false, motif: "ESPACE", partPct, message: `Il reste moins de ${mo(MARGE_ESPACE_OCTETS)} Mo libres pour ce site sur le téléphone. ${RIEN_EFFACE}` };
+    }
+    const taille = e.photosEnFile > 0 ? Math.max(1, e.octetsEnFile / e.photosEnFile) : TAILLE_PHOTO_SUPPOSEE_OCTETS;
+    const capaciteRestantePhotos = Math.max(0, Math.floor((s.quotaOctets * (seuils.stockage.critiquePct / 100) - s.usageOctets) / taille));
+    const alerte = partPct >= seuils.stockage.alertePct
+      ? `Stockage du site occupé à ${partPct} % (alerte à ${seuils.stockage.alertePct} %, arrêt à ${seuils.stockage.critiquePct} %) : envoyez les photos dès que possible. Environ ${capaciteRestantePhotos} photo(s) encore possibles.`
+      : null;
+    return { ok: true, alerte, partPct, capaciteRestantePhotos };
   }
-  if (e.octetsEnFile >= PLAFOND_OCTETS_AUTO) {
-    return { ok: false, motif: "OCTETS", message: `Les photos automatiques en attente occupent ${mo(e.octetsEnFile)} Mo (plafond : ${mo(PLAFOND_OCTETS_AUTO)} Mo). La capture automatique est arrêtée ; rien n'est effacé. Envoyez-les puis relancez la capture.` };
+  // Le navigateur ne dit rien : repli prudent sur la capacité indicative.
+  const { photos, mo: plafondMo } = seuils.capaciteIndicative;
+  if (e.photosEnFile >= photos) {
+    return { ok: false, motif: "PHOTOS", partPct: null, message: `${e.photosEnFile} photos automatiques attendent l'envoi sur ce téléphone (capacité indicative : ${photos}, l'appareil ne dit pas son stockage). ${RIEN_EFFACE} Envoyez-les (Wi-Fi) puis relancez la capture.` };
   }
-  if (e.espaceRestantOctets !== null && e.espaceRestantOctets < MARGE_ESPACE_OCTETS) {
-    return { ok: false, motif: "ESPACE", message: `Il reste moins de ${mo(MARGE_ESPACE_OCTETS)} Mo libres pour ce site sur le téléphone. La capture automatique est arrêtée pour garder la place des saisies ; rien n'est effacé.` };
+  if (e.octetsEnFile >= plafondMo * 1024 * 1024) {
+    return { ok: false, motif: "OCTETS", partPct: null, message: `Les photos automatiques en attente occupent ${mo(e.octetsEnFile)} Mo (capacité indicative : ${plafondMo} Mo, l'appareil ne dit pas son stockage). ${RIEN_EFFACE}` };
   }
-  return { ok: true };
+  return { ok: true, alerte: null, partPct: null, capaciteRestantePhotos: photos - e.photosEnFile };
 }
 
 export type MotifFermetureLot = "PLEIN" | "TRONCON_CHANGE" | "RATTACHEMENT_PERDU";

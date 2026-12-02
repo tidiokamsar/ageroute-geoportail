@@ -3,15 +3,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 /**
  * Lot G2 dans la file hors ligne EXISTANTE (contrat docs/terrain/CONTRAT-CAPTURE-TERRAIN.md, 3.4, 3.6 et 6.3). Ce que ces tests défendent :
  *   - un lot de photos automatiques encore OUVERT ne part pas (la capture y écrit encore) ;
- *   - un lot à envoi DIFFÉRÉ ne part qu'au geste « Synchroniser », pas au retour automatique du réseau ;
+ *   - D-C1-3 « collecte » (01/12/2026) : les photos partent en Wi-Fi seulement par défaut, l'entité part sur tout réseau, un lot (qui n'est
+ *     que des photos) attend en entier ; type de réseau inconnu = pas Wi-Fi ; le réglage par compte est la seule issue, bouton compris ;
  *   - une photo part avec son CAP quand il est connu, sans cap sinon (jamais inventé) ;
  *   - une note vocale part par `/audio` dans le champ `audio`, après l'observation, comme une photo ;
- *   - une photo AUTOMATIQUE que le serveur dit déjà enregistrée (409) est retirée et le lot continue ; une photo prise à la main garde la
- *     règle d'avant (le lot s'arrête, rien n'est retiré).
+ *   - une photo AUTOMATIQUE n'est retirée sur un 409 QUE si le serveur confirme le doublon (code `PHOTO_DEJA_RATTACHEE`) ; le 409 du plafond
+ *     de médias la laisse sur le téléphone (revue G2, MOYEN 1) ; une photo prise à la main garde la règle d'avant.
  * Montage de `offlineSync.observations.photos.test.ts` : api et base locale simulées.
  */
 const h = vi.hoisted(() => ({
   doublons: new Set<string>(),
+  plafond: new Set<string>(),
+  mobiles: false,
   envois: [] as Array<{ url: string; champs: Record<string, string> }>,
 }));
 
@@ -29,13 +32,16 @@ vi.mock("./api", () => ({
         for (const [k, v] of f.entries()) champs[k] = typeof v === "string" ? v : `fichier:${(v as File).name}`;
         h.envois.push({ url, champs });
         const nom = (champs.photo ?? champs.audio ?? "").replace("fichier:", "");
-        if (h.doublons.has(nom)) throw Object.assign(new Error("Conflit"), { response: { status: 409, data: { message: "déjà rattachée" } } });
+        if (h.doublons.has(nom)) throw Object.assign(new Error("Conflit"), { response: { status: 409, data: { code: "PHOTO_DEJA_RATTACHEE", message: "déjà rattachée" } } });
+        if (h.plafond.has(nom)) throw Object.assign(new Error("Conflit"), { response: { status: 409, data: { motif: "PLAFOND_PAR_OBJET", dejaPresentes: 30 } } });
         return { data: { id: `m${h.envois.length}` } };
       }
       return { data: {} };
     }),
   },
 }));
+
+vi.mock("./parametresCollecte", () => ({ photosEnDonneesMobiles: () => h.mobiles }));
 
 const observations = new Map<string, Record<string, unknown>>();
 vi.mock("./offlineDb", () => ({
@@ -79,6 +85,9 @@ function deposerLot(o: { ouvert?: boolean; differe?: boolean; photos?: unknown[]
 beforeEach(() => {
   observations.clear();
   h.doublons.clear();
+  h.plafond.clear();
+  h.mobiles = false;
+  Object.defineProperty(navigator, "connection", { configurable: true, writable: true, value: { type: "wifi" } });
   h.envois = [];
   localStorage.clear();
   configurerUtilisateurSync("u1");
@@ -93,12 +102,9 @@ describe("lots de photos automatiques", () => {
     expect(observations.has(LOT)).toBe(true);
   });
 
-  it("un lot fermé à envoi DIFFÉRÉ reste sur le téléphone au retour automatique du réseau, et part au geste « Synchroniser »", async () => {
+  it("D-C1-3 : en Wi-Fi, un lot part au retour automatique du réseau, même marqué de l'ancien « envoi différé » (sans effet désormais)", async () => {
     deposerLot({ differe: true });
     await syncPendingOfflineData();
-    expect(h.envois).toHaveLength(0);
-    expect(observations.has(LOT)).toBe(true);
-    await synchroniserManuellement();
     expect(h.envois).toHaveLength(2);
     expect(observations.has(LOT)).toBe(false);
   });
@@ -112,7 +118,7 @@ describe("lots de photos automatiques", () => {
     expect(observations.has(LOT)).toBe(false);
   });
 
-  it("une photo AUTOMATIQUE que le serveur a déjà (409) est retirée et le lot continue : rien n'est perdu", async () => {
+  it("une photo AUTOMATIQUE que le serveur confirme déjà sauvegardée (409 PHOTO_DEJA_RATTACHEE) est retirée et le lot continue", async () => {
     deposerLot({ photos: [photoAuto(1), photoAuto(2), photoAuto(3)] });
     h.doublons.add("auto-2.jpg");
     await syncPendingOfflineData();
@@ -148,6 +154,74 @@ describe("note vocale", () => {
     expect(h.envois[1].champs).toMatchObject({ audio: "fichier:note.webm", capturedA: "2026-12-01T09:00:01.000Z", lat: "9.64", lon: "-13.6" });
     expect(h.envois[1].champs).not.toHaveProperty("photo");
     expect(h.envois[1].champs).not.toHaveProperty("cap");
+    expect(observations.has(OBS)).toBe(false);
+  });
+});
+
+describe("revue G2, MOYEN 1 : un 409 qui n'est pas le doublon confirmé ne libère rien", () => {
+  it("409 du plafond de médias (PLAFOND_PAR_OBJET) sur une photo AUTOMATIQUE : la photo reste sur le téléphone, la saisie en erreur", async () => {
+    deposerLot({ photos: [photoAuto(1), photoAuto(2), photoAuto(3)] });
+    h.plafond.add("auto-2.jpg");
+    await syncPendingOfflineData();
+    const reste = observations.get(LOT);
+    expect(reste?.photos).toHaveLength(2);
+    expect((reste?.photos as Array<{ name: string }>).map((p) => p.name)).toEqual(["auto-2.jpg", "auto-3.jpg"]);
+    expect(reste?.status).toBe("error");
+  });
+});
+
+describe("D-C1-3 « collecte » : les photos en Wi-Fi seulement par défaut", () => {
+  const ordinaire = () => observations.set(OBS, {
+    localId: OBS, ownerUserId: "u1", status: "pending", createdAt: "2026-12-01T09:00:00.000Z",
+    payload: { type: "DEGRADATION", observeA: "2026-12-01T09:00:00.000Z", lat: 9.64, lon: -13.6 },
+    photos: [
+      { name: "main.jpg", blob: new Blob(["x"], { type: "image/jpeg" }), capturedA: "2026-12-01T09:00:00.000Z" },
+      { name: "note.webm", blob: new Blob(["n"], { type: "audio/webm" }), capturedA: "2026-12-01T09:00:00.000Z", nature: "AUDIO" },
+    ],
+  });
+  const reseau = (type: string | undefined) => Object.defineProperty(navigator, "connection", { configurable: true, writable: true, value: type === undefined ? undefined : { type } });
+
+  it("réseau mobile : l'observation part (sync/push), sa photo reste sur le téléphone, sans erreur ni tentative ; le lot attend en entier", async () => {
+    reseau("cellular");
+    ordinaire();
+    deposerLot();
+    await syncPendingOfflineData();
+    expect(h.envois).toHaveLength(0);
+    const o = observations.get(OBS);
+    expect(o?.serverId).toBe(OBS);
+    expect(o?.photos).toHaveLength(2);
+    expect(o?.status).toBe("pending");
+    expect(o?.tentatives ?? 0).toBe(0);
+    expect(observations.get(LOT)?.photos).toHaveLength(2);
+    expect(observations.get(LOT)?.serverId).toBeUndefined();
+  });
+
+  it("le bouton « Synchroniser » suit la même règle (type inconnu = pas Wi-Fi)", async () => {
+    reseau(undefined);
+    deposerLot();
+    await synchroniserManuellement();
+    expect(h.envois).toHaveLength(0);
+    expect(observations.has(LOT)).toBe(true);
+  });
+
+  it("le réglage « photos en données mobiles » du compte est l'issue : tout part, photos et note", async () => {
+    reseau("cellular");
+    h.mobiles = true;
+    ordinaire();
+    deposerLot();
+    await syncPendingOfflineData();
+    expect(h.envois.map((e) => e.url).filter((u) => u.includes(LOT))).toHaveLength(2);
+    expect(observations.size).toBe(0);
+  });
+
+  it("retour au Wi-Fi : les photos retenues partent, la saisie quitte la file", async () => {
+    reseau("cellular");
+    ordinaire();
+    await syncPendingOfflineData();
+    expect(h.envois).toHaveLength(0);
+    reseau("wifi");
+    await syncPendingOfflineData();
+    expect(h.envois.map((e) => e.url)).toEqual([`/v2/observations/${OBS}/photos`, `/v2/observations/${OBS}/audio`]);
     expect(observations.has(OBS)).toBe(false);
   });
 });
