@@ -2,11 +2,12 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { randomBytes, randomUUID } from "node:crypto";
-import type { Page } from "@playwright/test";
+import { request, type Page } from "@playwright/test";
 import * as argon2 from "argon2";
 import { requete } from "../lib/base";
 import type { CompteRun } from "../lib/donnees";
 import { DELAI_SYNC_MS, DOSSIER_SORTIES, ORIGINE_API } from "../lib/env";
+import { appelerApi, jetonDe } from "../lib/session";
 import { ECRAN_ROULAGE, expect, ouvrirEcranTerrain, seConnecter, test } from "../lib/fixtures";
 
 /**
@@ -31,6 +32,13 @@ const lecteur = nouveau("e2e-lecteur", "Lecteur E2E", "LECTEUR");
 const OUVRAGE_ID = randomUUID();
 const OBS_OUVRAGE = randomUUID();
 const OBS_RN102 = randomUUID();
+/** Releve du LECTEUR (decision D-C1-6), sur E2E-RN2-01 : hors des deux troncons que la suite de la spec observe et tranche. */
+const OBS_LECTEUR = randomUUID();
+const CARTE_RN3 = "/geoportail?lat=10.09&lng=-12.86&zoom=13";
+
+/** Observation de terrain semee (rattachee si troncon ou ouvrage), au statut PROPOSEE, constatee une heure plus tot. */
+const SQL_OBSERVATION = `INSERT INTO observations (id, "clientOperationId", "agentId", type, statut, description, "tronconId", "ouvrageId", lat, lon, geom, "observeA", "updatedAt")
+  VALUES ($1, $2, $3, 'DEGRADATION', 'PROPOSEE', $4, $5, $6, $7, $8, ST_SetSRID(ST_MakePoint($8, $7), 4326), now() - interval '1 hour', now())`;
 
 test.beforeAll(async () => {
   fs.mkdirSync(CAPTURES, { recursive: true });
@@ -50,8 +58,7 @@ async function semer(agentId: string, rn1: string, rn2: string): Promise<void> {
      SELECT $1, 'Pont synthetique E2E', (enum_range(NULL::"TypeOuvrage"))[1], 'BON', "regionId", id, 'E2E-OA-01',
             ST_SetSRID(ST_MakePoint(-13.6500, 9.5600), 4326), now() FROM troncons WHERE id = $2`,
     [OUVRAGE_ID, rn1]);
-  const obs = `INSERT INTO observations (id, "clientOperationId", "agentId", type, statut, description, "tronconId", "ouvrageId", lat, lon, geom, "observeA", "updatedAt")
-    VALUES ($1, $2, $3, 'DEGRADATION', 'PROPOSEE', $4, $5, $6, $7, $8, ST_SetSRID(ST_MakePoint($8, $7), 4326), now() - interval '1 hour', now())`;
+  const obs = SQL_OBSERVATION;
   await requete(obs, [OBS_OUVRAGE, randomUUID(), agentId, "Appui fissure (synthetique)", null, OUVRAGE_ID, 9.5600, -13.6500]);
   await requete(obs, [OBS_RN102, randomUUID(), agentId, "Nids de poule (synthetique)", rn2, null, 9.6500, -13.5500]);
 }
@@ -129,6 +136,21 @@ test("1a. un agent envoie une observation avec photo (releve en roulant)", async
   await expect(rapide.getByText("1 photo(s) jointe(s)")).toBeVisible();
   await rapide.getByRole("button", { name: "Forte", exact: true }).click();
   await expect(page.getByText("Observation conservée sur ce téléphone").first()).toBeVisible();
+
+  // Decision D-C1-3 « collecte » (01/12/2026 ; contrat G2, 14.4) : hors Wi-Fi reconnu, l'observation part et sa photo attend sur le
+  // telephone, jusqu'au reglage « photos en donnees mobiles ». Ce Chromium ne dit pas son transport (type inconnu = pas Wi-Fi).
+  const typeReseau = await page.evaluate(() => (navigator as unknown as { connection?: { type?: string } }).connection?.type ?? null);
+  console.log("navigator.connection.type :", typeReseau);
+  expect(["wifi", "ethernet"], "precondition : un transport inconnu ou mobile").not.toContain(typeReseau);
+  await expect.poll(async () => (await requete(
+    `SELECT 1 FROM observations WHERE "agentId" = $1 AND description LIKE 'Relev%' AND "createdAt" >= $2::timestamptz`,
+    [agent.id, debutSpec])).length, { timeout: DELAI_SYNC_MS }).toBe(1);
+  expect((await requete(
+    `SELECT 1 FROM observations o JOIN medias_observation m ON m."observationId" = o.id WHERE o."agentId" = $1 AND o.description LIKE 'Relev%' AND o."createdAt" >= $2::timestamptz`,
+    [agent.id, debutSpec])).length, "la photo attend le Wi-Fi").toBe(0);
+  const reglage = page.getByRole("checkbox", { name: /Envoyer aussi les photos en données mobiles/ });
+  await expect(reglage).not.toBeChecked();
+  await reglage.check();
 
   await expect.poll(async () => (await requete(
     `SELECT 1 FROM observations o JOIN medias_observation m ON m."observationId" = o.id WHERE o."agentId" = $1 AND o.description LIKE 'Relev%' AND o."createdAt" >= $2::timestamptz`,
@@ -413,12 +435,30 @@ test("2a. un responsable propose (ouvrage et second troncon) et ne peut pas tran
   await capture(page, "10-validation-auteur-sans-decision");
 });
 
-test("2b. un lecteur voit le constat mais aucun bouton d'ecriture", async ({ ouvrirProfil }) => {
+/**
+ * DECISION D-C1-6 DE L'UTILISATEUR (01/12/2026 ; contrat G2, 14.1) : le LECTEUR dote du module `inspections` voit SES releves et propose une
+ * mise a jour depuis eux. Il ne voit pas les releves d'autrui, ne valide ni ne rejette rien, n'ecrit jamais la valeur officielle.
+ * Les deux cotes sont prouves ici : a l'ecran, puis par l'API avec son propre jeton (le serveur refait le controle).
+ */
+test("2b. un lecteur voit et propose depuis SES releves ; il ne voit pas ceux d'autrui et ne tranche rien", async ({ ouvrirProfil, run }, testInfo) => {
+  const rn2 = run.troncons[1];
+  const rn3 = run.troncons.find((t) => t.code === "E2E-RN2-01")!;
+  // Son releve, rattache a E2E-RN2-01 (vue CARTE_RN3, hors des vues CARTE et CARTE_RN2). Officiel connu avant la proposition.
+  await requete(`UPDATE troncons SET etat = 'BON' WHERE id = $1`, [rn3.id]);
+  await requete(SQL_OBSERVATION, [OBS_LECTEUR, randomUUID(), lecteur.id, "Accotement erode (synthetique, lecteur)", rn3.id, null, 10.0900, -12.8600]);
+
   const { page } = await ouvrirProfil();
   await seConnecter(page, lecteur);
+
+  // NE PEUT PAS (1) : voir les releves d'autrui. La vue CARTE porte ceux de l'agent (photo) et du pont : aucune epingle pour lui ;
+  // la superposition (sans photo ni texte) reste ouverte. La reponse de la couche est attendue : un zero avant chargement ne prouverait rien.
+  const couche = page.waitForResponse((r) => r.url().includes("/api/v2/terrain/carte") && r.ok());
   await page.goto(CARTE);
+  await couche;
   await expect(pastilles(page).first()).toBeVisible();
   await expect(epingles(page)).toHaveCount(0);
+  // NE PEUT PAS (2) : aucun bouton d'ecriture sur la fiche d'un troncon ou il n'a aucun releve (« Proposer » compris : il ne propose
+  // jamais depuis le releve d'un autre).
   const ecriture = /Proposer|Trancher|Valider|Rejeter|Modifier|Archiver|Supprimer|Signaler|Enregistrer|Ajouter|Déplacer|Nouveau|Dessiner|Changer/i;
   await page.locator('.leaflet-marker-icon.bdri-pastille-constate[title*="E2E Conakry"]').first().click();
   await expect(page.getByText("Constaté, non validé").nth(1)).toBeVisible();
@@ -426,9 +466,68 @@ test("2b. un lecteur voit le constat mais aucun bouton d'ecriture", async ({ ouv
   console.log("Boutons visibles du lecteur (fiche troncon) :", JSON.stringify(boutons));
   await capture(page, "11-lecteur-fiche");
   expect(boutons.filter((t) => ecriture.test(t))).toEqual([]);
+  // Vue CARTE_RN2 : le releve de l'agent sur E2E-RN1-02 ne lui est pas montre non plus.
+  const coucheRn2 = page.waitForResponse((r) => r.url().includes("/api/v2/terrain/carte") && r.ok());
+  await page.goto(CARTE_RN2);
+  await coucheRn2;
+  await expect(epingles(page)).toHaveCount(0);
+  // NE PEUT PAS (3) : la page de decision lui est fermee (redirection), aucun bouton de decision.
   await page.goto("/inspections/mises-a-jour");
   await expect(page).not.toHaveURL(/mises-a-jour/);
   await expect(page.getByRole("button", { name: /^(Trancher|Valider|Rejeter)$/ })).toHaveCount(0);
+
+  // PEUT : voir SON releve (epingle a son nom, et elle seule), l'ouvrir, en proposer une mise a jour.
+  await page.goto(CARTE_RN3);
+  const sienne = page.locator('.leaflet-marker-icon.bdri-releve-epingle[title*="Lecteur E2E"]');
+  await expect(sienne).toHaveCount(1);
+  await expect(epingles(page)).toHaveCount(1);
+  await sienne.click();
+  const v = volet(page);
+  await expect(v.getByText("Lecteur E2E")).toBeVisible();
+  // Dans son volet : « Proposer » oui, aucune decision ni ecriture directe.
+  const decision = /Trancher|Valider|Rejeter|Modifier|Archiver|Supprimer|Enregistrer|Déplacer|Changer/i;
+  const boutonsVolet = (await v.getByRole("button").allInnerTexts()).map((t) => t.trim()).filter(Boolean);
+  console.log("Boutons du volet de son releve :", JSON.stringify(boutonsVolet));
+  expect(boutonsVolet.filter((t) => decision.test(t))).toEqual([]);
+  await v.getByRole("button", { name: "Proposer une mise à jour du tronçon" }).click();
+  const dialogue = page.getByRole("dialog", { name: "Proposer une mise à jour du tronçon" });
+  await dialogue.getByRole("radio", { name: "Moyen" }).check();
+  await dialogue.getByLabel("Justification").fill("Accotement erode sur 20 m (essai synthetique, lecteur)");
+  await dialogue.getByRole("button", { name: "Envoyer la proposition" }).click();
+  await expect(dialogue.getByText("Proposition envoyée.")).toBeVisible();
+  await dialogue.getByRole("button", { name: "Fermer" }).last().click();
+  // PEUT : suivre le statut de sa proposition (constatee, non validee).
+  await expect(v.getByRole("region", { name: "Mises à jour déjà proposées" }).getByText("Constaté, non validé")).toBeVisible();
+  await capture(page, "11b-lecteur-propose-depuis-son-releve");
+  await page.getByRole("button", { name: "Fermer le relevé" }).click();
+
+  const [sa] = await requete<{ id: string; statut: string; champ: string; valeurProposee: string }>(
+    `SELECT id, statut::text AS statut, champ::text AS champ, "valeurProposee" FROM mises_a_jour_terrain WHERE "auteurId" = $1`, [lecteur.id]);
+  expect(sa).toMatchObject({ statut: "A_VALIDER", champ: "etat", valeurProposee: "MOYEN" });
+  expect(await etatTroncon(rn3.id), "proposer n'ecrit pas l'officiel").toBe("BON");
+
+  // NE PEUT PAS (4), cote serveur, avec son propre jeton.
+  const jeton = await jetonDe(lecteur, testInfo, "10.77.30.2");
+  expect((await appelerApi(testInfo, jeton, "POST", `/api/v2/terrain/mises-a-jour/${sa.id}/valider`, {})).statut, "valider sa proposition").toBe(403);
+  expect((await appelerApi(testInfo, jeton, "POST", `/api/v2/terrain/mises-a-jour/${sa.id}/rejeter`, { motif: "essai" })).statut, "rejeter sa proposition").toBe(403);
+  const depuisAutrui = await appelerApi(testInfo, jeton, "POST", "/api/v2/terrain/mises-a-jour", {
+    clientOperationId: randomUUID(), cible: { type: "TRONCON", id: rn2.id }, champ: "etat", valeur: "MOYEN", releve: { type: "OBSERVATION", id: OBS_RN102 },
+  });
+  expect(depuisAutrui.statut, "proposer depuis le releve d'un autre").toBe(404);
+  expect(depuisAutrui.corps?.code).toBe("INTROUVABLE");
+  const validerObs = await appelerApi(testInfo, jeton, "POST", `/api/v2/observations/${OBS_RN102}/validate`, { decision: "VALIDEE" });
+  expect(validerObs.statut, "valider l'observation d'autrui").toBe(403);
+  expect(validerObs.corps?.motif).toBe("ROLE_INSUFFISANT");
+  const api = await request.newContext({ baseURL: testInfo.project.use.baseURL as string, extraHTTPHeaders: { "X-Forwarded-For": "10.77.30.3", authorization: `Bearer ${jeton}` } });
+  try {
+    expect((await api.put(`/api/troncons/${rn3.id}`, { data: { etat: "MOYEN" } })).status(), "ecrire l'officiel directement").toBe(403);
+  } finally {
+    await api.dispose();
+  }
+  // Rien n'a bouge : officiel, proposition, observation d'autrui.
+  expect(await etatTroncon(rn3.id)).toBe("BON");
+  expect((await requete<{ statut: string }>(`SELECT statut::text AS statut FROM mises_a_jour_terrain WHERE id = $1`, [sa.id]))[0].statut).toBe("A_VALIDER");
+  expect((await requete<{ statut: string }>(`SELECT statut::text AS statut FROM observations WHERE id = $1`, [OBS_RN102]))[0].statut).toBe("PROPOSEE");
 });
 
 test("2c. un autre responsable valide : l'officiel change, le marquage disparait ; un rejet retablit l'affichage", async ({ ouvrirProfil, run }) => {
@@ -454,8 +553,9 @@ test("2c. un autre responsable valide : l'officiel change, le marquage disparait
   await expect(c1).toHaveCount(0);
   expect(await etatTroncon(rn1.id)).toBe("MAUVAIS");
 
-  // Rejet de la proposition sur l'ouvrage : motif obligatoire, valeur officielle intacte.
-  for (const [libelle, motif] of [["Mise à jour État de l'ouvrage de E2E-OA-01", "Photo insuffisante"], [`Mise à jour État du tronçon de ${rn2.code}`, "Constat non confirme"]]) {
+  // Rejet de la proposition sur l'ouvrage : motif obligatoire, valeur officielle intacte. La proposition du lecteur (test 2b, D-C1-6)
+  // est tranchee ici par un tiers, comme toute proposition.
+  for (const [libelle, motif] of [["Mise à jour État de l'ouvrage de E2E-OA-01", "Photo insuffisante"], [`Mise à jour État du tronçon de ${rn2.code}`, "Constat non confirme"], ["Mise à jour État du tronçon de E2E-RN2-01", "Constat du lecteur non confirme"]]) {
     const c = carteMaj(page, libelle);
     await c.getByRole("button", { name: "Trancher" }).click();
     await c.getByRole("button", { name: "Rejeter" }).click();
@@ -466,6 +566,7 @@ test("2c. un autre responsable valide : l'officiel change, le marquage disparait
   }
   expect(await etatOuvrage()).toBe("BON");
   expect(await etatTroncon(rn2.id)).toBe("BON");
+  expect(await etatTroncon(run.troncons.find((t) => t.code === "E2E-RN2-01")!.id)).toBe("BON");
   await page.getByRole("button", { name: "Rejetées" }).click();
   await expect(page.getByText(/Rejetée par Responsable Deux E2E.*Photo insuffisante/)).toBeVisible();
   await capture(page, "14-propositions-rejetees");
@@ -496,7 +597,9 @@ test("2c. un autre responsable valide : l'officiel change, le marquage disparait
   await capture(page, "16-carte-retour-a-l-officiel");
   const [{ revetement }] = await requete<{ revetement: string }>(`SELECT revetement::text AS revetement FROM troncons WHERE id = $1`, [rn1.id]);
   expect(revetement).toBe("BITUME");
-  expect((await propositions()).map((p) => p.statut).sort()).toEqual(["REJETE", "REJETE", "REJETE", "VALIDE"]);
+  // Quatre propositions de responsables et d'agent, plus celle du lecteur (2b) : toutes tranchees par un tiers.
+  expect((await propositions()).map((p) => p.statut).sort()).toEqual(["REJETE", "REJETE", "REJETE", "REJETE", "VALIDE"]);
+  expect((await propositions()).filter((p) => p.auteurId === lecteur.id).map((p) => p.statut)).toEqual(["REJETE"]);
 });
 
 /**
