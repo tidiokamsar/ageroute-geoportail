@@ -139,7 +139,8 @@ test("2. note vocale à un point : l'audio arrive comme média AUDIO de l'observ
 
 test("3. mode route : commandes d'au moins 64 px, gardé après un rechargement, rien de retiré", async ({ ouvrirProfil, run }) => {
   const agent = run.comptes.agentA;
-  const { page } = await ouvrirProfil();
+  const profil = await ouvrirProfil();
+  const { page } = profil;
   await seConnecter(page, agent);
   await ouvrirEcranTerrain(page, ECRAN_ROULAGE, agent);
   const titres = await page.getByRole("heading").allTextContents();
@@ -152,7 +153,11 @@ test("3. mode route : commandes d'au moins 64 px, gardé après un rechargement,
   // Aucune information retirée : les mêmes titres restent affichés.
   expect(await page.getByRole("heading").allTextContents()).toEqual(titres);
 
-  await page.reload();
+  // Aucun rafraichissement de session en vol avant le rechargement (constat E2E-4, voir Profil.attendreCalme) : sinon le serveur voit
+  // une reutilisation du jeton et ferme la session (essai du 02/12/2026 : ecran de connexion apres le rechargement).
+  await profil.attendreCalme();
+  // Le rechargement complet est celui d'ouvrirEcranTerrain (page.goto) : un reload suivi d'un goto ferait deux chargements, et le
+  // second pourrait couper le rafraichissement de session du premier.
   await ouvrirEcranTerrain(page, ECRAN_ROULAGE, agent);
   await expect(page.getByRole("button", { name: "Quitter le mode route" })).toBeVisible();
 });
