@@ -37,28 +37,22 @@ set -euo pipefail
 COMMIT="${1:-}"
 SHA_ATTENDU="${2:-}"
 ARCHIVE_LOCALE="${3:-}"
-# Livraison release/vague3-terrain (vague 3 du module Projets de voirie, dernier releve de terrain, troncon en direct).
-# Releve de production en lecture seule du 30/11/2026 : 99 migrations terminees (celles de main, commit 0782ea4), 0 inachevee,
-# la ligne `init` annulee du 23/06 est ignoree. En attente = 9 migrations (108 au total), toutes avec descente, dans cet ordre :
-# 20261102200000_import_jobs_gdal (formats GPKG, SHAPEFILE, DXF ; table des jobs GDAL, GDAL reste desactive) ;
-# 20261103100000_territoires_referentiels (territoires, referentiels, configuration ; chaine de Kissidougou ; rattachement des projets existants) ;
-# 20261103300000_multi_sources_comparaison (methode d'acquisition, regles de rapprochement, comparaisons) ;
-# 20261103400000_correctifs_sources_territoires (jeuSourceBId, referentiel des methodes, regles systeme) ;
-# 20261104100000_completude_documentaire (LANDXML, documents du projet et leur historique) ;
-# 20261104200000_exports_tableaux_de_bord (journal des exports, derogations) ;
-# 20261105100000_mises_a_jour_terrain (mises a jour depuis un releve : superposition, aucune ecriture officielle avant validation) ;
-# 20261105200000_observations_point_rattrapage (ECRIT DES DONNEES REELLES : pose le point geom des observations qui ont lat/lon et pas de geom ;
-#   idempotente ; sa descente ne retire rien) ;
-# 20261106100000_observations_rattachement_direct (trois colonnes nullables sur observations : origine et detail du rattachement, region de la saisie).
+# Livraison release/navigation-collecte (simplification de la navigation, lot G2 capture sur le telephone, parametres de
+# collecte D-C1, rattrapage : filtre corridor). Releve de production en lecture seule du 02/12/2026 : 108 migrations terminees
+# (celles de 9536b40, deploye le 01/12), 0 inachevee, la ligne `init` annulee du 23/06 est ignoree. En attente = 2 migrations
+# (110 au total), additives, avec descente, aucune ligne existante modifiee :
+# 20261201100000_observations_capture_terrain (colonne facultative natureCapture sur observations et ses contraintes) ;
+# 20261201110000_configuration_collecte (tables configuration_collecte et son historique en ajout seul).
+# Infra : frontend/nginx.conf change (camera et micro du site lui-meme, media-src blob:), applique par la reconstruction de l'image.
 # Le conteneur GDAL (infra/geoconv) n'est PAS deploye : aucun fichier de production ne le reference.
 # Rappel : deux couples d'horodatages identiques (20261027100000, 20261027110000) se rejouent dans l'ordre alphabetique du nom de dossier.
-# A REVERIFIER le jour du deploiement : si la production a change depuis le 30/11, ce nombre est faux et le script s'arrete a l'etape 5.
-ATTENDUES_EN_ATTENTE=9
+# A REVERIFIER le jour du deploiement : si la production a change depuis le 02/12, ce nombre est faux et le script s'arrete a l'etape 5.
+ATTENDUES_EN_ATTENTE=2
 # Seuil de disque libre en %. Defaut 15. L'operateur peut le passer consciemment
 # (ex. SEUIL_DISQUE=13) quand il a verifie le besoin transient du build (~1,6 Go :
 # dump, code-avant, couches d'image) et que l'arrondi de df arrete a tort.
 SEUIL_DISQUE="${SEUIL_DISQUE:-15}"
-PREMIERE_EN_ATTENTE="20261102200000_import_jobs_gdal"
+PREMIERE_EN_ATTENTE="20261201100000_observations_capture_terrain"
 DEPOT="tidiokamsar/ageroute-geoportail"
 HORODATAGE="$(date +%Y%m%d-%H%M%S)"
 SAUVEGARDES="/var/backups/bdri-deploiement/${HORODATAGE}"
