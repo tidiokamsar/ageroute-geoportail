@@ -517,12 +517,15 @@ async function observationAApparier(req: Request) {
   });
 }
 
+// Rattachement propose au responsable : TOUT le referentiel des troncons (reseau classe ET voirie locale). Constat en production du
+// 14/12/2026 : des releves a 1-3 m d'une rue urbaine recevaient « Aucun troncon assez sur », parce que le moteur ne cherchait que
+// dans le reseau classe. La confirmation rejoue la meme recherche (memes options), le serveur reste maitre du troncon.
 observationsV2Router.post("/:id/appariement/suggestion", requireAuth, requireModuleAccess("inspections"), requireRole("ADMIN", "GESTIONNAIRE"), territoireObservation, async (req, res, next) => {
   try {
     const o = await observationAApparier(req);
     if (!o) return res.status(404).json({ message: "Observation introuvable." });
     if (o.lat == null || o.lon == null) return res.status(422).json({ message: "Cette observation n'a pas de position GPS à apparier." });
-    const suggestion = await apparier({ lat: o.lat, lon: o.lon, precisionM: o.precisionM }, { emprise: empriseLocaleObservation(o.lat, o.lon) });
+    const suggestion = await apparier({ lat: o.lat, lon: o.lon, precisionM: o.precisionM }, { emprise: empriseLocaleObservation(o.lat, o.lon), reseau: "tout" });
     return res.json({ suggestion, motif: suggestion ? null : "AUCUN_CANDIDAT_SUR", dejaRattachee: o.tronconId });
   } catch (err) { return next(err); }
 });
@@ -535,7 +538,7 @@ observationsV2Router.post("/:id/appariement/confirmation", requireAuth, requireM
     if (!o) return res.status(404).json({ message: "Observation introuvable." });
     if (o.statut !== "PROPOSEE") return res.status(409).json({ message: "Seule une observation encore proposée peut être rattachée : une observation tranchée n'est plus déplacée." });
     if (o.lat == null || o.lon == null) return res.status(422).json({ message: "Cette observation n'a pas de position GPS à apparier." });
-    const suggestion: Appariement | null = await apparier({ lat: o.lat, lon: o.lon, precisionM: o.precisionM }, { emprise: empriseLocaleObservation(o.lat, o.lon) });
+    const suggestion: Appariement | null = await apparier({ lat: o.lat, lon: o.lon, precisionM: o.precisionM }, { emprise: empriseLocaleObservation(o.lat, o.lon), reseau: "tout" });
     if (!suggestion || suggestion.tronconId !== c.tronconId) {
       return res.status(409).json({ message: "Le tronçon demandé ne correspond plus au candidat calculé. Rechargez la suggestion." });
     }

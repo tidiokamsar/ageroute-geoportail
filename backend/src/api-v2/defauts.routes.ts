@@ -727,7 +727,7 @@ defautsV2Router.post("/:id/appariement/suggestion", requireAuth, requireModuleAc
     }
     const suggestion = await apparier(
       { lat: defaut.lat, lon: defaut.lon, precisionM: defaut.precisionM },
-      { emprise: empriseLocale(defaut.lat, defaut.lon) },
+      { emprise: empriseLocale(defaut.lat, defaut.lon), reseau: "tout" },
     );
     return res.json({ suggestion, motif: suggestion ? null : "AUCUN_CANDIDAT_SUR" });
   } catch (err) {
@@ -751,7 +751,7 @@ defautsV2Router.post("/:id/appariement/confirmation", requireAuth, requireModule
     }
     const suggestion: Appariement | null = await apparier(
       { lat: defaut.lat, lon: defaut.lon, precisionM: defaut.precisionM },
-      { emprise: empriseLocale(defaut.lat, defaut.lon) },
+      { emprise: empriseLocale(defaut.lat, defaut.lon), reseau: "tout" },
     );
     if (!suggestion || suggestion.tronconId !== c.tronconId) {
       return res.status(409).json({ message: "Le tronçon demandé ne correspond plus au candidat calculé. Rechargez la suggestion." });
