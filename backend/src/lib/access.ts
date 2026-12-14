@@ -138,6 +138,12 @@ export const MODULE_PAR_ENTITE: Record<string, ModuleKey | null> = {
   DerogationExportProjetVoirie: "projets-voirie",
   // Parametres de collecte administres (D-C1-4 « collecte », 01/12/2026) : lisibles par tout compte du module de collecte, ecrits par un ADMIN.
   ConfigurationCollecte: "inspections",
+  // RoadProgress Visualizer (Lot 1, 13/12/2026). Les activites documentees sur un chantier suivent le module
+  // chantiers : leurs valeurs avant/apres sont celles que ce module peut deja lire ailleurs. Les presentations
+  // sont des donnees DU VISUALISEUR -- identifiants et libelles, aucune donnee metier -- : leur historique suit
+  // le geoportail, la cle de lecture naturelle des vues cartographiques.
+  ActiviteChantier: "chantiers",
+  Presentation: "geoportail",
   User: null,
   AppSetting: null,
 };

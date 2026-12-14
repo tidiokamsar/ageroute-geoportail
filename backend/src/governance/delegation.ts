@@ -81,11 +81,13 @@ export type DomaineValidation =
   | "POSTE"
   | "CHANTIER"
   /// Ajoute le 13/10/2026 avec l'ecriture des portions.
-  | "PORTION";
+  | "PORTION"
+  /// Ajoute le 13/12/2026 avec la decision d'activite de travaux (RoadProgress, Lot 1).
+  | "ACTIVITE_CHANTIER";
 
 export const DOMAINES_VALIDATION: readonly DomaineValidation[] = [
   "TRONCON", "OUVRAGE", "DEFAUT", "OBSERVATION", "POINT_NOIR", "POSTE", "CHANTIER",
-  "PORTION",
+  "PORTION", "ACTIVITE_CHANTIER",
 ];
 
 /** Correspondance entre le type d'entite et son domaine de validation. */
@@ -98,6 +100,9 @@ const DOMAINE_PAR_ENTITE: Record<string, DomaineValidation> = {
   Poste: "POSTE",
   Chantier: "CHANTIER",
   Portion: "PORTION",
+  // RoadProgress, Lot 1 (13/12/2026) : une activite documentee sur un chantier se
+  // valide comme les defauts et les observations, par un tiers habilite du domaine.
+  ActiviteChantier: "ACTIVITE_CHANTIER",
 };
 
 export function domaineDeLEntite(entityType: string): DomaineValidation | null {
@@ -130,6 +135,9 @@ export const DOMAINES_AVEC_CHEMIN_DE_VALIDATION: readonly DomaineValidation[] = 
   // designer un validateur a un effet. Les cinq autres domaines n'ont toujours aucune
   // route, et l'ecran de gouvernance continue de le dire.
   "PORTION",
+  // Ajoute le 13/12/2026 (RoadProgress, Lot 1) : `/api/v2/roadprogress/activites/:id/decision`
+  // consulte les delegations du domaine, comme la decision des defauts.
+  "ACTIVITE_CHANTIER",
 ];
 
 /** Domaines ou designer un validateur n'aurait aujourd'hui aucun effet. */

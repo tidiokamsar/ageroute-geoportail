@@ -399,6 +399,9 @@ model User {
   decisionsAnomalie               DecisionAnomalie[]
   chantierSectionsCrees           ChantierSection[]          @relation("ChantierSectionCreateur")
   chantierSectionsRetirees        ChantierSection[]          @relation("ChantierSectionRetrait")
+  activitesTravauxDocumentees     ActiviteChantier[]         @relation("ActiviteChantierConstateur")
+  presentationsCreees             Presentation[]             @relation("PresentationCreateur")
+  versionsPresentationsFigees     VersionPresentation[]      @relation("VersionPresentationFigeur")
   misesAJourTerrainProposees      MiseAJourTerrain[]            @relation("MiseAJourAuteur")
   misesAJourTerrainReleveAuteur   MiseAJourTerrain[]            @relation("MiseAJourReleveAuteur")
   misesAJourTerrainDecidees       MiseAJourTerrain[]            @relation("MiseAJourDecideur")
@@ -748,6 +751,8 @@ model Chantier {
   @@index([regionId])
   @@index([deletedAt])
   sections ChantierSection[]
+  activites ActiviteChantier[]
+  presentations Presentation[]
 
   @@index([statutValidation])
   @@map("chantiers")
@@ -2312,6 +2317,9 @@ enum DomaineValidation {
   /// Ajoute le 13/10/2026 avec l'ecriture des portions. `ALTER TYPE ADD VALUE`
   /// est DEFINITIF : PostgreSQL ne sait pas retirer une valeur d'enum.
   PORTION
+  /// Ajoute le 13/12/2026 avec la decision d'activite de travaux (RoadProgress, Lot 1).
+  /// La descente reconstruit le type pour retirer la valeur, comme PORTION.
+  ACTIVITE_CHANTIER
 }
 
 /// Designation d'un validateur sur un domaine, eventuellement borne a une region et a une
@@ -4193,6 +4201,7 @@ model ChantierSection {
   retireParId  String?
   retirePar    User?     @relation("ChantierSectionRetrait", fields: [retireParId], references: [id], onDelete: Restrict)
   motifRetrait String?
+  activites    ActiviteChantier[]
 
   @@index([chantierId], map: "chantier_sections_chantier_idx")
   @@index([tronconId], map: "chantier_sections_troncon_idx")
@@ -5672,4 +5681,150 @@ model ConfigurationCollecteHistorique {
 
   @@index([cle, createdAt])
   @@map("configuration_collecte_historique")
+}
+
+// ===================== ROADPROGRESS VISUALIZER : ACTIVITES DE TRAVAUX ET PRESENTATIONS =====================
+//
+// Fondations posees au Lot 1 (rapport docs/reports/ROADPROGRESS-LOT-00-RAPPORT.md, section 8).
+// L'audit etablit deux manques que rien d'autre ne comblera : aucune activite de travaux
+// nulle part dans le schema (seuls 7 types d'OT grossiers et du texte libre), et rien pour
+// memoriser une vue cartographique ni figer une presentation.
+//
+// CE QUE CES MODELS NE SONT PAS
+//
+// Ils ne portent ni quantite, ni montant, ni statut contractuel : cahier v1.1, section 1 --
+// « ni un centre de supervision, ni un outil de controle de gestion, ni un ERP de chantier ».
+// Une activite documente CE QUI A ETE VU et QUAND ; le chantier garde son avancement declare
+// (avancementPct) et ses marches gardent les series financieres (AvancementMarche). Les
+// trois avancements -- physique, financier, couverture documentaire -- ne se confondent
+// pas, et le visualiseur n'en calcule AUCUN de lui-meme.
+
+/// Catalogue administrable des activites de travaux. Les douze du cahier (section 3.3)
+/// sont posees par le script `peupler-catalogue-activites` ; rien n'est code en dur dans
+/// l'interface, et l'administration peut en ajouter, en desactiver, en reordonner.
+model CatalogueActiviteTravaux {
+  id          Int      @id @default(autoincrement())
+  code        String   @unique
+  libelle     String
+  description String?
+  /// Ordre d'affichage usuel (du debroussaillage a l'equipement) : une suggestion de
+  /// lecture, jamais une sequence imposee -- un chantier peut revenir en arriere.
+  ordre       Int      @default(0)
+  actif       Boolean  @default(true)
+  version     Int      @default(1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  activites   ActiviteChantier[]
+
+  @@map("catalogue_activites_travaux")
+}
+
+/// Une activite documentee sur un chantier, sur une de ses sections quand elle en a une.
+///
+/// Plusieurs activites, simultanees ou successives, vivent sur le meme chantier et la meme
+/// section : c'est la regle du cahier (section 3.3), et la table ne la contraint pas.
+///
+/// Les dates sont CE QUI A ETE DOCUMENTE : nulles tant que personne ne les a relevees,
+/// jamais extrapolees. `source` dit d'ou vient l'information, et le statut de validation
+/// suit la gouvernance commune -- une activite saisie n'est pas une donnee officielle.
+model ActiviteChantier {
+  id               String                   @id @default(uuid())
+  chantierId       String
+  chantier         Chantier                 @relation(fields: [chantierId], references: [id], onDelete: Restrict)
+  /// NULL = documentee sur l'emprise principale du chantier (son troncon et ses PK),
+  /// pas sur une section ChantierSection. L'appartenance de la section au chantier est
+  /// verifiee a la porte d'entree (routes), la base ne peut pas l'exprimer declarativement.
+  sectionId        String?
+  section          ChantierSection?         @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  catalogueId      Int
+  catalogue        CatalogueActiviteTravaux @relation(fields: [catalogueId], references: [id], onDelete: Restrict)
+  debutLe          DateTime?
+  finLe            DateTime?
+  source           String
+  constateParId    String
+  constatePar      User                     @relation("ActiviteChantierConstateur", fields: [constateParId], references: [id], onDelete: Restrict)
+  notes            String?
+  statutValidation StatutValidation         @default(A_VALIDER)
+  version          Int                      @default(1)
+  deletedAt        DateTime?
+  createdAt        DateTime                 @default(now())
+  updatedAt        DateTime                 @updatedAt
+
+  @@index([chantierId])
+  @@index([sectionId])
+  @@index([catalogueId])
+  @@index([statutValidation])
+  @@index([deletedAt])
+  @@map("activites_chantier")
+}
+
+/// Une presentation : une suite de scenes pour projection en reunion.
+///
+/// Donnee DU VISUALISEUR (creee par un utilisateur), pas une donnee metier : elle ne
+/// fait reference aux objets que par des identifiants stables, sans jamais les copier.
+/// Le figage ne se marque pas ici : une presentation est figeable autant de fois qu'on
+/// veut, et chaque figage vit dans `versions_presentation`.
+model Presentation {
+  id          String    @id @default(uuid())
+  titre       String
+  description String?
+  createurId  String
+  createur    User      @relation("PresentationCreateur", fields: [createurId], references: [id], onDelete: Restrict)
+  /// Chantier d'ancrage, facultatif : une presentation peut etre nationale.
+  chantierId  String?
+  chantier    Chantier? @relation(fields: [chantierId], references: [id], onDelete: Restrict)
+  version     Int       @default(1)
+  deletedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  scenes      ScenePresentation[]
+  versions    VersionPresentation[]
+
+  @@index([createurId])
+  @@index([chantierId])
+  @@index([deletedAt])
+  @@map("presentations")
+}
+
+/// Une scene : le contexte complet d'un moment de presentation -- vue, couches, date,
+/// selection, media, commentaire. Le passage d'Explorer a Presenter et d'une scene a
+/// l'autre restaure exactement ce contexte.
+model ScenePresentation {
+  id             String       @id @default(uuid())
+  presentationId String
+  presentation   Presentation @relation(fields: [presentationId], references: [id], onDelete: Cascade)
+  /// Ordre de passage. Deux scenes peuvent partager un ordre : le projet d'affichage
+  /// tranche, la base ne l'impose pas.
+  ordre          Int          @default(1)
+  titre          String
+  /// Commentaire de presentation : ce que le presentateur dit, pas ce que la base sait.
+  commentaire    String?
+  /// Vue complete : { centre, zoom, dateReference, couches, selection, mediaId }. La
+  /// forme est validee par les routes ; la base ne fait que la garder.
+  vue            Json
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([presentationId])
+  @@map("scenes_presentation")
+}
+
+/// Version figee d'une presentation : l'instantane reproductible du cahier (section 15).
+///
+/// Le figage NE COPIE AUCUNE DONNEE METIER : il conserve les identifiants et libelles
+/// resolus au moment du figage -- de quoi rejouer la scene et montrer ce qu'on voyait,
+/// sans qu'un renommage ulterieur reecrive l'histoire.
+model VersionPresentation {
+  id             String       @id @default(uuid())
+  presentationId String
+  presentation   Presentation @relation(fields: [presentationId], references: [id], onDelete: Cascade)
+  numero         Int
+  contenu        Json
+  figeeParId     String
+  figeePar       User         @relation("VersionPresentationFigeur", fields: [figeeParId], references: [id], onDelete: Restrict)
+  figeeA         DateTime     @default(now())
+
+  @@unique([presentationId, numero])
+  @@index([presentationId])
+  @@map("versions_presentation")
 }
