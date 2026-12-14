@@ -186,3 +186,7 @@ dix minutes a deux heures et **n'est pas lance par `run.sh`**. Voir `perf/README
 ## Banc du filtre « route entre deux villes » (liste des troncons)
 
 `troncons-corridor.integration.mts` cree le clone `essai_troncons_corridor` et y seme une region et six troncons synthetiques. Il eprouve par `tronconsService.list` les deux passes du corridor : bande de 20 km autour du segment, plus tous les troncons des routes RN/RR qui la touchent (coude d'une route hors bande compris). Il verifie aussi l'absence de doublon et de troncon supprime, le repli sur la bande seule et la combinaison avec un filtre de classe. Aucune migration a appliquer.
+
+## Banc du referentiel du reseau national (mandat du 14/12/2026)
+
+`reseau-national.integration.mts` cree le clone `essai_reseau_national`, applique la migration `20261215100000_reseau_national_sections` si elle manque et vide ses tables dans le clone. Il seme une route synthetique « RN99 » et eprouve par le service : rapprochement (exacte, partielle, sans correspondance), import transactionnel et audite, remplacement sans perte, aucun troncon modifie, filtres, synthese (lineaire fiable seulement), exports Excel, CSV et GeoJSON.

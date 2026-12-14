@@ -84,6 +84,9 @@ lancer "mises-a-jour-terrain.integration.mts"
 
 # Filtre « route entre deux villes » de la liste des troncons (bande de 20 km + routes RN/RR suivies) : clone `essai_troncons_corridor`.
 lancer "troncons-corridor.integration.mts"
+
+# Referentiel du reseau routier national et situation des travaux (mandat du 14/12/2026) : clone `essai_reseau_national`.
+lancer "reseau-national.integration.mts"
 # Pack geographique et rattachement « troncon en direct » (lot G1) : clone `essai_pack_troncons` ; applique lui-meme les migrations 20261105100000 a 20261106100000 au clone si `replay` ne les porte pas.
 lancer "pack-troncons.integration.mts"
 

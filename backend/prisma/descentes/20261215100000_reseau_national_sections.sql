@@ -19,7 +19,7 @@ DECLARE n bigint;
 BEGIN
   SELECT count(*) FROM "reseau_national_imports" INTO n;
   IF n > 0 AND coalesce(current_setting('bdri.perte_autorisee', true), '') <> 'OUI' THEN
-    RAISE EXCEPTION 'descente refusee : % import(s) du reseau national existent ; SET LOCAL bdri.perte_autorisee = ''OUI'' apres sauvegarde', n;
+    RAISE EXCEPTION 'DESCENTE REFUSEE : % import(s) du reseau national existent ; SET LOCAL bdri.perte_autorisee = ''OUI'' apres sauvegarde', n;
   END IF;
 END
 $garde$;
