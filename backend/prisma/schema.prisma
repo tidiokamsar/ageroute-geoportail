@@ -403,6 +403,7 @@ model User {
   misesAJourTerrainReleveAuteur   MiseAJourTerrain[]            @relation("MiseAJourReleveAuteur")
   misesAJourTerrainDecidees       MiseAJourTerrain[]            @relation("MiseAJourDecideur")
   misesAJourTerrainEvenements     MiseAJourTerrainHistorique[]  @relation("MiseAJourHistoriqueActeur")
+  importsReseauNational           ReseauNationalImport[]
 
   @@map("users")
 }
@@ -559,6 +560,7 @@ model Troncon {
   anomaliesReferentiel      AnomalieReferentiel[]
   chantierSections          ChantierSection[]
   misesAJourTerrain         MiseAJourTerrain[]
+  sectionsReseauNational    ReseauNationalSectionTroncon[]
 
   @@index([regionId])
   @@index([etat])
@@ -5672,4 +5674,66 @@ model ConfigurationCollecteHistorique {
 
   @@index([cle, createdAt])
   @@map("configuration_collecte_historique")
+}
+
+// ===================== REFERENTIEL DU RESEAU NATIONAL ET SITUATION DES TRAVAUX (mandat du 14/12/2026) =====================
+// Migration 20261215100000_reseau_national_sections (additive, avec descente). Contrat : docs/reseau-national/CONTRAT-RESEAU-NATIONAL.md.
+// Une section du fichier source est RAPPROCHEE de troncons existants ; aucun troncon n'est cree ni modifie.
+
+/// Un import du fichier source. Un seul est actif (index unique partiel) ; un nouvel import desactive l'ancien, rien n'est supprime.
+model ReseauNationalImport {
+  id               String                  @id @default(uuid())
+  source           String
+  feuille          String?
+  dateReference    DateTime                @db.Date
+  empreinte        String
+  nbSections       Int
+  actif            Boolean                 @default(true)
+  remplaceImportId String?
+  remplace         ReseauNationalImport?   @relation("ReseauNationalRemplacement", fields: [remplaceImportId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  remplacePar      ReseauNationalImport[]  @relation("ReseauNationalRemplacement")
+  importeParId     String?
+  importePar       User?                   @relation(fields: [importeParId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdAt        DateTime                @default(now())
+  sections         ReseauNationalSection[]
+
+  @@map("reseau_national_imports")
+}
+
+/// Une ligne du fichier source : la mention d'origine est gardee telle quelle, la situation normalisee a cote, jamais a la place.
+model ReseauNationalSection {
+  id                 String                         @id @default(uuid())
+  importId           String
+  import             ReseauNationalImport           @relation(fields: [importId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  ligneSource        Int
+  route              String
+  rang               Int
+  origine            String?
+  extremite          String?
+  revetementSource   String?
+  distanceKm         Float?
+  mention            String?
+  situation          String
+  situationMotif     String?
+  correspondance     String
+  confiance          Float?
+  criteres           Json                           @default("{}")
+  longueurTronconsKm Float?
+  createdAt          DateTime                       @default(now())
+  troncons           ReseauNationalSectionTroncon[]
+
+  @@unique([importId, route, rang], map: "reseau_national_sections_import_route_rang")
+  @@index([importId, situation], map: "reseau_national_sections_situation")
+  @@map("reseau_national_sections")
+}
+
+model ReseauNationalSectionTroncon {
+  sectionId String
+  section   ReseauNationalSection @relation(fields: [sectionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tronconId String
+  troncon   Troncon               @relation(fields: [tronconId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([sectionId, tronconId])
+  @@index([tronconId], map: "reseau_national_sections_troncons_troncon")
+  @@map("reseau_national_sections_troncons")
 }

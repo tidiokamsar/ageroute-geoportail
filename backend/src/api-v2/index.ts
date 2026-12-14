@@ -44,6 +44,7 @@ import { projetsVoirieV2Router } from "./projets-voirie.routes";
 import { terrainV2Router } from "./terrain.routes";
 import { parametresCollecteV2Router } from "./parametres-collecte.routes";
 import { requireAuth } from "../middleware/auth.middleware";
+import { reseauNationalV2Router } from "./reseau-national.routes";
 
 /**
  * `/api/v2` — la nouvelle surface d'API.
@@ -137,6 +138,7 @@ apiV2Router.use("/troncons-recherche", rechercheV2Router);
 // Le chemin specifique d'abord : bulk-etat vit sous le meme espace que la recherche.
 apiV2Router.use("/troncons-corridor", bulkEtatV2Router);
 apiV2Router.use("/perimetres", perimetresV2Router);
+apiV2Router.use("/reseau-national", reseauNationalV2Router);
 apiV2Router.use("/integrations", integrationsV2Router);
 apiV2Router.use("/tableau-de-bord", tableauDeBordV2Router);
 apiV2Router.use("/fiche-360", fiche360V2Router);
