@@ -57,6 +57,7 @@ function Corps({ d }: { d: DetailReleveEnvoye }) {
   const trace = useMemo(() => etatTrace(d), [d]);
   const { surCarte, sansPosition } = useMemo(() => repartirMarqueurs(d.marqueurs), [d.marqueurs]);
   const troncons = useMemo(() => tronconsRattaches(d.evenements, d.marqueurs), [d.evenements, d.marqueurs]);
+  const nbPortions = d.evenements.reduce((n, e) => n + e.portions.filter((p) => p.portionId !== null).length, 0);
   const analyseServeur = useMemo(() => lireAnalyseServeur(d.analyse.serveur), [d.analyse.serveur]);
   const seuils = useMemo(() => lignesSeuils(d.parametres.seuils), [d.parametres.seuils]);
   const noteTroncons = noteTronconsManquants(d.nbTronconsTraverses, troncons.length);
@@ -73,6 +74,32 @@ function Corps({ d }: { d: DetailReleveEnvoye }) {
         <div className="flex justify-between gap-2"><dt className="text-gray-600">Reçu par le serveur le</dt><dd>{libelleDateHeure(d.creeLe)}</dd></div>
       </dl>
 
+      <Section id="integrer" titre="Intégrer ce relevé dans la base">
+        <p className="text-sm text-gray-700">
+          Rien de ce relevé ne modifie seul la base officielle : chaque élément passe par la validation d&apos;une autre personne
+          habilitée (nul ne valide ce qu&apos;il a produit).
+        </p>
+        <ol className="list-decimal space-y-2 pl-5 text-sm text-gray-900">
+          <li>
+            <strong>Constats et photos</strong> saisis pendant le trajet : ils attendent dans{" "}
+            <Link className="underline" to="/inspections/defauts/validation">À valider, Relevés terrain à valider</Link>.
+            Rattachez-les à un tronçon si besoin <em>avant</em> de les valider ; validés, ils restent sur la carte comme relevés.
+          </li>
+          <li>
+            <strong>Segments</strong> : {nbPortions === 0
+              ? "aucune portion n'a été proposée par ce relevé."
+              : <>{nbPortions} portion(s) proposée(s), à valider dans <Link className="underline" to="/portions/validation">À valider, Portions à valider</Link> ; validées, elles entrent dans l&apos;historique de leur tronçon.</>}
+          </li>
+          <li>
+            <strong>État officiel d&apos;un tronçon</strong> : depuis la carte, ouvrez un relevé et choisissez « Proposer une mise à jour du tronçon » ;
+            la proposition est validée par une autre personne dans{" "}
+            <Link className="underline" to="/inspections/mises-a-jour">À valider, Mises à jour à valider</Link>. L&apos;état n&apos;est jamais déduit seul d&apos;un constat.
+          </li>
+          <li>
+            <strong>La trace</strong> reste conservée ici comme preuve du passage ; elle ne remplace pas le tracé officiel des tronçons.
+          </li>
+        </ol>
+      </Section>
       <Section id="carte" titre="Trace et repères">
         {trace.message && (
           <p role="status" className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">

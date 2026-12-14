@@ -440,3 +440,14 @@ describe("accessibilite (axe-core)", () => {
     expect(await violationsAccessibilite(container)).toEqual([]);
   });
 });
+
+describe("integrer le releve dans la base", () => {
+  it("dit ou valider les constats, les portions et les mises a jour, sans rien ecrire depuis cette page", async () => {
+    h.get.mockResolvedValue({ data: DETAIL_REEL_ECR1 });
+    afficher();
+    expect(await screen.findByRole("heading", { level: 2, name: "Intégrer ce relevé dans la base" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Relevés terrain à valider/ })).toHaveAttribute("href", "/inspections/defauts/validation");
+    expect(screen.getByRole("link", { name: /Mises à jour à valider/ })).toHaveAttribute("href", "/inspections/mises-a-jour");
+  });
+});
+

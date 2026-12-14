@@ -173,6 +173,8 @@ export function DefautsValidationPage() {
     mutationFn: async ({ id, decision, commentaire }: { id: string; decision: DecisionDefaut; commentaire: string }) =>
       api.post(`/v2/defauts/${id}/decision`, { decision, ...(commentaire ? { commentaire } : {}) }),
     onSuccess: async () => {
+      setSelection(null);
+      setAppariement(null);
       toast.success("Décision enregistrée et historisée.");
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["rai-v2", "defauts", "validation"] }),
@@ -184,8 +186,14 @@ export function DefautsValidationPage() {
   const decisionObservation = useMutation({
     mutationFn: async ({ id, decision, commentaire }: { id: string; decision: DecisionObservation; commentaire: string }) =>
       api.post(`/v2/observations/${id}/validate`, { decision, ...(commentaire ? { motif: commentaire } : {}) }),
-    onSuccess: async () => {
-      toast.success("Décision enregistrée et historisée.");
+    onSuccess: async (_reponse, { decision }) => {
+      // La revue se ferme : l'observation a quitte la file, ses boutons (rattachement, decision) n'ont plus d'objet
+      // (constat du 14/12/2026 : le panneau restait ouvert et « Confirmer ce tronçon » recevait 409).
+      setSelection(null);
+      setAppariement(null);
+      toast.success(decision === "VALIDEE"
+        ? "Relevé validé et historisé. Il reste sur la carte ; pour changer l'état officiel du tronçon, proposez une mise à jour depuis la carte (validée ensuite par une autre personne)."
+        : "Relevé rejeté et historisé : il ne compte plus comme relevé.");
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["rai-v2", "observations", "validation"] }),
         queryClient.invalidateQueries({ queryKey: ["rai-v2", "Observation"] }),
@@ -245,6 +253,8 @@ export function DefautsValidationPage() {
   const detailDefaut = selection?.type === "Defaut" ? detail as Defaut | undefined : undefined;
   // Nul ne valide ce qu'il a produit (le serveur refuse en 403 AUTO_VALIDATION) : l'ecran le dit avant, au lieu de laisser essayer.
   const observationPropre = selection?.type === "Observation" && !!user && (detail as Observation | undefined)?.agentId === user.id;
+  // Seule une observation encore PROPOSEE se rattache et se decide (le serveur refuse le reste en 409) : une fois tranchee, lecture seule.
+  const observationTranchee = selection?.type === "Observation" && !!detail && (detail as Observation).statut !== "PROPOSEE";
   function choisirSelection(type: "Defaut" | "Observation", id: string) {
     setSelection({ type, id });
     setAppariement(null);
@@ -386,15 +396,23 @@ export function DefautsValidationPage() {
                   <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">Rattachement à un tronçon</h3>
                   <p className="mt-1 text-sm">{(detail as Observation).tronconId ? "Rattachée à un tronçon : elle entre dans l'historique de sa section." : "Aucun tronçon : l'observation n'entre dans l'historique d'aucune section."}</p>
                   {phraseRattachementDirect(detail as Observation) && <p className="mt-1 text-sm text-gray-900" data-testid="rattachement-direct">{phraseRattachementDirect(detail as Observation)}</p>}
-                  {(detail as Observation).lat == null || (detail as Observation).lon == null
+                  {observationTranchee
+                    ? <p className="mt-1 text-xs text-gray-600">Observation déjà tranchée : son rattachement ne change plus.</p>
+                    : (detail as Observation).lat == null || (detail as Observation).lon == null
                     ? <p className="mt-1 text-xs text-gray-600">Pas de position GPS : rien à proposer.</p>
                     : !appariement && <Button size="sm" variant="secondary" className="mt-2" disabled={proposerAppariementObs.isPending} onClick={() => proposerAppariementObs.mutate(selection!.id)}><RefreshCw className="h-4 w-4" />{proposerAppariementObs.isPending ? "Recherche locale…" : "Proposer un tronçon"}</Button>}
-                  {appariement && <div className="mt-3 rounded-md bg-white p-3 text-sm">
+                  {!observationTranchee && <p className="mt-1 text-xs text-gray-600">À faire avant la décision : une observation validée ou rejetée n'est plus rattachée.</p>}
+                  {appariement && !observationTranchee && <div className="mt-3 rounded-md bg-white p-3 text-sm">
                     <p className="font-semibold text-navy">{appariement.code}{appariement.nom ? ` · ${appariement.nom}` : ""}</p>
                     <p className="mt-1 text-xs text-gray-600">À {appariement.distanceM} m · confiance {Math.round(appariement.confiance * 100)} %{appariement.ambigu ? " · candidat ambigu : vérifier avant de confirmer" : ""}</p>
                     <div className="mt-2 flex flex-wrap gap-2"><Button size="sm" disabled={confirmerAppariementObs.isPending} onClick={() => confirmerAppariementObs.mutate({ id: selection!.id, tronconId: appariement.tronconId })}><CheckCircle2 className="h-4 w-4" /> Confirmer ce tronçon</Button><Button size="sm" variant="secondary" onClick={() => setAppariement(null)}>Ne pas rattacher</Button></div>
                   </div>}
                 </section>
+                {observationTranchee ? (
+                  <p role="status" className="rounded-md border border-green-300 bg-green-50 p-2 text-sm text-green-950">
+                    Décision déjà prise ({(detail as Observation).statut === "VALIDEE" ? "validée" : (detail as Observation).statut === "REJETEE" ? "rejetée" : (detail as Observation).statut}) : rien d&apos;autre à faire ici.
+                  </p>
+                ) : <>
                 <label className="block text-xs font-medium text-gray-700" htmlFor="commentaire-observation">Motif du rejet (obligatoire pour rejeter)
                   <textarea id="commentaire-observation" value={commentaire} onChange={(event) => setCommentaires((old) => ({ ...old, [selection.id]: event.target.value }))} rows={3} maxLength={2000} className="mt-1 w-full rounded-md border border-gray-300 p-2 text-sm focus:border-navy focus:outline-none focus:ring-2 focus:ring-navy/20" />
                 </label>
@@ -404,6 +422,7 @@ export function DefautsValidationPage() {
                   </p>
                 )}
                 <div className="flex flex-wrap gap-2"><Button disabled={refreshing || observationPropre || (detail as Observation | undefined)?.natureCapture === "PHOTOS_AUTO"} onClick={() => actionObservation("VALIDEE")}><CheckCircle2 className="h-4 w-4" /> Valider</Button><Button variant="danger" disabled={observationPropre || refreshing || !commentaire.trim()} onClick={() => actionObservation("REJETEE")}><XCircle className="h-4 w-4" /> Rejeter</Button></div>
+                </>}
               </Card>
             ) : <Card><p className="text-sm text-gray-500">Sélectionnez une observation pour examiner son historique et la décider.</p></Card>}
           </section>
