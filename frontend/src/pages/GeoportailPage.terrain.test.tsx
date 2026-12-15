@@ -98,11 +98,12 @@ describe("Qui voit la rubrique « Relevés terrain »", () => {
   // Decision D-C1-6 du 01/12/2026 (CONTROLE-ACCES.md ; CONTRAT-CAPTURE-TERRAIN.md 14.1) : le LECTEUR dote du module lit SES releves
   // (portee « les siens et ceux de ses missions », filtree par le serveur). Avant elle, il n'avait que la superposition : ce test le
   // verifiait et etait devenu perime.
-  it("un LECTEUR avec le module (D-C1-6) : rubrique « Relevés terrain » complète, superposition ET relevés demandés", async () => {
+  it("un LECTEUR avec le module (D-C1-6) : rubrique « Relevés terrain » complète (période, substitution) et superposition demandée", async () => {
     h.role = "LECTEUR";
     rendre();
     expect(await screen.findByRole("button", { name: /Relevés terrain/ })).toBeInTheDocument();
     expect(screen.getByRole("radiogroup", { name: "Période des relevés affichés" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /Afficher l'état constaté à la place de l'état officiel/ })).toBeInTheDocument();
     expect(screen.queryByRole("checkbox", { name: /Constaté, non validé/ })).toBeNull();
     await waitFor(() => expect(terrain().map((a) => a.url)).toContain("/v2/terrain/superposition"));
   });

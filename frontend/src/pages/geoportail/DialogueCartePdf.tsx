@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../components/ui/dialog";
@@ -92,13 +92,16 @@ export function DialogueCartePdf({
       cleModele,
       region,
     }, regionsRef);
-  }, [mode, filtres, vueCarte, cleModele, region, regionsRef]);
+    // `ouvert` : la vue est relue a chaque ouverture (la carte a pu bouger entre deux, sans rendre la page).
+  }, [mode, filtres, vueCarte, cleModele, region, regionsRef, ouvert]);
 
   const titre = titreSaisi ?? resolue.titre;
   const sousTitre = sousTitreSaisi ?? resolue.sousTitre;
 
-  // Tout changement de parametre rend l'apercu caduc : on ne telecharge que ce que l'on a vu.
-  useEffect(() => { setPlan(null); setApercu(null); setEtat("repos"); }, [mode, cleModele, regionId, titre, sousTitre, format, resolution, cleFiltres, ouvert]);
+  // Tout changement de parametre rend l'apercu caduc : on ne telecharge que ce que l'on a vu. Une preparation en cours est abandonnee
+  // (son resultat est ignore a son arrivee).
+  const generation = useRef(0);
+  useEffect(() => { generation.current += 1; setPlan(null); setApercu(null); setEtat("repos"); }, [mode, cleModele, regionId, titre, sousTitre, format, resolution, cleFiltres, ouvert]);
   // Un nouveau mode ou un nouveau modele propose son propre titre.
   useEffect(() => { setTitreSaisi(null); setSousTitreSaisi(null); }, [mode, cleModele, regionId]);
 
@@ -111,6 +114,8 @@ export function DialogueCartePdf({
 
   async function preparer() {
     if (manque) return;
+    const g = ++generation.current;
+    const aJour = () => g === generation.current;
     setEtat("preparation");
     setPlan(null);
     setApercu(null);
@@ -128,18 +133,21 @@ export function DialogueCartePdf({
           return [];
         }
       });
+      if (!aJour()) return;
       const maintenant = new Date();
       const p = composerPage({
         format, resolution, titre, sousTitre, perimetre: resolue.perimetre,
         dateReference: sections[0]?.dateReference ?? null, genereLe: maintenant,
         coloration: resolue.coloration, cadrage: resolue.cadrage, sections, troncons: tronconsFond, logo,
       });
+      const image = await rendreApercu(p, Math.min(RESOLUTIONS[resolution].pxParMm, 3));
+      if (!aJour()) return;
       setPlan(p);
       setGenereLe(maintenant);
-      setApercu(await rendreApercu(p, Math.min(RESOLUTIONS[resolution].pxParMm, 3)));
+      setApercu(image);
       setEtat("repos");
     } catch {
-      setEtat("erreur");
+      if (aJour()) setEtat("erreur");
     }
   }
 
