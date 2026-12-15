@@ -37,16 +37,21 @@ set -euo pipefail
 COMMIT="${1:-}"
 SHA_ATTENDU="${2:-}"
 ARCHIVE_LOCALE="${3:-}"
-# Correctif du 02/12/2026 (messages d'erreur des routes /api/v2 et revue de sa propre observation), frontend seulement.
-# Releve de production en lecture seule du 02/12/2026 apres le deploiement de 79a64fa : 110 migrations terminees, 0 inachevee,
-# toutes presentes ici. En attente = 0 : le script refuse donc toute migration neuve (aucune n'est apportee).
+# Livraison feat/reseau-national-travaux (15/12/2026) : couche « Situation des routes et travaux », centre d'export
+# (carte PDF, inventaire Excel, CSV, GeoJSON), correctif du menu Exporter rogne, droits LECTEUR sur la proposition.
+# Contient aussi 8460874 (rattachement des releves sur tout le reseau), sur main mais jamais deploye.
+# Base : production a 110 migrations (releve du 02/12/2026 apres 79a64fa ; 291f07d n'en apportait aucune).
+# En attente = 1 migration (111 au total), additive, avec descente gardee, aucune ligne existante modifiee :
+# 20261215100000_reseau_national_sections (tables reseau_national_imports, _sections, _sections_troncons).
+# A REVERIFIER le jour du deploiement : si la production a change depuis, ce nombre est faux et le script s'arrete a l'etape 5.
+# Le referentiel n'est PAS importe par le deploiement : import separe par un ADMIN (POST /api/v2/reseau-national/imports).
 # Le conteneur GDAL (infra/geoconv) n'est PAS deploye : aucun fichier de production ne le reference.
-ATTENDUES_EN_ATTENTE=0
+ATTENDUES_EN_ATTENTE=1
 # Seuil de disque libre en %. Defaut 15. L'operateur peut le passer consciemment
 # (ex. SEUIL_DISQUE=13) quand il a verifie le besoin transient du build (~1,6 Go :
 # dump, code-avant, couches d'image) et que l'arrondi de df arrete a tort.
 SEUIL_DISQUE="${SEUIL_DISQUE:-15}"
-PREMIERE_EN_ATTENTE="20261201100000_observations_capture_terrain"
+PREMIERE_EN_ATTENTE="20261215100000_reseau_national_sections"
 DEPOT="tidiokamsar/ageroute-geoportail"
 HORODATAGE="$(date +%Y%m%d-%H%M%S)"
 SAUVEGARDES="/var/backups/bdri-deploiement/${HORODATAGE}"
