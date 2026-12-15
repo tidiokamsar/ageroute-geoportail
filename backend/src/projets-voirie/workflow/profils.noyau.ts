@@ -114,7 +114,7 @@ export const CORRESPONDANCE_CAHIER: readonly LigneCorrespondance[] = [
 export const DROITS_SOCLE: readonly { acte: string; roles: readonly string[]; separation: string }[] = [
   { acte: "Autoriser ou rejeter un jeu", roles: ["ADMIN", "GESTIONNAIRE"], separation: "non bloquante (memePersonne note dans l'audit)" },
   { acte: "Retirer un jeu", roles: ["ADMIN", "GESTIONNAIRE"], separation: "non" },
-  { acte: "Approuver une regle de conflit", roles: ["ADMIN"], separation: "l'auteur n'approuve pas sans derogation motivee" },
-  { acte: "Approuver ou refuser une decision de conflit", roles: ["ADMIN", "GESTIONNAIRE"], separation: "le proposant ne tranche pas sans derogation motivee (ADMIN pour un deplacement ou des deux comptes habilites)" },
-  { acte: "Clore un dossier de conflit", roles: ["ADMIN"], separation: "le proposeur de la cloture ne clot pas sans derogation d'un ADMIN" },
+  { acte: "Approuver une regle de conflit", roles: ["ADMIN"], separation: "l'auteur n'approuve pas sans derogation motivee ; un ADMIN auteur passe sans derogation (decision du 15/12/2026)" },
+  { acte: "Approuver ou refuser une decision de conflit", roles: ["ADMIN", "GESTIONNAIRE"], separation: "le proposant ne tranche pas sans derogation motivee (ADMIN pour un deplacement ou des deux comptes habilites) ; un ADMIN auteur passe sans derogation (decision du 15/12/2026)" },
+  { acte: "Clore un dossier de conflit", roles: ["ADMIN"], separation: "le proposeur de la cloture ne clot pas sans derogation d'un ADMIN ; un ADMIN auteur passe sans derogation (decision du 15/12/2026)" },
 ];

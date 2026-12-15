@@ -91,7 +91,7 @@ export interface EntreeTransition {
   derogation?: string;
 }
 
-export type VerdictTransition = { ok: true; transition: DefinitionTransition; justification: string; derogation: string | null; recolementMentionne: boolean; recolementValideUtilise: boolean } | Refus;
+export type VerdictTransition = { ok: true; transition: DefinitionTransition; justification: string; derogation: string | null; recolementMentionne: boolean; recolementValideUtilise: boolean; autoValidationAdmin?: true } | Refus;
 
 const texte = (s: string | undefined) => (s ?? "").trim();
 
@@ -124,6 +124,7 @@ export function evaluerTransition(e: EntreeTransition): VerdictTransition {
       : "Une décision approuvée est requise avant de passer le conflit en traitement décidé.");
   }
   let derogation: string | null = null;
+  let autoValidationAdmin = false;
   let recolementMentionne = false;
   let recolementValideUtilise = false;
   if (tr.cloture) {
@@ -141,15 +142,16 @@ export function evaluerTransition(e: EntreeTransition): VerdictTransition {
     const sep = verifierSeparationCloture({ acteurId: e.acteurId, role: e.role, proposeurClotureId: e.proposeurClotureId ?? null, derogation: e.derogation });
     if (!sep.ok) return sep;
     derogation = sep.derogation;
+    autoValidationAdmin = sep.autoValidationAdmin === true;
   }
-  return { ok: true, transition: tr, justification, derogation, recolementMentionne, recolementValideUtilise };
+  return { ok: true, transition: tr, justification, derogation, recolementMentionne, recolementValideUtilise, ...(autoValidationAdmin ? { autoValidationAdmin: true as const } : {}) };
 }
 
 // ------------------------------------------------------------------------------------------------
 // Separation des taches
 // ------------------------------------------------------------------------------------------------
 
-export type VerdictSeparation = { ok: true; derogation: string | null } | Refus;
+export type VerdictSeparation = { ok: true; derogation: string | null; autoValidationAdmin?: true } | Refus;
 
 /**
  * Approbation (ou refus) d'une decision par `acteur`.

@@ -24,6 +24,7 @@
  * trace exploitable, la portion existe quand meme et son `geom` reste nul.
  */
 import { AuditAction, Prisma } from "@prisma/client";
+import { marqueAutoValidationAdmin } from "../governance/super-admin";
 import { prisma } from "../lib/prisma";
 import { logAuditTransactionnelle } from "../utils/audit";
 import { deriveLigneFromTronconAbscisses } from "../lib/geo";
@@ -213,6 +214,7 @@ async function decider(
   statut: Portion["statutValidation"],
   decideParId: string,
   commentaire: string | null,
+  autoValidationAdmin?: boolean,
 ): Promise<Portion> {
   return prisma.$transaction(async (tx) => {
     const avant = await tx.portion.findFirst({ where: { id, deletedAt: null }, select: CHAMPS });
@@ -231,7 +233,7 @@ async function decider(
       entityType: "Portion",
       entityId: id,
       before: avant,
-      after: { ...apres, commentaire },
+      after: { ...apres, commentaire, ...marqueAutoValidationAdmin(autoValidationAdmin) },
     });
     return apres;
   });

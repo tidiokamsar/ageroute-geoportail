@@ -1,3 +1,4 @@
+import { marqueAutoValidationAdmin } from "../../governance/super-admin";
 import type { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { queryBoolean } from "../../lib/list-query";
@@ -158,7 +159,7 @@ export async function creerDelegationHandler(req: Request, res: Response, next: 
         after: {
           domaine: ligne.domaine, validateurId: ligne.validateurId,
           regionId: ligne.regionId, debutLe: ligne.debutLe, finLe: ligne.finLe,
-          motif: ligne.motif,
+          motif: ligne.motif, ...marqueAutoValidationAdmin(verdict.autoValidationAdmin),
         },
         ipAddress: req.ip,
       });

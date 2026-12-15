@@ -9,6 +9,7 @@
  *   - un compte qui ne decide pas ne voit que les documents VALIDE ; le jeu lie n'est rendu que s'il lui est lisible (jamais un jeu RETIRE).
  */
 
+import { marqueAutoValidationAdmin } from "../../governance/super-admin";
 import { randomUUID } from "node:crypto";
 import { Prisma, type AuditAction } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
@@ -72,10 +73,10 @@ async function ligneOuErreur(tx: Pick<Tx, "documentProjetVoirie">, projetId: str
   return d;
 }
 
-async function audit(tx: Tx, acteur: Acteur, action: AuditAction, id: string, avant: LigneDocument | null, apres: LigneDocument) {
+async function audit(tx: Tx, acteur: Acteur, action: AuditAction, id: string, avant: LigneDocument | null, apres: LigneDocument, autoValidationAdmin?: boolean) {
   await logAuditTransactionnelle(tx, {
     userId: acteur.id, action, entityType: "DocumentProjetVoirie", entityId: id,
-    before: avant ? instantaneDocument(avant) : undefined, after: instantaneDocument(apres), ipAddress: acteur.ip,
+    before: avant ? instantaneDocument(avant) : undefined, after: { ...instantaneDocument(apres), ...marqueAutoValidationAdmin(autoValidationAdmin) }, ipAddress: acteur.ip,
   });
 }
 
@@ -325,7 +326,7 @@ export async function changerStatut(acteur: Acteur, projetId: string, docId: str
     const avant = await ligneOuErreur(tx, projetId, docId);
     const jeu = avant.jeuId ? await tx.jeuDonneesProjet.findUnique({ where: { id: avant.jeuId }, select: { statut: true } }) : null;
     const v = verifierChangement({
-      de: avant.statut, vers, acteurId: acteur.id, deposeParId: avant.deposeParId, justification, format: avant.format, jeuId: avant.jeuId, jeuStatut: jeu?.statut ?? null,
+      de: avant.statut, vers, acteurId: acteur.id, acteurRole: acteur.role, deposeParId: avant.deposeParId, justification, format: avant.format, jeuId: avant.jeuId, jeuStatut: jeu?.statut ?? null,
     });
     if (!v.ok) throw new ErreurMetier(v.status, v.code, v.message, v.extra);
     if (!estStatutDocument(vers)) throw new ErreurMetier(409, "TRANSITION_INTERDITE", "Statut inconnu.");
@@ -347,9 +348,10 @@ export async function changerStatut(acteur: Acteur, projetId: string, docId: str
       data: {
         statut: vers, derniereActionParId: acteur.id, derniereActionLe: maintenant, derniereJustification: texte,
         ...(vers === "VALIDE" ? { valideParId: acteur.id, valideLe: maintenant } : {}),
+        ...(v.autoValidationAdmin ? { autoValidationAdmin: true } : {}),
       },
     });
-    await audit(tx, acteur, vers === "VALIDE" ? "VALIDATE" : vers === "REJETE" ? "REJECT" : "UPDATE", docId, avant, apres);
+    await audit(tx, acteur, vers === "VALIDE" ? "VALIDATE" : vers === "REJETE" ? "REJECT" : "UPDATE", docId, avant, apres, v.autoValidationAdmin);
     const [vue] = await vuesDe(tx, acteur, [apres]);
     return { document: vue };
   });

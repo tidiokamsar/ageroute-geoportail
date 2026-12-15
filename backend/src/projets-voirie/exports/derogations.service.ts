@@ -6,6 +6,7 @@
  * Horloge : celle de la BASE seulement (creation, expiration, etat ; revue du lot X1, m4).
  */
 
+import { autoValidationAdmin, marqueAutoValidationAdmin } from "../../governance/super-admin";
 import { randomUUID } from "node:crypto";
 import { prisma } from "../../lib/prisma";
 import { logAuditTransactionnelle } from "../../utils/audit";
@@ -62,19 +63,20 @@ export async function creerDerogation(acteur: Acteur, projetId: string, d: Deman
     const projet = await tx.projetVoirie.findUniqueOrThrow({ where: { id: projetId }, select: { regionId: true } });
     const b = await tx.user.findFirst({ where: { id: d.beneficiaireId }, select: { id: true, actif: true, role: true, modulesAutorises: true } });
     const perimetreCouvre = b ? verifierTerritoire(await perimetreDe({ id: b.id, role: b.role }), [projet.regionId]).ok : false;
-    lever(verifierBeneficiaire(b ? { actif: b.actif, role: b.role, modules: b.modulesAutorises, perimetreCouvre } : null, { estAuteur: d.beneficiaireId === acteur.id }));
+    lever(verifierBeneficiaire(b ? { actif: b.actif, role: b.role, modules: b.modulesAutorises, perimetreCouvre } : null, { estAuteur: d.beneficiaireId === acteur.id, auteurRole: acteur.role }));
+    const autoAdmin = autoValidationAdmin(acteur.role, acteur.id, [d.beneficiaireId]);
     // Dates de la BASE (le declencheur refuse une date de creation eloignee de son horloge).
     const id = randomUUID();
     await tx.$executeRaw`
-      INSERT INTO "derogations_export_projet_voirie" ("id", "projetId", "jeuxIds", "beneficiaireId", "accordeeParId", "justification", "createdAt", "expireLe")
+      INSERT INTO "derogations_export_projet_voirie" ("id", "projetId", "jeuxIds", "beneficiaireId", "accordeeParId", "justification", "createdAt", "expireLe", "autoValidationAdmin")
       VALUES (${id}, ${projetId}, ${d.jeuxIds}::text[], ${d.beneficiaireId}, ${acteur.id}, ${d.justification.trim()},
-              (now() AT TIME ZONE 'UTC'), (now() AT TIME ZONE 'UTC') + make_interval(hours => ${dureeH}::int))`;
+              (now() AT TIME ZONE 'UTC'), (now() AT TIME ZONE 'UTC') + make_interval(hours => ${dureeH}::int), ${autoAdmin})`;
     const [cree] = await lireDerogations(tx, { id });
     await logAuditTransactionnelle(tx, {
       userId: acteur.id, action: "CREATE", entityType: "DerogationExportProjetVoirie", entityId: id,
       after: {
         projetId, jeux: trouves.map((j) => ({ jeuId: j.id, confidentialite: j.confidentialite })), beneficiaireId: d.beneficiaireId, expireLe: cree.expireLe,
-        justification: cree.justification, usageUnique: true, separationDesTaches: true,
+        justification: cree.justification, usageUnique: true, separationDesTaches: !autoAdmin, ...marqueAutoValidationAdmin(autoAdmin),
       },
       ipAddress: acteur.ip,
     });

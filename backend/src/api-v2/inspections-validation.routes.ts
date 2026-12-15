@@ -7,6 +7,7 @@ import { territoireInspection } from "../territoire/territoire.v1";
 import { prisma } from "../lib/prisma";
 import { logAuditTransactionnelle } from "../utils/audit";
 import { jugerAvis } from "../modules/inspections/inspections.validation";
+import { marqueAutoValidationAdmin } from "../governance/super-admin";
 
 /**
  * Avis d'un responsable sur une inspection (BDRI, lot F) : `POST /api/v2/inspections/:id/validation`.
@@ -41,7 +42,7 @@ inspectionsValidationV2Router.post("/:id/validation", requireAuth, requireRole("
       await tx.validation.create({ data: { entityType: "Inspection", entityId: i.id, statutAvant: i.statutValidation, statutApres: c.decision, decideParId: user.id, auteurId: i.inspecteurId, source: "avis-responsable", commentaire: c.commentaire?.trim() || null } });
       await logAuditTransactionnelle(tx, {
         userId: user.id, action: c.decision === "VALIDE" ? "VALIDATE" : c.decision === "REJETE" ? "REJECT" : "UPDATE",
-        entityType: "Inspection", entityId: i.id, before: { statutValidation: i.statutValidation }, after: { statutValidation: c.decision, commentaire: c.commentaire ?? null }, ipAddress: req.ip,
+        entityType: "Inspection", entityId: i.id, before: { statutValidation: i.statutValidation }, after: { statutValidation: c.decision, commentaire: c.commentaire ?? null, ...marqueAutoValidationAdmin(j.ok ? j.autoValidationAdmin : undefined) }, ipAddress: req.ip,
       });
       return tx.inspection.findUnique({ where: { id: i.id }, select: { id: true, statutValidation: true } });
     });

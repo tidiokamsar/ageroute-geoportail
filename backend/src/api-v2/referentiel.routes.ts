@@ -110,7 +110,7 @@ const corpsDecision = z.object({
 }).strict();
 
 referentielV2Router.post("/anomalies/:id/decision", ecriture, territoireAnomalie, async (req, res, next) => {
-  try { res.json(await decider(req.params.id, corpsDecision.parse(req.body) as never, req.user!.id, req.ip)); } catch (err) { repondre(err, res, next); }
+  try { res.json(await decider(req.params.id, corpsDecision.parse(req.body) as never, req.user!.id, req.ip, req.user!.role)); } catch (err) { repondre(err, res, next); }
 });
 
 const corpsIds = z.object({ ids: z.array(z.string().min(1).max(64)).min(1).max(PLAFOND_GROUPE) }).strict();

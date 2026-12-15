@@ -34,7 +34,7 @@ function refus(err: unknown, res: Response, next: NextFunction) {
   next(err);
 }
 
-const ctx = (req: Request) => ({ auteurId: req.user!.id, ipAddress: req.ip });
+const ctx = (req: Request) => ({ auteurId: req.user!.id, ipAddress: req.ip, role: req.user!.role });
 
 const dateIso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const corpsProposition = z.object({

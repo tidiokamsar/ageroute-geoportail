@@ -1,3 +1,4 @@
+import { estSuperAdmin } from "./super-admin";
 import { ROLES_VALIDATEURS } from "./validation";
 
 /**
@@ -328,13 +329,16 @@ export interface DemandeDesignation {
  */
 export function designationPermise(
   d: DemandeDesignation,
-): { permis: true } | { permis: false; motif: RefusDesignation } {
+): { permis: true; autoValidationAdmin?: true } | { permis: false; motif: RefusDesignation } {
   // ADMIN est dispense du droit explicite : il administre les comptes, donc il peut de
   // toute facon se l'accorder. L'exiger n'ajouterait qu'une etape, pas une garantie.
   if (d.delegantRole !== "ADMIN" && !d.delegantPeutDeleguer) {
     return { permis: false, motif: "DROIT_DE_DELEGUER_ABSENT" };
   }
-  if (d.delegantId === d.validateurId) {
+  // ADMIN SUPER-UTILISATEUR (decision du 15/12/2026, governance/super-admin.ts) : un ADMIN peut se designer lui-meme (il n'est de toute
+  // facon jamais restreint par la delegation) ; le verdict le dit pour l'audit. Inchange pour un delegant non ADMIN.
+  const autoAdmin = d.delegantId === d.validateurId && estSuperAdmin(d.delegantRole);
+  if (d.delegantId === d.validateurId && !autoAdmin) {
     return { permis: false, motif: "AUTO_DESIGNATION" };
   }
   if (!ROLES_VALIDATEURS.has(d.validateurRole)) {
@@ -343,7 +347,7 @@ export function designationPermise(
   if (d.finLe !== null && d.finLe <= d.debutLe) {
     return { permis: false, motif: "PERIODE_INVALIDE" };
   }
-  return { permis: true };
+  return autoAdmin ? { permis: true, autoValidationAdmin: true } : { permis: true };
 }
 
 /**

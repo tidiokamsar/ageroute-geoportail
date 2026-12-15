@@ -23,6 +23,7 @@ import { MAX_CANDIDATS, construireScenario, entreesDepuisJson, entreesVersJson, 
 import { blocEffectif } from "./priorite.noyau";
 import { STATUTS_INTERVENTION, transiter } from "./cycle-vie.noyau";
 import { approbationPermise, type Intervenant } from "../governance/separation-taches";
+import { marqueAutoValidationAdmin } from "../governance/super-admin";
 import * as depot from "./moteur.depot";
 
 export type Client = Pick<PrismaClient, "$transaction" | "$queryRaw" | "$executeRaw">;
@@ -93,7 +94,7 @@ export async function creerParametres(client: Client, d: { version: string; vale
 
 /**
  * SEPARATION DES TACHES (AD-07). Le role est deja garde par la route (ADMIN) ; le compte qui a CREE la version ne l'approuve
- * pas, meme ADMIN. Une version amorcee par migration (creeParId nul) n'a pas d'auteur : tout ADMIN peut l'approuver.
+ * pas, sauf depuis le 15/12/2026 s'il est ADMIN (super-utilisateur : audit `autoValidationAdmin: true`). Une version amorcee par migration (creeParId nul) n'a pas d'auteur : tout ADMIN peut l'approuver.
  */
 export async function approuverParametres(client: Client, id: string, ctx: Contexte) {
   return client.$transaction(async (tx) => {
@@ -114,7 +115,7 @@ export async function approuverParametres(client: Client, id: string, ctx: Conte
       // Valeurs avant et apres : ce que l'approbateur a reellement valide (les versions sont immuables, les deux sont egales,
       // et c'est ce que l'audit doit pouvoir montrer).
       before: { version: avant.version, approuveeLe: null, creeParId: avant.creeParId, valeurs: avant.valeurs },
-      after: { version: apres.version, approuveeLe: apres.approuveeLe, approuvePar: ctx.email ?? ctx.userId, valeurs: apres.valeurs }, ipAddress: ctx.ipAddress,
+      after: { version: apres.version, approuveeLe: apres.approuveeLe, approuvePar: ctx.email ?? ctx.userId, valeurs: apres.valeurs, ...marqueAutoValidationAdmin(verdict.autoValidationAdmin) }, ipAddress: ctx.ipAddress,
     });
     return parametresApi(apres);
   });
@@ -430,17 +431,19 @@ export async function changerStatutFiche(client: Client, ficheId: string, vers: 
       if (!v.ok) throw new RefusMoteur(v.code, v.motif, HTTP_TRANSITION[v.code] ?? 409);
       // SEPARATION DES TACHES (AD-07) : APPROUVE est le seul statut qui engage la suite (transmission a DigitalRoad). Il est
       // juge APRES la transition (le motif rendu designe la vraie cause) et dans la transaction (le meme instantane).
+      let autoAdmin = false;
       if (vers === "APPROUVE") {
         const verdict = approbationPermise({
           entityType: "FicheIntervention", approbateurId: ctx.userId, approbateurRole: ctx.role ?? "GESTIONNAIRE",
           intervenants: await intervenantsDeLaFiche(tx, courante),
         });
         if (!verdict.permis) throw new RefusMoteur(verdict.motif, verdict.explication, 403);
+        autoAdmin = verdict.autoValidationAdmin === true;
       }
       await depot.insererStatut(tx, { id: randomUUID(), ficheId, rang: courante.rangStatut + 1, de: courante.statut, vers, origine: "GEOPORTAIL", motif, auteurId: ctx.userId });
       await logAuditTransactionnelle(tx, {
         userId: ctx.userId, action: "UPDATE", entityType: "FicheIntervention", entityId: ficheId,
-        before: { statut: courante.statut }, after: { statut: vers, recule: v.recule, motif }, ipAddress: ctx.ipAddress,
+        before: { statut: courante.statut }, after: { statut: vers, recule: v.recule, motif, ...marqueAutoValidationAdmin(autoAdmin) }, ipAddress: ctx.ipAddress,
       });
       return { id: ficheId, de: courante.statut, vers, recule: v.recule, rang: courante.rangStatut + 1 };
     });

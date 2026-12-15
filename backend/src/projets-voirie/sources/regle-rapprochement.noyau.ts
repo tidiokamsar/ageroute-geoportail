@@ -40,6 +40,8 @@ export interface RegleRapprochementLue {
   /** Auteur (nul : regle systeme) et approbateur : un bareme ne s applique que si les deux sont des personnes distinctes. */
   creeParId?: string | null;
   approuveParId?: string | null;
+  /** Vrai : un ADMIN a approuve sa propre regle (decision du 15/12/2026, colonne `autoValidationAdmin`) ; son bareme s'applique. */
+  autoValidationAdmin?: boolean;
 }
 
 export const REGLE_RAPPROCHEMENT_DEFAUT: RegleRapprochementLue = {
@@ -51,10 +53,14 @@ export const REGLE_RAPPROCHEMENT_DEFAUT: RegleRapprochementLue = {
 /**
  * Bareme applicable d une regle : sa table classe vers metres SEULEMENT si la regle est APPROUVEE, creee par une personne et approuvee par une autre
  * personne (separation des taches, sans derogation). Une regle systeme, auto-approuvee ou sans table n a aucun bareme : `null`.
+ *
+ * Exception du 15/12/2026 (ADMIN super-utilisateur) : une regle approuvee par son auteur ADMIN, MARQUEE `autoValidationAdmin` en base (le
+ * declencheur de la base verifie le role), a son bareme. Une auto-approbation anterieure, non marquee, reste sans bareme.
  */
 export function baremeApprouve(r: RegleRapprochementLue): TablePrecisionParClasse | null {
   if (r.precisionParClasseM === null || r.statut !== "APPROUVEE") return null;
-  if (!r.creeParId || !r.approuveParId || r.creeParId === r.approuveParId) return null;
+  if (!r.creeParId || !r.approuveParId) return null;
+  if (r.creeParId === r.approuveParId && r.autoValidationAdmin !== true) return null;
   return r.precisionParClasseM;
 }
 

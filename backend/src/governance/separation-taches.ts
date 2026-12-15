@@ -1,4 +1,5 @@
 import { EXPLICATIONS, ROLES_VALIDATEURS, type RefusValidation } from "./validation";
+import { estSuperAdmin } from "./super-admin";
 
 /**
  * SEPARATION DES TACHES du module Aide a la decision (AD-07, CONTRAT-AD.md section 2).
@@ -6,7 +7,9 @@ import { EXPLICATIONS, ROLES_VALIDATEURS, type RefusValidation } from "./validat
  * LA REGLE
  *
  * Celui qui approuve un objet de programmation (version de poids, bareme, fiche d'intervention, prevision retenue)
- * n'est jamais celui qui l'a produit, quel que soit son role : un ADMIN n'echappe pas a la regle. C'est la
+ * n'est jamais celui qui l'a produit. DEPUIS LE 15/12/2026 (decision de l'utilisateur, governance/super-admin.ts), un ADMIN
+ * echappe a la regle : il approuve sa propre production, et le verdict le dit (`autoValidationAdmin`) pour l'audit. Elle
+ * reste entiere pour tout autre role (jusqu'au 15/12/2026 : « un ADMIN n'echappe pas a la regle »). C'est la
  * meme regle que `validationPermise` (governance/validation.ts), avec le MEME code stable `AUTO_VALIDATION` et le meme
  * texte d'explication.
  *
@@ -72,7 +75,7 @@ export interface DemandeApprobation {
 export type RefusApprobation = Extract<RefusValidation, "ENTITE_NON_VALIDABLE" | "ROLE_INSUFFISANT" | "AUTO_VALIDATION">;
 
 export type VerdictApprobation =
-  | { permis: true }
+  | { permis: true; autoValidationAdmin?: true }
   | { permis: false; motif: RefusApprobation; explication: string };
 
 export function approbationPermise(d: DemandeApprobation): VerdictApprobation {
@@ -83,6 +86,7 @@ export function approbationPermise(d: DemandeApprobation): VerdictApprobation {
     return { permis: false, motif: "ROLE_INSUFFISANT", explication: EXPLICATIONS.ROLE_INSUFFISANT };
   }
   const enCause = d.intervenants.find((i) => i.id != null && i.id === d.approbateurId);
+  if (enCause && estSuperAdmin(d.approbateurRole)) return { permis: true, autoValidationAdmin: true };
   if (enCause) {
     return {
       permis: false,

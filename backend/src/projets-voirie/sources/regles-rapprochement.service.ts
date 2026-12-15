@@ -8,6 +8,7 @@
  * la version utilisee.
  */
 
+import { autoValidationAdmin, marqueAutoValidationAdmin } from "../../governance/super-admin";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { logAuditTransactionnelle } from "../../utils/audit";
@@ -32,7 +33,7 @@ const tableDe = (json: unknown): TablePrecisionParClasse | null => lirePrecision
 export const regleLue = (r: LigneRegle): RegleRapprochementLue => ({
   regleId: r.id, projetId: r.projetId, famille: r.famille, code: r.code, version: r.version, margeM: Number(r.margeM), rayonAppariementM: Number(r.rayonAppariementM),
   partHorsCorridorMax: Number(r.partHorsCorridorMax), precisionParClasseM: tableDe(r.precisionParClasseM), statut: r.statut, approuveLe: r.approuveLe,
-  creeParId: r.creeParId, approuveParId: r.approuveParId,
+  creeParId: r.creeParId, approuveParId: r.approuveParId, autoValidationAdmin: r.autoValidationAdmin,
 });
 
 async function personnes(ids: (string | null)[]): Promise<Map<string, { id: string; nomComplet: string }>> {
@@ -72,7 +73,7 @@ export async function listerReglesRapprochement(projetId: string) {
     regles: lignes.map((r) => vueRegleRapprochement(r, p)), effectives,
     avertissements: [
       "Les valeurs par défaut (marge 1 m, rayon d'appariement 10 m, concordance stricte) sont provisoires : à valider par le DSI (CONTRAT-SOURCES.md, section 7).",
-      "Une classe de précision (A à E) n'est pas une précision en mètres : la règle système n'a aucun barème ; un barème par classe ne s'applique que dans une règle créée par une personne et approuvée par un autre administrateur.",
+      "Une classe de précision (A à E) n'est pas une précision en mètres : la règle système n'a aucun barème ; un barème par classe ne s'applique que dans une règle créée par une personne et approuvée par un autre administrateur (ou par son auteur s'il est administrateur, décision du 15/12/2026).",
     ],
   };
 }
@@ -121,21 +122,24 @@ export async function approuverRegleRapprochement(acteur: Acteur, projetId: stri
       const r = await tx.regleRapprochementSources.findFirst({ where: { id: regleId, OR: [{ projetId }, { projetId: null }] } });
       if (!r) throw introuvable("Règle", "REGLE_INTROUVABLE");
       // Decision de l'architecte (10/11/2026) : l'auteur n'approuve jamais sa propre regle (aucune derogation) ; M6 : a fortiori une regle a bareme.
-      if (r.statut === "BROUILLON" && r.creeParId !== null && r.creeParId === acteur.id) {
+      // Revisee le 15/12/2026 pour l'ADMIN seul (super-utilisateur, governance/super-admin.ts) : il approuve sa propre regle, la ligne et l'audit
+      // portent `autoValidationAdmin` (seule exception admise par `rrs_auteur_approbateur` et `rrs_bareme_separation`).
+      const autoAdmin = autoValidationAdmin(acteur.role, acteur.id, [r.statut === "BROUILLON" ? r.creeParId : null]);
+      if (r.statut === "BROUILLON" && r.creeParId !== null && r.creeParId === acteur.id && !autoAdmin) {
         throw new ErreurMetier(409, "SEPARATION_DES_TACHES", "L'auteur d'une règle de rapprochement ne peut pas l'approuver : un autre administrateur doit le faire (aucune dérogation possible).",
           { bareme: lirePrecisionParClasse(r.precisionParClasseM) !== null });
       }
-      const v = verifierApprobationRegle({ statut: r.statut, creeParId: r.creeParId, acteurId: acteur.id, justification: d.justification, derogation: undefined });
+      const v = verifierApprobationRegle({ statut: r.statut, creeParId: r.creeParId, acteurId: acteur.id, justification: d.justification, derogation: undefined, role: acteur.role });
       if (!v.ok) throw new ErreurMetier(v.status, v.code, v.message);
       const n = await tx.regleRapprochementSources.updateMany({
         where: { id: regleId, statut: "BROUILLON" },
-        data: { statut: "APPROUVEE", approuveParId: acteur.id, approuveLe: new Date(), motifApprobation: (d.justification ?? "").trim(), derogationApprobation: null },
+        data: { statut: "APPROUVEE", approuveParId: acteur.id, approuveLe: new Date(), motifApprobation: (d.justification ?? "").trim(), derogationApprobation: null, ...(autoAdmin ? { autoValidationAdmin: true } : {}) },
       });
       if (n.count !== 1) throw new ErreurMetier(409, "REGLE_IMMUABLE", "Cette règle vient d'être approuvée : elle ne change plus.");
       await logAuditTransactionnelle(tx, {
         userId: acteur.id, action: "VALIDATE", entityType: "RegleRapprochementSources", entityId: regleId,
         before: { statut: "BROUILLON" },
-        after: { statut: "APPROUVEE", code: r.code, version: r.version, justification: (d.justification ?? "").trim(), memePersonne: false },
+        after: { statut: "APPROUVEE", code: r.code, version: r.version, justification: (d.justification ?? "").trim(), memePersonne: autoAdmin, ...marqueAutoValidationAdmin(autoAdmin) },
         ipAddress: acteur.ip,
       });
       const apres = await tx.regleRapprochementSources.findUniqueOrThrow({ where: { id: regleId } });

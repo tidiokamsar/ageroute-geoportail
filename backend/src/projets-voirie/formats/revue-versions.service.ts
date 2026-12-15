@@ -6,6 +6,7 @@
  * auditee dans la transaction qui la porte (un echec d'audit annule l'ecriture). Aucune ecriture hors des tables du module et d'`audit_logs`.
  */
 
+import { autoValidationAdmin, marqueAutoValidationAdmin } from "../../governance/super-admin";
 import { prisma } from "../../lib/prisma";
 import { logAuditTransactionnelle } from "../../utils/audit";
 import { avecErreurDelai, poserDelais } from "../bd";
@@ -144,6 +145,7 @@ export async function revueSuppressions(acteur: Acteur, projetId: string, jeuId:
       after: {
         revueSuppressions: decision, nb: delta.retires, justification: texte, jeuComparaisonId: ancien.id, versionComparee: ancien.version,
         memePersonne: jeu.creeParId === acteur.id, version: jeu.version, evenementId: e.id,
+        ...marqueAutoValidationAdmin(autoValidationAdmin(acteur.role, acteur.id, [jeu.creeParId])),
       },
       ipAddress: acteur.ip,
     });

@@ -46,7 +46,7 @@ export interface EntreeTransitionRecolement {
   auteursIds: readonly (string | null | undefined)[];
 }
 
-export type VerdictTransitionRecolement = { ok: true; justification: string; derogation: string | null } | Refus;
+export type VerdictTransitionRecolement = { ok: true; justification: string; derogation: string | null; autoValidationAdmin?: true } | Refus;
 
 /**
  * Ordre des controles (stable, teste) :
@@ -80,6 +80,7 @@ export function evaluerTransitionRecolement(e: EntreeTransitionRecolement): Verd
     });
     if (!s.ok) return s;
     derogation = s.derogation;
+    if (s.autoValidationAdmin) return { ok: true, justification: (e.justification ?? "").trim(), derogation, autoValidationAdmin: true };
   }
   return { ok: true, justification: (e.justification ?? "").trim(), derogation };
 }

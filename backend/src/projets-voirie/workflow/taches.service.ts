@@ -6,6 +6,7 @@
  * des referents de ce concessionnaire. Aucune tache ne cree d'ordre ni ne modifie un conflit.
  */
 
+import { marqueAutoValidationAdmin } from "../../governance/super-admin";
 import type { Prisma, TacheProjetVoirie } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { logAuditTransactionnelle } from "../../utils/audit";
@@ -256,7 +257,7 @@ export async function changerStatutTache(acteur: ActeurWorkflow, projetId: strin
     });
     await logAuditTransactionnelle(tx, {
       userId: acteur.id, action: c.vers === "TERMINEE" && t.statut === "A_VALIDER" ? "VALIDATE" : "UPDATE", entityType: "TacheProjetVoirie", entityId: id,
-      before: { statut: t.statut }, after: { statut: c.vers, justification: v.justification, derogationSeparation: v.derogation, memePersonne: t.responsableId === acteur.id }, ipAddress: acteur.ip,
+      before: { statut: t.statut }, after: { statut: c.vers, justification: v.justification, derogationSeparation: v.derogation, memePersonne: t.responsableId === acteur.id, ...marqueAutoValidationAdmin(v.autoValidationAdmin) }, ipAddress: acteur.ip,
     });
     return { tache: (await vues([apres], acteur, contexteDe(acteur, projetId)))[0] };
   });

@@ -8,6 +8,7 @@ import { prisma } from "../lib/prisma";
 import { logAuditTransactionnelle } from "../utils/audit";
 import { filtreRegionDuTroncon, regionsCorpsPrevision, regionsPrevision } from "../territoire/territoire.lecture";
 import { approbationPermise } from "../governance/separation-taches";
+import { estSuperAdmin, marqueAutoValidationAdmin } from "../governance/super-admin";
 
 /**
  * `/api/v2/programmation` — la prévision budgétaire devient un objet saisissable.
@@ -253,10 +254,15 @@ programmationV2Router.patch("/:id", requireRole("ADMIN", "GESTIONNAIRE"), horsPe
       if (!troncon) { res.status(400).json({ error: "tronçon inconnu", code: "TRONCON_INCONNU" }); return; }
     }
     // SEPARATION DES TACHES (AD-07). Passer une prevision a RETENU est l'arbitrage budgetaire. Il n'est jamais le fait de
-    // celui qui l'a saisie NI de celui qui en a modifie le contenu (ADMIN compris) ; les autres statuts (report, annulation)
+    // celui qui l'a saisie NI de celui qui en a modifie le contenu (sauf un ADMIN depuis le 15/12/2026) ; les autres statuts (report, annulation)
     // restent a la main de l'auteur : ce ne sont pas des arbitrages. Une prevision sans auteur identifie n'a personne a opposer.
+    // ADMIN SUPER-UTILISATEUR (decision du 15/12/2026, governance/super-admin.ts) : un ADMIN modifie et retient d'un seul geste, et
+    // retient ce qu'il a saisi ou modifie ; l'audit le dit (`autoValidationAdmin`). Inchange pour le GESTIONNAIRE.
     const contenuChange = contenuEffectivementModifie(existante, p.data);
-    if (p.data.statut === "RETENU" && contenuChange) {
+    let autoAdmin = false;
+    if (p.data.statut === "RETENU" && contenuChange && estSuperAdmin(req.user!.role)) {
+      autoAdmin = existante.statut !== "RETENU";
+    } else if (p.data.statut === "RETENU" && contenuChange) {
       // Modifier puis retenir d'un seul geste : le compte qui change le montant se l'approuverait lui-meme. Deux actes distincts.
       res.status(422).json({
         error: "Modifier le contenu d'une prévision (année, intitulé, montant, tronçon, bailleur, type d'intervention, priorité) et la retenir sont deux actes distincts : enregistrez la modification, puis faites retenir la prévision par un autre compte.",
@@ -273,6 +279,7 @@ programmationV2Router.patch("/:id", requireRole("ADMIN", "GESTIONNAIRE"), horsPe
         ],
       });
       if (!verdict.permis) { res.status(403).json({ error: verdict.explication, code: verdict.motif }); return; }
+      if (verdict.autoValidationAdmin) autoAdmin = true;
     }
     // Une prevision RETENUE dont le contenu change n'est plus celle qui a ete retenue : elle repasse a PROPOSE (nouvelle
     // approbation, par un autre compte). Un statut explicite dans la requete (report, annulation, realisation) est respecte.
@@ -300,7 +307,7 @@ programmationV2Router.patch("/:id", requireRole("ADMIN", "GESTIONNAIRE"), horsPe
         entityId: ligne.id,
         before: { annee: existante.annee, statut: existante.statut, montantPrevuGnf: existante.montantPrevuGnf.toString(), createdById: existante.createdById },
         // `contenuModifie` : ce que `modificateursDuContenu` relit pour opposer l'approbateur a ceux qui ont change le contenu.
-        after: { annee: ligne.annee, statut: ligne.statut, montantPrevuGnf: ligne.montantPrevuGnf.toString(), contenuModifie: contenuChange, ...(reouverte ? { reouverte: true } : {}) },
+        after: { annee: ligne.annee, statut: ligne.statut, montantPrevuGnf: ligne.montantPrevuGnf.toString(), contenuModifie: contenuChange, ...(reouverte ? { reouverte: true } : {}), ...marqueAutoValidationAdmin(autoAdmin) },
         ipAddress: req.ip,
       });
       return ligne;

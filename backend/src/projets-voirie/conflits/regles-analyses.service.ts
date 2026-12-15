@@ -7,6 +7,7 @@
  * Separation des taches : l'auteur d'une regle ne l'approuve pas sans derogation motivee, tracee dans l'audit.
  */
 
+import { marqueAutoValidationAdmin } from "../../governance/super-admin";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { logAuditTransactionnelle } from "../../utils/audit";
@@ -87,7 +88,7 @@ export async function approuverRegle(acteur: Acteur, projetId: string, regleId: 
       await verrouillerProjet(tx, projetId);
       const r = await tx.regleConflit.findFirst({ where: { id: regleId, OR: [{ projetId }, { projetId: null }] }, include: INCLURE_REGLE });
       if (!r) throw introuvable("Règle", "REGLE_INTROUVABLE");
-      const v = verifierApprobationRegle({ statut: r.statut, creeParId: r.creeParId, acteurId: acteur.id, justification: d.justification, derogation: d.derogation });
+      const v = verifierApprobationRegle({ statut: r.statut, creeParId: r.creeParId, acteurId: acteur.id, justification: d.justification, derogation: d.derogation, role: acteur.role });
       if (!v.ok) throw new ErreurMetier(v.status, v.code, v.message);
       const n = await tx.regleConflit.updateMany({
         where: { id: regleId, statut: "BROUILLON" },
@@ -97,7 +98,7 @@ export async function approuverRegle(acteur: Acteur, projetId: string, regleId: 
       await logAuditTransactionnelle(tx, {
         userId: acteur.id, action: "VALIDATE", entityType: "RegleConflit", entityId: regleId,
         before: { statut: "BROUILLON" },
-        after: { statut: "APPROUVEE", code: r.code, version: r.version, justification: (d.justification ?? "").trim(), derogationSeparation: v.derogation, memePersonne: r.creeParId === acteur.id },
+        after: { statut: "APPROUVEE", code: r.code, version: r.version, justification: (d.justification ?? "").trim(), derogationSeparation: v.derogation, memePersonne: r.creeParId === acteur.id, ...marqueAutoValidationAdmin(v.autoValidationAdmin) },
         ipAddress: acteur.ip,
       });
       const apres = await tx.regleConflit.findUniqueOrThrow({ where: { id: regleId }, include: INCLURE_REGLE });

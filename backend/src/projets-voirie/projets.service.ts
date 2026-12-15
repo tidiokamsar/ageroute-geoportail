@@ -6,6 +6,7 @@
  * d'audit annule l'ecriture) ; aucune ecriture hors des tables du module et de `audit_logs`.
  */
 
+import { autoValidationAdmin, marqueAutoValidationAdmin } from "../governance/super-admin";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { logAuditTransactionnelle } from "../utils/audit";
@@ -385,7 +386,7 @@ export async function decider(acteur: Acteur, projetId: string, jeuId: string, d
     await logAuditTransactionnelle(tx, {
       userId: acteur.id, action: decision === "AUTORISE" ? "VALIDATE" : "REJECT", entityType: "JeuDonneesProjet", entityId: jeuId,
       before: { statut: jeu.statut, version: jeu.version },
-      after: { statut: decision, justification: texte, remplaces, memePersonne: jeu.creeParId === acteur.id, version: jeu.version, role: jeu.role },
+      after: { statut: decision, justification: texte, remplaces, memePersonne: jeu.creeParId === acteur.id, version: jeu.version, role: jeu.role, ...marqueAutoValidationAdmin(autoValidationAdmin(acteur.role, acteur.id, [jeu.creeParId])) },
       ipAddress: acteur.ip,
     });
     const apres = await tx.jeuDonneesProjet.findUniqueOrThrow({ where: { id: jeuId }, include: INCLURE_JEU });

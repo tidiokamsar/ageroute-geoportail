@@ -7,6 +7,7 @@ import { requireRole } from "../middleware/rbac.middleware";
 import { prisma } from "../lib/prisma";
 import { logAuditTransactionnelle } from "../utils/audit";
 import { approbationPermise } from "../governance/separation-taches";
+import { marqueAutoValidationAdmin } from "../governance/super-admin";
 
 /**
  * `/api/v2/baremes` — les neuf lignes de prix deviennent administrables, versionnees et historisees, sans toucher
@@ -30,8 +31,8 @@ import { approbationPermise } from "../governance/separation-taches";
  * `baremes_historique` (valeurs avant et apres, auteur, motif, commentaire) avec l'audit, dans la transaction de la
  * mutation : une panne d'ecriture annule la modification. Le motif est OBLIGATOIRE.
  *
- * SEPARATION DES TACHES. L'approbateur n'est jamais l'auteur de la version qu'il approuve, ADMIN compris
- * (`AUTO_VALIDATION`, 403, governance/separation-taches.ts). L'auteur d'une version est celui de la modification qui
+ * SEPARATION DES TACHES. L'approbateur n'est jamais l'auteur de la version qu'il approuve (`AUTO_VALIDATION`, 403,
+ * governance/separation-taches.ts), sauf un ADMIN depuis le 15/12/2026 (super-utilisateur : audit `autoValidationAdmin: true`). L'auteur d'une version est celui de la modification qui
  * a change le calcul DEPUIS la derniere approbation. Les neuf lignes d'origine (`standard_initial`) n'ont pas
  * d'auteur : rien a opposer a l'approbateur, comme un ouvrage importe sans auteur dans `validationPermise`.
  *
@@ -443,7 +444,7 @@ baremesV2Router.post("/:id/approuver", requireRole("ADMIN"), async (req, res, ne
         before: { ...avant, version: existante.version, approuveLe: null },
         after: {
           ...avant, version: existante.version, approuveLe: ligne.approuveLe, approuvePar: compte.email ?? null,
-          motif: p.data.motif, commentaire: p.data.commentaire,
+          motif: p.data.motif, commentaire: p.data.commentaire, ...marqueAutoValidationAdmin(verdict.autoValidationAdmin),
         },
         ipAddress: req.ip,
       });

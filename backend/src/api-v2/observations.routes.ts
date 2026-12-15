@@ -10,6 +10,7 @@ import { logAuditTransactionnelle } from "../utils/audit";
 import { enregistrerQualite } from "../lib/qualite";
 import { validationPermise, EXPLICATIONS } from "../governance/validation";
 import { verdictDelegation } from "../governance/delegation.service";
+import { autoriteDeValidation, marqueAutoValidationAdmin } from "../governance/super-admin";
 import { regionObservation, territoireConfirmationObservation, territoireObservation } from "../territoire/territoire.v2";
 import { et, filtreRegionObservation, regionsVisibles } from "../territoire/territoire.lecture";
 import { requireRole } from "../middleware/rbac.middleware";
@@ -241,7 +242,7 @@ observationsV2Router.post("/:id/validate", requireAuth, requireModuleAccess("ins
           // ce domaine » et « vous etes designe » autorisent la meme action pour des
           // raisons opposees : sans cette mention, on ne saura pas dans un an sur
           // laquelle une validation reposait.
-          source: `terrain:${delegation.motif}`,
+          source: `terrain:${autoriteDeValidation(delegation.motif, verdict)}`,
           commentaire: c.motif ?? null,
         },
       });
@@ -252,7 +253,7 @@ observationsV2Router.post("/:id/validate", requireAuth, requireModuleAccess("ins
         entityType: "Observation",
         entityId: o.id,
         before: { statut: o.statut, version: o.version },
-        after: { statut: observationMiseAJour.statut, version: observationMiseAJour.version, motif: c.motif ?? null },
+        after: { statut: observationMiseAJour.statut, version: observationMiseAJour.version, motif: c.motif ?? null, ...marqueAutoValidationAdmin(verdict.autoValidationAdmin) },
         ipAddress: req.ip,
       });
       return observationMiseAJour;
