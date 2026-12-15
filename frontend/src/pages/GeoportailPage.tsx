@@ -1115,6 +1115,8 @@ export function GeoportailPage() {
         cibleExport={exportRef}
         avantExport={masquerPourExport}
         apresExport={restaurerApresExport}
+        filtresReseau={{ ...coucheReseau.filtres, situation: coucheReseau.situations }}
+        vueCarte={() => { const c = exportRef.current?.querySelector<HTMLElement>(".leaflet-container"); return { centre: viewRef.current.center, zoom: viewRef.current.zoom, largeurPx: c?.clientWidth || 1024, hauteurPx: c?.clientHeight || 768 }; }}
       />
       </div>
 
