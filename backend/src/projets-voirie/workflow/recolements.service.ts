@@ -6,6 +6,7 @@
  * profil, la date et la justification (historique en ajout seul).
  */
 
+import { marqueAutoValidationAdmin } from "../../governance/super-admin";
 import type { Prisma, RecolementProjetVoirie } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { logAuditTransactionnelle } from "../../utils/audit";
@@ -234,7 +235,7 @@ export async function changerStatutRecolement(acteur: ActeurWorkflow, projetId: 
     });
     await logAuditTransactionnelle(tx, {
       userId: acteur.id, action: c.vers === "VALIDE" ? "VALIDATE" : c.vers === "REJETE" ? "REJECT" : "UPDATE", entityType: "RecolementProjetVoirie", entityId: id,
-      before: { statut: r.statut }, after: { statut: c.vers, justification: v.justification, derogationSeparation: v.derogation, memePersonne: r.creeParId === acteur.id || r.soumisParId === acteur.id }, ipAddress: acteur.ip,
+      before: { statut: r.statut }, after: { statut: c.vers, justification: v.justification, derogationSeparation: v.derogation, memePersonne: r.creeParId === acteur.id || r.soumisParId === acteur.id, ...marqueAutoValidationAdmin(v.autoValidationAdmin) }, ipAddress: acteur.ip,
     });
     return { recolement: (await vues([apres], acteur, contexteDe(acteur, projetId)))[0] };
   });

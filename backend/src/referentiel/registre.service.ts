@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { construireSaisies } from "../lib/provenance";
 import { logAuditTransactionnelle } from "../utils/audit";
+import { marqueAutoValidationAdmin } from "../governance/super-admin";
 import { exigerTerritoire } from "../territoire/territoire.service";
 import { lireAttributs, nomsIdentiques, pairesProches, type Portee } from "./registre.depot";
 import {
@@ -231,7 +232,7 @@ async function valeursTroncon(tx: Tx, tronconId: string) {
   return t;
 }
 
-export async function decider(id: string, demande: DecisionDemandee, userId: string, ip?: string) {
+export async function decider(id: string, demande: DecisionDemandee, userId: string, ip?: string, role?: string) {
   const a0 = await prisma.anomalieReferentiel.findUnique({ where: { id }, select: { troncon: { select: { regionId: true } } } });
   if (!a0) throw new RefusRegistre(404, "INTROUVABLE", "Anomalie introuvable.");
   await exigerTerritoire(userId, [a0.troncon.regionId]);
@@ -241,7 +242,7 @@ export async function decider(id: string, demande: DecisionDemandee, userId: str
     const t = await valeursTroncon(tx, a.tronconId);
     const j = jugerDecision({
       regle: a.regle as CodeRegle, statutActuel: a.statut as Statut, correctionActuelle: a.correction as Correction | null,
-      demande, auteurId: userId, valeurCourante: (champ) => t[champ] as number | string,
+      demande, auteurId: userId, auteurRole: role, valeurCourante: (champ) => t[champ] as number | string,
     });
     if (!j.ok) return echec(j, j.code === "TRANSITION_INTERDITE" ? 409 : 422);
     // Compare-et-echange sur le statut lu : deux decisions concurrentes ne gagnent pas toutes deux.
@@ -256,7 +257,7 @@ export async function decider(id: string, demande: DecisionDemandee, userId: str
     await logAuditTransactionnelle(tx, {
       userId, action: demande.statut === "REJETEE" ? "REJECT" : demande.statut === "VALIDEE" ? "VALIDATE" : "UPDATE",
       entityType: "AnomalieReferentiel", entityId: id,
-      before: { statut: a.statut, correction: a.correction }, after: { statut: demande.statut, correction: j.correction, commentaire: demande.commentaire ?? null },
+      before: { statut: a.statut, correction: a.correction }, after: { statut: demande.statut, correction: j.correction, commentaire: demande.commentaire ?? null, ...marqueAutoValidationAdmin(j.autoValidationAdmin) },
       ipAddress: ip,
     });
     return tx.anomalieReferentiel.findUnique({ where: { id } });

@@ -54,6 +54,13 @@ describe("derogations : saisie, beneficiaire, etat", () => {
     expect(b.find((x) => x.compte.id === "g2")).toMatchObject({ proposable: false, raison: expect.stringMatching(/clé du module/) });
     expect(b.find((x) => x.compte.id === "a2")?.proposable).toBe(true);
   });
+  it("ADMIN (decision du 15/12/2026) : il peut se choisir comme beneficiaire ; sans role ADMIN, la regle reste entiere", () => {
+    expect(beneficiairesProposables(comptes, "moi", "ADMIN").map((x) => x.compte.id)).toEqual(["moi", "a2", "g1", "g2"]);
+    expect(beneficiairesProposables(comptes, "moi", "GESTIONNAIRE").map((x) => x.compte.id)).toEqual(["a2", "g1", "g2"]);
+    const ok = { jeuxIds: ["j1"], beneficiaireId: "moi", justification: "x".repeat(20), dureeHeures: 24 };
+    expect(verifierSaisieDerogation(ok, "moi", "ADMIN")).toEqual([]);
+    expect(verifierSaisieDerogation(ok, "moi", "GESTIONNAIRE")).toEqual([expect.stringMatching(/séparation des tâches/)]);
+  });
   it("saisie : jeux, beneficiaire (pas soi), justification 20, duree 1 a 168", () => {
     const ok = { jeuxIds: ["j1"], beneficiaireId: "g1", justification: "x".repeat(20), dureeHeures: 24 };
     expect(verifierSaisieDerogation(ok, "moi")).toEqual([]);

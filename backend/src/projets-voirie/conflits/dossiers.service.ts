@@ -15,6 +15,7 @@
  *   - un recalcul ne modifie jamais ce que ce service a ecrit (voir la migration : declencheur `conflits_projet_recalcul`).
  */
 
+import { marqueAutoValidationAdmin } from "../../governance/super-admin";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { logAuditTransactionnelle } from "../../utils/audit";
@@ -462,7 +463,7 @@ export async function changerStatut(acteur: Acteur, projetId: string, cid: strin
     });
     await logAuditTransactionnelle(tx, {
       userId: acteur.id, action: "UPDATE", entityType: "ConflitProjet", entityId: cid,
-      before: { statut: ligne.statut }, after: { statut: d.vers, justification: v.justification, derogationSeparation: v.derogation, recolementAValider: v.recolementMentionne || undefined, recolementId: v.recolementValideUtilise ? recolementValideId ?? undefined : undefined },
+      before: { statut: ligne.statut }, after: { statut: d.vers, justification: v.justification, derogationSeparation: v.derogation, recolementAValider: v.recolementMentionne || undefined, recolementId: v.recolementValideUtilise ? recolementValideId ?? undefined : undefined, ...marqueAutoValidationAdmin(v.autoValidationAdmin) },
       ipAddress: acteur.ip,
     });
     return { conflit: await conflitCourt(tx, cid, acteur.role) };
@@ -560,7 +561,7 @@ export async function trancherDecision(acteur: Acteur, projetId: string, cid: st
     });
     await logAuditTransactionnelle(tx, {
       userId: acteur.id, action: verdict === "APPROUVEE" ? "VALIDATE" : "REJECT", entityType: "ConflitProjet", entityId: cid,
-      before: { decisionId: did, statut: "PROPOSEE" }, after: { decisionId: did, option: d.option, statut: verdict, motif: tr.motif, derogationSeparation: sep.derogation, memePersonne: d.proposeParId === acteur.id },
+      before: { decisionId: did, statut: "PROPOSEE" }, after: { decisionId: did, option: d.option, statut: verdict, motif: tr.motif, derogationSeparation: sep.derogation, memePersonne: d.proposeParId === acteur.id, ...marqueAutoValidationAdmin(sep.autoValidationAdmin) },
       ipAddress: acteur.ip,
     });
     const apres = await tx.decisionConflit.findUniqueOrThrow({ where: { id: did }, include: INCLURE_DECISION });

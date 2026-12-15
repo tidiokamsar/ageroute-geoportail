@@ -5,6 +5,7 @@
  * precision horizontale DECLAREE du jeu). Aucun seuil n'est invente : la regle par defaut `RC-2D-0.1` a une tolerance de 0.
  */
 
+import { estSuperAdmin } from "../../governance/super-admin";
 import { JUSTIFICATION_MIN, type StatutRegle } from "./types.noyau";
 
 export const CODE_REGLE_DEFAUT = "RC-2D-0.1";
@@ -80,15 +81,18 @@ export function prochaineVersionRegle(versionsExistantes: readonly number[]): nu
 }
 
 export type ErreurRegle = { ok: false; status: number; code: string; message: string };
-export type VerdictRegle = { ok: true; derogation: string | null } | ErreurRegle;
+export type VerdictRegle = { ok: true; derogation: string | null; autoValidationAdmin?: true } | ErreurRegle;
 
 /**
  * Approbation d'une regle : ADMIN seulement (la route le garantit), regle BROUILLON seulement (une regle approuvee est immuable,
  * 409 REGLE_IMMUABLE), justification d'au moins 10 caracteres (422 JUSTIFICATION_REQUISE) ; l'AUTEUR ne peut pas approuver sa propre
- * regle sans derogation motivee (409 SEPARATION_DES_TACHES), qui est alors tracee.
+ * regle sans derogation motivee (409 SEPARATION_DES_TACHES), qui est alors tracee ; depuis le 15/12/2026, un ADMIN auteur l'approuve
+ * sans derogation (`autoValidationAdmin`).
  */
 export function verifierApprobationRegle(e: {
   statut: StatutRegle; creeParId: string | null; acteurId: string; justification: string | undefined; derogation: string | undefined;
+  /** Role de l'approbateur : un ADMIN approuve sa propre regle sans derogation (decision du 15/12/2026). Absent : regle entiere. */
+  role?: string;
 }): VerdictRegle {
   if (e.statut !== "BROUILLON") {
     return { ok: false, status: 409, code: "REGLE_IMMUABLE", message: "Cette règle n'est plus un brouillon : une règle approuvée ou retirée ne change pas (créez une nouvelle version)." };
@@ -98,6 +102,8 @@ export function verifierApprobationRegle(e: {
   }
   if (e.creeParId !== null && e.creeParId === e.acteurId) {
     const d = (e.derogation ?? "").trim();
+    // ADMIN super-utilisateur (governance/super-admin.ts) : sa derogation, s'il en donne une, est gardee ; sinon aucune n'est exigee.
+    if (estSuperAdmin(e.role)) return { ok: true, derogation: d.length >= JUSTIFICATION_MIN ? d : null, autoValidationAdmin: true };
     if (d.length < JUSTIFICATION_MIN) {
       return { ok: false, status: 409, code: "SEPARATION_DES_TACHES", message: `L'auteur d'une règle ne peut pas l'approuver sans dérogation motivée (${JUSTIFICATION_MIN} caractères au moins).` };
     }

@@ -1,3 +1,4 @@
+import { DEROGATION_AUTO_ADMIN } from "../../governance/super-admin";
 import { describe, expect, it } from "vitest";
 import {
   STATUTS_RECOLEMENT, TRANSITIONS_RECOLEMENT, TYPES_PREUVE_SUFFISANTE, concessionnaireDuRecolement, conflitEligible, evaluerTransitionRecolement, transitionsRecolementPossibles,
@@ -64,19 +65,29 @@ describe("valider : un tiers, avec une preuve qui compte", () => {
     expect(TYPES_PREUVE_SUFFISANTE).not.toContain("NOTE");
   });
 
-  it("le createur ne valide pas son recolement (409 SEPARATION_DES_TACHES)", () => {
-    expect(r({ acteurId: "createur" })).toMatchObject({ ok: false, status: 409, code: "SEPARATION_DES_TACHES" });
+  it("le createur GESTIONNAIRE ne valide pas son recolement (409 SEPARATION_DES_TACHES)", () => {
+    expect(r({ acteurId: "createur", role: "GESTIONNAIRE" })).toMatchObject({ ok: false, status: 409, code: "SEPARATION_DES_TACHES" });
   });
 
-  it("la personne qui l'a soumis, ni l'auteur d'une modification, ne valident pas", () => {
-    expect(r({ acteurId: "soumetteur" })).toMatchObject({ ok: false, code: "SEPARATION_DES_TACHES" });
-    expect(r({ acteurId: "modificateur", auteursIds: ["createur", "soumetteur", "modificateur"] })).toMatchObject({ ok: false, code: "SEPARATION_DES_TACHES" });
+  it("la personne qui l'a soumis, ni l'auteur d'une modification, ne valident pas (GESTIONNAIRE)", () => {
+    expect(r({ acteurId: "soumetteur", role: "GESTIONNAIRE" })).toMatchObject({ ok: false, code: "SEPARATION_DES_TACHES" });
+    expect(r({ acteurId: "modificateur", role: "GESTIONNAIRE", auteursIds: ["createur", "soumetteur", "modificateur"] })).toMatchObject({ ok: false, code: "SEPARATION_DES_TACHES" });
   });
 
-  it("derogation motivee d'un ADMIN : accordee et rendue pour la trace ; d'un GESTIONNAIRE ou trop courte : refusee", () => {
-    expect(r({ acteurId: "createur", derogation: "aucun autre valideur disponible ce mois" })).toEqual({ ok: true, justification: "recolement conforme au constat", derogation: "aucun autre valideur disponible ce mois" });
+  it("ADMIN super-utilisateur (decision du 15/12/2026) : createur, soumetteur ou modificateur, il valide sans derogation ; marque, texte fixe en base", () => {
+    // Jusqu'au 15/12/2026 : 409 SEPARATION_DES_TACHES sans derogation motivee, ADMIN compris.
+    for (const acteurId of ["createur", "soumetteur"]) {
+      expect(r({ acteurId })).toEqual({ ok: true, justification: "recolement conforme au constat", derogation: DEROGATION_AUTO_ADMIN, autoValidationAdmin: true });
+    }
+    expect(r({ acteurId: "createur", derogation: "court" })).toMatchObject({ ok: true, derogation: DEROGATION_AUTO_ADMIN, autoValidationAdmin: true });
+    // La preuve reste exigee : la coherence n'est pas levee.
+    expect(r({ acteurId: "createur", nbPreuvesSuffisantes: 0 })).toMatchObject({ ok: false, code: "PREUVE_REQUISE" });
+  });
+
+  it("derogation motivee d'un ADMIN : rendue pour la trace ; d'un GESTIONNAIRE ou trop courte d'un GESTIONNAIRE : refusee", () => {
+    expect(r({ acteurId: "createur", derogation: "aucun autre valideur disponible ce mois" })).toEqual({ ok: true, justification: "recolement conforme au constat", derogation: "aucun autre valideur disponible ce mois", autoValidationAdmin: true });
     expect(r({ acteurId: "createur", role: "GESTIONNAIRE", derogation: "aucun autre valideur disponible ce mois" })).toMatchObject({ ok: false, code: "SEPARATION_DES_TACHES" });
-    expect(r({ acteurId: "createur", derogation: "court" })).toMatchObject({ ok: false, code: "SEPARATION_DES_TACHES" });
+    expect(r({ acteurId: "createur", role: "GESTIONNAIRE", derogation: "court" })).toMatchObject({ ok: false, code: "SEPARATION_DES_TACHES" });
   });
 
   it("rejeter exige le droit de valider et une justification, mais pas de preuve ni de tiers", () => {
@@ -89,7 +100,7 @@ describe("valider : un tiers, avec une preuve qui compte", () => {
     expect(r({ peutValider: false, justification: "x", nbPreuvesSuffisantes: 0, acteurId: "createur" })).toMatchObject({ code: "ACTION_NON_AUTORISEE" });
     expect(r({ justification: "x", nbPreuvesSuffisantes: 0, acteurId: "createur" })).toMatchObject({ code: "JUSTIFICATION_REQUISE" });
     expect(r({ nbPreuvesSuffisantes: 0, acteurId: "createur" })).toMatchObject({ code: "PREUVE_REQUISE" });
-    expect(r({ acteurId: "createur" })).toMatchObject({ code: "SEPARATION_DES_TACHES" });
+    expect(r({ acteurId: "createur", role: "GESTIONNAIRE" })).toMatchObject({ code: "SEPARATION_DES_TACHES" });
   });
 });
 

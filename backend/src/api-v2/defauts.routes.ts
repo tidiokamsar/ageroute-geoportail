@@ -20,6 +20,7 @@ import {
   type MesureEmprise,
 } from "../field/defauts.emprise";
 import { verdictDelegation } from "../governance/delegation.service";
+import { autoriteDeValidation, marqueAutoValidationAdmin } from "../governance/super-admin";
 import {
   metrer, graviteValide, transitionEtatPermise,
   statutQualiteQuantite, EXPLICATIONS as EXPLICATIONS_DEFAUT, NOMS_MESURES,
@@ -862,7 +863,7 @@ const deciderDefaut: RequestHandler = async (req, res, next) => {
      * an si une validation reposait sur une designation ou sur son absence — et c'est
      * exactement la question qu'un audit posera le jour ou le resserrement sera acheve.
      */
-    const autorite = delegation.motif;
+    const autorite = autoriteDeValidation(delegation.motif, verdict);
 
     const apres = await prisma.$transaction(async (tx) => {
       const maj = await tx.defaut.updateMany({
@@ -904,7 +905,7 @@ const deciderDefaut: RequestHandler = async (req, res, next) => {
         entityType: "Defaut",
         entityId: defaut.id,
         before: { statutValidation: defaut.statutValidation, version: defaut.version },
-        after: { statutValidation: defautMisAJour.statutValidation, version: defautMisAJour.version, commentaire: c.commentaire ?? null },
+        after: { statutValidation: defautMisAJour.statutValidation, version: defautMisAJour.version, commentaire: c.commentaire ?? null, ...marqueAutoValidationAdmin(verdict.autoValidationAdmin) },
         ipAddress: req.ip,
       });
       return defautMisAJour;

@@ -205,9 +205,21 @@ describe("decision : la regle de gouvernance, plus l'auteur du releve", () => {
     expect(verdictDecision({ ...demande, cible: "OUVRAGE" })).toEqual({ permis: true });
   });
 
-  it("l'auteur de la proposition ne valide pas, ADMIN compris", () => {
-    expect(verdictDecision({ ...demande, decideurId: "agent", decideurRole: "ADMIN" })).toMatchObject({ permis: false, motif: "AUTO_VALIDATION" });
+  it("l'auteur de la proposition ne valide pas s'il est GESTIONNAIRE (inchange)", () => {
+    expect(verdictDecision({ ...demande, decideurId: "agent", decideurRole: "GESTIONNAIRE" })).toMatchObject({ permis: false, motif: "AUTO_VALIDATION" });
     expect(verdictDecision({ ...demande, decideurId: "agent", decideurRole: "GESTIONNAIRE", decision: "REJETE", commentaire: "non" })).toMatchObject({ permis: false, motif: "AUTO_VALIDATION" });
+  });
+
+  it("ADMIN super-utilisateur (decision du 15/12/2026) : il tranche sa propre proposition et ce qui repose sur son releve, marque autoValidationAdmin", () => {
+    // Jusqu'au 15/12/2026 : « l'auteur de la proposition ne valide pas, ADMIN compris ». C'est le cas rencontre par l'utilisateur.
+    expect(verdictDecision({ ...demande, decideurId: "agent", decideurRole: "ADMIN" })).toEqual({ permis: true, autoValidationAdmin: true });
+    expect(verdictDecision({ ...demande, auteurId: "collegue", releveAuteurId: "chef", decideurRole: "ADMIN" })).toEqual({ permis: true, autoValidationAdmin: true });
+    expect(verdictDecision({ ...demande, decideurId: "agent", decideurRole: "ADMIN", decision: "REJETE", commentaire: "non" })).toEqual({ permis: true, autoValidationAdmin: true });
+    // Les controles de coherence restent : un rejet sans motif, une decision deja prise.
+    expect(verdictDecision({ ...demande, decideurId: "agent", decideurRole: "ADMIN", decision: "REJETE" })).toMatchObject({ permis: false, motif: "COMMENTAIRE_REQUIS" });
+    expect(verdictDecision({ ...demande, decideurId: "agent", decideurRole: "ADMIN", statutActuel: "VALIDE" })).toMatchObject({ permis: false, motif: "TRANSITION_INTERDITE" });
+    // Un ADMIN qui n'est ni l'auteur ni le releveur : aucun marqueur.
+    expect(verdictDecision({ ...demande, decideurRole: "ADMIN" })).toEqual({ permis: true });
   });
 
   it("l'auteur du releve d'origine ne valide pas non plus, meme quand un collegue a fait la proposition", () => {

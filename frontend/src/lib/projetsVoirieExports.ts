@@ -1,3 +1,4 @@
+import { estSuperAdmin } from "./superAdmin";
 import { classerErreur, formaterNombre, formaterTaille, versNombre, type ErreurPv, type GenreErreur } from "./projetsVoirie";
 import { ReponseInattendue } from "./projetsVoirieApi";
 
@@ -239,20 +240,21 @@ export interface CompteBeneficiaire { id: string; nom: string | null; email: str
  * Beneficiaires proposables : comptes ADMIN et GESTIONNAIRE actifs, AUTRES que l'administrateur qui accorde (separation des taches, 409 du serveur
  * sinon). Un gestionnaire sans la cle du module est montre mais non proposable (422 BENEFICIAIRE_NON_HABILITE). Le perimetre est verifie par le serveur.
  */
-export function beneficiairesProposables(comptes: readonly CompteBeneficiaire[], moi: string | null | undefined): { compte: CompteBeneficiaire; proposable: boolean; raison: string | null }[] {
-  return comptes.filter((c) => c.id !== moi).map((c) => {
+export function beneficiairesProposables(comptes: readonly CompteBeneficiaire[], moi: string | null | undefined, moiRole?: string | null): { compte: CompteBeneficiaire; proposable: boolean; raison: string | null }[] {
+  // Un ADMIN peut se designer lui-meme (decision du 15/12/2026, lib/superAdmin.ts) ; la derogation est alors tracee comme auto-validation.
+  return comptes.filter((c) => c.id !== moi || estSuperAdmin(moiRole)).map((c) => {
     if (c.role === "GESTIONNAIRE" && c.modules !== null && !c.modules.includes("projets-voirie")) return { compte: c, proposable: false, raison: "sans la clé du module Projets de voirie" };
     return { compte: c, proposable: true, raison: null };
   });
 }
 
 export interface ErreursDerogation { erreurs: string[] }
-export function verifierSaisieDerogation(s: { jeuxIds: readonly string[]; beneficiaireId: string | null; justification: string; dureeHeures: number | null }, moi: string | null | undefined): string[] {
+export function verifierSaisieDerogation(s: { jeuxIds: readonly string[]; beneficiaireId: string | null; justification: string; dureeHeures: number | null }, moi: string | null | undefined, moiRole?: string | null): string[] {
   const e: string[] = [];
   if (s.jeuxIds.length === 0) e.push("Choisissez au moins un jeu confidentiel à couvrir.");
   if (s.jeuxIds.length > JEUX_DEROGATION_MAX) e.push(`Une dérogation couvre au plus ${JEUX_DEROGATION_MAX} jeux.`);
   if (!s.beneficiaireId) e.push("Choisissez le bénéficiaire : la personne qui fera l'export.");
-  else if (moi && s.beneficiaireId === moi) e.push("Vous ne pouvez pas être le bénéficiaire d'une dérogation que vous accordez (séparation des tâches).");
+  else if (moi && s.beneficiaireId === moi && !estSuperAdmin(moiRole)) e.push("Vous ne pouvez pas être le bénéficiaire d'une dérogation que vous accordez (séparation des tâches).");
   const n = s.justification.trim().length;
   if (n < JUSTIFICATION_DEROGATION_MIN) e.push(`La justification doit compter au moins ${JUSTIFICATION_DEROGATION_MIN} caractères.`);
   if (n > JUSTIFICATION_DEROGATION_MAX) e.push(`La justification compte au plus ${formaterNombre(JUSTIFICATION_DEROGATION_MAX, 0)} caractères.`);

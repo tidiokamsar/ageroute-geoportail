@@ -57,7 +57,9 @@ const corpsPlan = z.object({
 }).strict();
 
 function contexte(req: Request): Contexte {
-  return { userId: req.user!.id, email: req.user!.email ?? null, ipAddress: req.ip };
+  // Le role de la SESSION est transmis au moteur (separation des taches, exemption ADMIN du 15/12/2026) : le service ne suppose plus
+  // le role que la route a garde (CONTROLE-ACCES.md section 8, point 4).
+  return { userId: req.user!.id, email: req.user!.email ?? null, ipAddress: req.ip, role: req.user!.role };
 }
 
 function refus(err: unknown, res: Response, next: NextFunction) {

@@ -131,7 +131,7 @@ export function ReglesConflits({ projetId, peutEcrire, estAdmin, userId, enLigne
       {creation && <DialogueRegle enLigne={enLigne} onFermer={() => { setCreation(false); restituer(); }} onValider={(c) => creer.mutateAsync(c)} />}
       {aApprouver && (
         <DialogueApprobationRegle
-          regle={aApprouver} userId={userId} enLigne={enLigne} onFermer={() => { setAApprouver(null); restituer(); }}
+          regle={aApprouver} userId={userId} superAdmin={estAdmin} enLigne={enLigne} onFermer={() => { setAApprouver(null); restituer(); }}
           onValider={(corps) => approuver.mutateAsync({ regleId: aApprouver.id, corps })}
         />
       )}

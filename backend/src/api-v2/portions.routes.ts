@@ -5,6 +5,7 @@ import { requireAuth } from "../middleware/auth.middleware";
 import { requireModuleAccess } from "../middleware/module-access.middleware";
 import { prisma } from "../lib/prisma";
 import { verdictDelegation } from "../governance/delegation.service";
+import { autoriteDeValidation } from "../governance/super-admin";
 import { dateEffet } from "../reseau/date-effet";
 import { chronologie, lirePortionsALaDate, RefusCurseur, type Emprise } from "../reseau/curseur.service";
 import { EXPLICATIONS as EXPLICATIONS_VALIDATION, validationPermise } from "../governance/validation";
@@ -410,8 +411,8 @@ portionsV2Router.post("/:id/validation", requireAuth, requireModuleAccess("geopo
       });
     }
 
-    const apres = await depotPrisma.decider(id, c.decision, user.id, c.commentaire ?? null);
-    return res.json({ ...apres, autorite: delegation.motif });
+    const apres = await depotPrisma.decider(id, c.decision, user.id, c.commentaire ?? null, verdict.autoValidationAdmin === true);
+    return res.json({ ...apres, autorite: autoriteDeValidation(delegation.motif, verdict) });
   } catch (err) {
     if (err instanceof PortionIntrouvable) return repondreRefus(res, "PORTION_INTROUVABLE");
     if (err instanceof DecisionConcurrente) {

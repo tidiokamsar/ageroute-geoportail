@@ -86,10 +86,12 @@ describe("regles : saisie et approbation", () => {
     expect(corpsRegle({ ...vide, justification: "court" }).erreurs.join(" ")).toMatch(/justification/);
     expect(corpsRegle({ ...vide, code: "!" }).erreurs.join(" ")).toMatch(/code/);
   });
-  it("approbation : ADMIN autre que l'auteur ; l'auteur, un gestionnaire, une regle approuvee : refus explique", () => {
+  it("approbation : un ADMIN, y compris l'auteur (decision du 15/12/2026) ; un gestionnaire, auteur ou non, une regle approuvee : refus explique", () => {
     const r = { statut: "BROUILLON" as const, creePar: { id: "u1", nomComplet: "Auteur" } };
     expect(raisonNonApprobation(r, { id: "u2", role: "ADMIN" })).toBeNull();
-    expect(raisonNonApprobation(r, { id: "u1", role: "ADMIN" })).toMatch(/auteur.*autre personne/);
+    // Avant le 15/12/2026 : refus « auteur ... autre personne ». L'ADMIN auteur approuve desormais (trace cote serveur).
+    expect(raisonNonApprobation(r, { id: "u1", role: "ADMIN" })).toBeNull();
+    expect(raisonNonApprobation(r, { id: "u1", role: "GESTIONNAIRE" })).toMatch(/administrateur/);
     expect(raisonNonApprobation(r, { id: "u2", role: "GESTIONNAIRE" })).toMatch(/administrateur/);
     expect(raisonNonApprobation({ ...r, statut: "APPROUVEE" }, { id: "u2", role: "ADMIN" })).toMatch(/immuable/);
   });

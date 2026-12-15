@@ -30,10 +30,13 @@ const h = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
   portions: [] as Record<string, unknown>[],
+  // Role du compte connecte (decision du 15/12/2026 : l'ADMIN tranche aussi sa propre portion, le GESTIONNAIRE non).
+  role: "GESTIONNAIRE" as string,
 }));
 
 vi.mock("../lib/api", () => ({ api: h }));
 vi.mock("../lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("../lib/auth", () => ({ useAuth: () => ({ user: { id: "u-moi", role: h.role, modulesAutorises: [] } }) }));
 
 import { PortionsValidationPage } from "./PortionsValidationPage";
 
@@ -74,6 +77,7 @@ beforeEach(() => {
   h.get.mockReset();
   h.post.mockReset();
   h.portions = [portion()];
+  h.role = "GESTIONNAIRE";
   h.get.mockImplementation(async () => ({ data: { portions: h.portions, curseurSuivant: null } }));
 });
 
@@ -205,6 +209,18 @@ describe("Trancher", () => {
     // Un 403 après coup donne l'impression d'une panne.
     await ouvrir();
     expect(screen.getByText(/que vous avez vous-même proposée/)).toBeInTheDocument();
+  });
+
+  it("ADMIN (décision du 15/12/2026) : l'écran lui dit qu'il PEUT valider sa propre portion, et que c'est tracé", async () => {
+    h.role = "ADMIN";
+    await ouvrir();
+    expect(screen.getByText(/Administrateur, vous pouvez valider une portion que vous avez vous-même proposée/)).toBeInTheDocument();
+    expect(screen.queryByText(/le serveur le refuse/)).not.toBeInTheDocument();
+  });
+
+  it("GESTIONNAIRE : l'interdiction reste annoncée, inchangée", async () => {
+    await ouvrir();
+    expect(screen.getByText(/le serveur le refuse, et c'est la séparation des rôles qui l'exige/)).toBeInTheDocument();
   });
 
   it("n'offre AUCUN moyen de modifier la portion", async () => {

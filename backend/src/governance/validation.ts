@@ -1,3 +1,5 @@
+import { autoValidationAdmin, estSuperAdmin } from "./super-admin";
+
 /**
  * La porte entre une donnee presente et une donnee officielle, pour TOUTES les entites.
  *
@@ -125,11 +127,20 @@ export interface DemandeValidation {
 }
 
 /**
+ * Verdict de validation. Quand il est permis, `autoValidationAdmin` dit qu'un ADMIN tranche sa propre production et
+ * `delegationLeveeAdmin` qu'un ADMIN non designe sur un domaine resserre est passe (decision du 15/12/2026) : l'appelant
+ * les ecrit dans l'audit. Absents : rien n'a ete leve.
+ */
+export type VerdictValidation =
+  | { permis: true; autoValidationAdmin?: true; delegationLeveeAdmin?: true }
+  | { permis: false; motif: RefusValidation };
+
+/**
  * Peut-on valider, et sinon pourquoi.
  *
  * LA SEPARATION DES ROLES EST LE POINT DELICAT
  *
- * Nul ne rend officiel ce qu'il a lui-meme produit. Sans cette regle, un gestionnaire
+ * Nul ne rend officiel ce qu'il a lui-meme produit (sauf un ADMIN, decision du 15/12/2026). Sans cette regle, un gestionnaire
  * qui releve une degradation la chiffre et la programme d'un seul geste, et le controle
  * a deux personnes dont depend toute la chaine — metre, quantite, cout, marche —
  * n'existe que sur le papier.
@@ -142,16 +153,21 @@ export interface DemandeValidation {
  */
 export function validationPermise(
   d: DemandeValidation,
-): { permis: true } | { permis: false; motif: RefusValidation } {
+): VerdictValidation {
   if (!ENTITES_VALIDABLES.has(d.entityType)) {
     return { permis: false, motif: "ENTITE_NON_VALIDABLE" };
   }
   if (!ROLES_VALIDATEURS.has(d.validateurRole)) {
     return { permis: false, motif: "ROLE_INSUFFISANT" };
   }
+  // ADMIN SUPER-UTILISATEUR (decision du 15/12/2026, governance/super-admin.ts) : un ADMIN valide sa propre production et n'est
+  // pas restreint par la delegation. La regle reste entiere pour tout autre role. Le verdict le DIT (`autoValidationAdmin`,
+  // `delegationLeveeAdmin`) pour que l'appelant l'ecrive dans l'audit.
+  const admin = estSuperAdmin(d.validateurRole);
   // Un import sans auteur n'a personne a opposer au validateur. C'est le cas des
   // 81 ouvrages DTOAA : ils viennent d'un document, pas d'une personne.
-  if (d.auteurId != null && d.auteurId === d.validateurId) {
+  const autoAdmin = autoValidationAdmin(d.validateurRole, d.validateurId, [d.auteurId]);
+  if (d.auteurId != null && d.auteurId === d.validateurId && !admin) {
     return { permis: false, motif: "AUTO_VALIDATION" };
   }
   /**
@@ -165,7 +181,8 @@ export function validationPermise(
    * Elle passe en revanche APRES le role, qui est plus grossier : ne pas etre validateur
    * du tout se dit avant de ne pas l'etre pour ce domaine-la.
    */
-  if (d.delegation !== undefined && !d.delegation.permis) {
+  const delegationLeveeAdmin = d.delegation !== undefined && !d.delegation.permis && admin;
+  if (d.delegation !== undefined && !d.delegation.permis && !admin) {
     return { permis: false, motif: "HORS_DELEGATION" };
   }
   if (!transitionPermise(d.statutActuel, d.decision)) {
@@ -176,7 +193,11 @@ export function validationPermise(
   if (d.decision !== "VALIDE" && !d.commentaire?.trim()) {
     return { permis: false, motif: "COMMENTAIRE_REQUIS" };
   }
-  return { permis: true };
+  return {
+    permis: true,
+    ...(autoAdmin ? { autoValidationAdmin: true as const } : {}),
+    ...(delegationLeveeAdmin ? { delegationLeveeAdmin: true as const } : {}),
+  };
 }
 
 /**

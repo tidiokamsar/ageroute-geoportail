@@ -16,6 +16,7 @@
  * constats et sont refuses.
  */
 
+import { autoValidationAdmin, estSuperAdmin } from "../governance/super-admin";
 import { z } from "zod";
 import { validationPermise, EXPLICATIONS, type RefusValidation } from "../governance/validation";
 
@@ -397,11 +398,13 @@ export interface DemandeDecision {
   delegation?: { permis: boolean };
 }
 
-export type VerdictDecision = { permis: true } | { permis: false; motif: RefusValidation; explication: string };
+export type VerdictDecision =
+  | { permis: true; autoValidationAdmin?: true; delegationLeveeAdmin?: true }
+  | { permis: false; motif: RefusValidation; explication: string };
 
 /**
  * Decide si une personne peut trancher cette proposition. S'appuie sur `governance/validation.ts` (regle unique, jamais recopiee) et
- * y ajoute UNE regle propre a ce lot : l'auteur du releve d'origine ne decide pas non plus. Sinon un gestionnaire qui releve, puis
+ * y ajoute UNE regle propre a ce lot : l'auteur du releve d'origine ne decide pas non plus (sauf un ADMIN, decision du 15/12/2026). Sinon un gestionnaire qui releve, puis
  * fait proposer la mise a jour par un collegue, la validerait lui-meme : la separation des taches n'existerait que sur le papier.
  *
  * Le verdict d'auto-validation (releve) est rendu au meme rang que celui de la regle commune : avant la delegation et avant l'etat,
@@ -415,10 +418,17 @@ export function verdictDecision(d: DemandeDecision): VerdictDecision {
     decision: d.decision, commentaire: d.commentaire, delegation: d.delegation,
   });
   if (!commun.permis) return { permis: false, motif: commun.motif, explication: EXPLICATIONS[commun.motif] };
-  if (d.releveAuteurId === d.decideurId) {
+  // ADMIN SUPER-UTILISATEUR (decision du 15/12/2026, governance/super-admin.ts) : un ADMIN tranche aussi ce qui repose sur son
+  // propre releve. Inchange pour tout autre role.
+  if (d.releveAuteurId === d.decideurId && !estSuperAdmin(d.decideurRole)) {
     return { permis: false, motif: "AUTO_VALIDATION", explication: "Une mise à jour ne peut pas être tranchée par l'auteur du relevé sur lequel elle repose." };
   }
-  return { permis: true };
+  const auto = autoValidationAdmin(d.decideurRole, d.decideurId, [d.auteurId, d.releveAuteurId]);
+  return {
+    permis: true,
+    ...(auto ? { autoValidationAdmin: true as const } : {}),
+    ...(commun.delegationLeveeAdmin ? { delegationLeveeAdmin: true as const } : {}),
+  };
 }
 
 /** Message destine a un agent, pour un refus de gouvernance. */

@@ -10,6 +10,7 @@ import { logAudit } from "../utils/audit";
 import { moduleAutorise, modulesAutorisesDe } from "../lib/access";
 import { perimetreObservations } from "./observations.routes";
 import { verdictDelegation } from "../governance/delegation.service";
+import { autoriteDeValidation, marqueAutoValidationAdmin } from "../governance/super-admin";
 import { validationPermise, EXPLICATIONS as EXPLICATIONS_VALIDATION } from "../governance/validation";
 import { activiteDocumentable, EXPLICATIONS as EXPLICATIONS_ACTIVITE } from "../roadprogress/activites.regles";
 import {
@@ -635,7 +636,7 @@ roadprogressV2Router.post("/activites/:id/decision", requireAuth, requireModuleA
     // L'AUTORITE DE CETTE DECISION, inscrite dans l'historique : « personne n'est
     // designe sur ce domaine » et « vous etes designe » autorisent la meme action pour
     // des raisons opposees, et un audit voudra savoir laquelle a fonde la decision.
-    const autorite = delegation.motif;
+    const autorite = autoriteDeValidation(delegation.motif, verdict);
 
     const apres = await prisma.$transaction(async (tx) => {
       const maj = await tx.activiteChantier.update({
@@ -668,7 +669,7 @@ roadprogressV2Router.post("/activites/:id/decision", requireAuth, requireModuleA
       entityType: "ActiviteChantier",
       entityId: activite.id,
       before: { statutValidation: activite.statutValidation, version: activite.version },
-      after: { statutValidation: apres.statutValidation, version: apres.version, commentaire: c.commentaire ?? null },
+      after: { statutValidation: apres.statutValidation, version: apres.version, commentaire: c.commentaire ?? null, ...marqueAutoValidationAdmin(verdict.autoValidationAdmin) },
       ipAddress: req.ip,
     });
 

@@ -10,6 +10,7 @@
  *
  * AUCUNE CORRESPONDANCE N'EST SEMEE NI DEVINEE : ce service n'ecrit que ce qu'une personne lui donne.
  */
+import { marqueAutoValidationAdmin } from "../governance/super-admin";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { logAuditTransactionnelle } from "../utils/audit";
 import {
@@ -47,7 +48,7 @@ export interface Ligne {
   commentaire: string | null;
 }
 
-interface Contexte { auteurId: string; ipAddress?: string }
+interface Contexte { auteurId: string; ipAddress?: string; role?: string }
 
 const SELECTION = `c."id", c."systemeSource", c."typeObjet", c."identifiantSource", c."identifiantCible", c."methode", c."score"::text AS "score",
   c."tolerancesM", c."attributsCorroborants", c."statut", c."proposeParId", c."decisionReviseurId", c."decisionLe", c."decisionMotif",
@@ -97,6 +98,8 @@ interface Insertion {
   decisionMotif?: string | null;
   lotImportId?: string | null;
   commentaire?: string | null;
+  /** ADMIN qui confirme sa propre proposition (decision du 15/12/2026) : seule exception admise par `correspondance_pas_d_auto_confirmation`. */
+  autoValidationAdmin?: boolean;
 }
 
 async function insererLigne(tx: Pick<Tx, "$queryRaw">, i: Insertion, version: number): Promise<Ligne> {
@@ -109,12 +112,12 @@ async function insererLigne(tx: Pick<Tx, "$queryRaw">, i: Insertion, version: nu
       INSERT INTO "correspondances_identifiants"
         ("systemeSource", "typeObjet", "identifiantSource", "identifiantCible", "methode", "score", "tolerancesM", "attributsCorroborants",
          "statut", "proposeParId", "decisionReviseurId", "decisionLe", "decisionMotif", "valideDu", "valideAu",
-         "versionOuverture", "lotImportId", "commentaire")
+         "versionOuverture", "lotImportId", "commentaire", "autoValidationAdmin")
       VALUES (${p.systemeSource}, ${p.typeObjet}, ${p.identifiantSource}, ${p.identifiantCible}, ${p.methode}, ${p.score}::numeric,
               ${tolerances}::jsonb, ${attributs}::jsonb,
               ${i.statut}, ${i.proposeParId}, ${decide ? i.decisionReviseurId ?? null : null}, ${decide ? new Date() : null}, ${decide ? i.decisionMotif ?? null : null},
               ${p.valideDu}::date, ${p.valideAu ?? null}::date,
-              ${version}, ${i.lotImportId ?? null}, ${i.commentaire ?? null})
+              ${version}, ${i.lotImportId ?? null}, ${i.commentaire ?? null}, ${i.autoValidationAdmin === true})
       RETURNING "id", "systemeSource", "typeObjet", "identifiantSource", "identifiantCible", "methode", "score"::text AS "score",
         "tolerancesM", "attributsCorroborants", "statut", "proposeParId", "decisionReviseurId", "decisionLe", "decisionMotif",
         to_char("valideDu", 'YYYY-MM-DD') AS "valideDu", to_char("valideAu", 'YYYY-MM-DD') AS "valideAu",
@@ -167,21 +170,24 @@ export async function proposer(db: Db, e: EntreeProposition, ctx: Contexte): Pro
   }, { timeout: 15_000 });
 }
 
-/** Confirme une correspondance : decision nominative d'une AUTRE personne, nouvelle version. */
+/** Confirme une correspondance : decision nominative d'une AUTRE personne (sauf un ADMIN, decision du 15/12/2026), nouvelle version. */
 export async function confirmer(db: Db, id: string, motif: string | null | undefined, ctx: Contexte): Promise<{ ligne: Ligne; version: number }> {
   return db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT 1 AS ok FROM (SELECT pg_advisory_xact_lock(hashtext('correspondances_identifiants_version'))) AS verrou`;
     const avant = await lireVerrouillee(tx, id);
-    exiger(verifierConfirmation(avant, ctx.auteurId, motif));
+    const verdict = verifierConfirmation(avant, ctx.auteurId, motif, ctx.role);
+    exiger(verdict);
+    const autoAdmin = verdict.ok && verdict.autoValidationAdmin === true;
     const version = await ouvrirVersion(tx, ctx.auteurId, `Confirmation ${avant.systemeSource}/${avant.typeObjet}/${avant.identifiantSource}`);
     await fermer(tx, id, version);
     const ligne = await insererLigne(tx, {
       p: enProposition(avant), statut: "CONFIRMEE", proposeParId: avant.proposeParId,
       decisionReviseurId: ctx.auteurId, decisionMotif: motif!.trim(), lotImportId: avant.lotImportId, commentaire: avant.commentaire,
+      autoValidationAdmin: autoAdmin,
     }, version);
     await logAuditTransactionnelle(tx, {
       userId: ctx.auteurId, action: "UPDATE", entityType: "CorrespondanceIdentifiant", entityId: id,
-      before: { statut: avant.statut, versionFermeture: null }, after: { statut: "CONFIRMEE", versionFermeture: version, remplaceePar: ligne.id },
+      before: { statut: avant.statut, versionFermeture: null }, after: { statut: "CONFIRMEE", versionFermeture: version, remplaceePar: ligne.id, ...marqueAutoValidationAdmin(autoAdmin) },
       ipAddress: ctx.ipAddress,
     });
     return { ligne, version };

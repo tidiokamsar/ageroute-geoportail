@@ -4,7 +4,7 @@
  * TOUT EST UNE PROPOSITION
  *
  * Une portion ecrite depuis le terrain sort en `A_VALIDER`. Elle ne devient officielle que
- * par `decider`, et jamais par son auteur : `validationPermise` refuse l'auto-validation.
+ * par `decider`, et jamais par son auteur : `validationPermise` refuse l'auto-validation (sauf a un ADMIN depuis le 15/12/2026).
  * C'est la raison pour laquelle ce module ne porte aucun raccourci « creer et valider ».
  *
  * RIEN N'EST MODIFIE EN PLACE
@@ -87,7 +87,7 @@ export interface DepotPortions {
    */
   appliquer(ecriture: Ecriture): Promise<Portion[]>;
   /** Met a jour le statut de validation et audite, en une transaction. */
-  decider(id: string, statut: Portion["statutValidation"], decideParId: string, commentaire: string | null): Promise<Portion>;
+  decider(id: string, statut: Portion["statutValidation"], decideParId: string, commentaire: string | null, autoValidationAdmin?: boolean): Promise<Portion>;
 }
 
 export interface Ecriture {

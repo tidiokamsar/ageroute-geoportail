@@ -7,6 +7,7 @@
  * sensible (echec ferme). Aucune autre voie : ni role, ni reglage.
  */
 
+import { estSuperAdmin } from "../../governance/super-admin";
 import { NIVEAUX_EXPORTABLES_DEFAUT, NIVEAUX_SOUS_DEROGATION } from "./config";
 
 export type RaisonEcart = "NON_AUTORISE" | "CONFIDENTIALITE" | "NIVEAU_NON_EXPORTABLE" | "GEOJSON_NON_DEMANDE";
@@ -103,9 +104,11 @@ export function verifierCreationDerogation(e: { demandes: readonly string[]; tro
 
 export interface Beneficiaire { actif: boolean; role: string; modules: readonly string[]; perimetreCouvre: boolean }
 
-export function verifierBeneficiaire(b: Beneficiaire | null, c: { estAuteur: boolean }): Verdict {
+export function verifierBeneficiaire(b: Beneficiaire | null, c: { estAuteur: boolean; auteurRole?: string }): Verdict {
   // Revue du lot X1, M2 : separation des taches, l'ADMIN qui accorde la derogation n'en est jamais le beneficiaire (aussi contrainte de la base).
-  if (c.estAuteur) return refus(409, "SEPARATION_DES_TACHES", "Le bénéficiaire d'une dérogation est une autre personne que l'administrateur qui l'accorde.");
+  // Revisee le 15/12/2026 (ADMIN super-utilisateur, governance/super-admin.ts) : un ADMIN se l'accorde a lui-meme ; la ligne porte alors
+  // `autoValidationAdmin` (seule exception admise par `dxpv_separation`). Les autres controles (compte actif, role, module, perimetre) restent.
+  if (c.estAuteur && !estSuperAdmin(c.auteurRole)) return refus(409, "SEPARATION_DES_TACHES", "Le bénéficiaire d'une dérogation est une autre personne que l'administrateur qui l'accorde.");
   if (!b || !b.actif || !(b.role === "ADMIN" || b.role === "GESTIONNAIRE") || (b.role !== "ADMIN" && !b.modules.includes("projets-voirie"))) {
     return refus(422, "BENEFICIAIRE_NON_HABILITE", "Le bénéficiaire doit être un compte actif ADMIN ou GESTIONNAIRE portant la clé du module.");
   }

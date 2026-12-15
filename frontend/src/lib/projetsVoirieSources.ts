@@ -9,6 +9,7 @@
  * Aucune E/S, aucun stockage, aucun DOM.
  */
 
+import { estSuperAdmin } from "./superAdmin";
 import { classerErreur, formaterNombre, lireSaisieNombre, versNombre, type ErreurPv, type GenreErreur } from "./projetsVoirie";
 import { classerErreurConflit, justificationValide } from "./projetsVoirieConflits";
 import type { CorpsRegleRapprochement } from "./projetsVoirieSourcesApi";
@@ -230,13 +231,14 @@ export function totauxParStatut(t: Record<string, number> | null | undefined): {
 // ---------------------------------------------------------------------------------------------------
 
 /**
- * L'approbation d'une regle est ADMIN, par une AUTRE personne que l'auteur (separation des taches). Rend la raison pour laquelle ce compte ne
+ * L'approbation d'une regle est ADMIN. Jusqu'au 15/12/2026, par une AUTRE personne que l'auteur ; depuis, un ADMIN approuve aussi son propre
+ * brouillon (super-utilisateur, lib/superAdmin.ts) et l'approbation est tracee comme auto-validation. Rend la raison pour laquelle ce compte ne
  * peut pas approuver, ou `null` s'il peut. Le serveur reste la reference (409 SEPARATION_DES_TACHES, REGLE_IMMUABLE).
  */
 export function raisonNonApprobation(r: Pick<RegleRapprochement, "statut" | "creePar">, compte: { id: string | undefined; role: string | undefined }): string | null {
   if (r.statut !== "BROUILLON") return r.statut === "APPROUVEE" ? "Règle approuvée : elle est immuable ; pour la changer, créez une nouvelle version." : "Règle retirée.";
   if (compte.role !== "ADMIN") return "L'approbation est réservée à un administrateur.";
-  if (r.creePar && compte.id && r.creePar.id === compte.id) return "Vous êtes l'auteur de ce brouillon : une autre personne, administrateur, doit l'approuver (séparation des tâches).";
+  if (r.creePar && compte.id && r.creePar.id === compte.id && !estSuperAdmin(compte.role)) return "Vous êtes l'auteur de ce brouillon : une autre personne, administrateur, doit l'approuver (séparation des tâches).";
   return null;
 }
 

@@ -213,7 +213,7 @@ export function OngletExport({ projetId, code, jeux, actif, estAdmin, compteId, 
       )}
 
       {estAdmin && octroi && (
-        <DialogueDerogation jeux={jeuxDerogation} compteId={compteId} enLigne={enLigne} onFermer={() => setOctroi(false)}
+        <DialogueDerogation jeux={jeuxDerogation} compteId={compteId} compteRole={estAdmin ? "ADMIN" : undefined} enLigne={enLigne} onFermer={() => setOctroi(false)}
           onValider={async (c) => { const d = await accorder.mutateAsync(c); setAnnonce(`Dérogation accordée à ${d.beneficiaire?.nomComplet ?? "son bénéficiaire"}.`); }} />
       )}
     </section>

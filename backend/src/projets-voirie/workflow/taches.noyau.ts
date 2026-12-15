@@ -61,7 +61,7 @@ export interface EntreeTransitionTache {
   aValiderParId: string | null;
 }
 
-export type VerdictTransitionTache = { ok: true; justification: string | null; derogation: string | null; transition: DefinitionTransitionTache } | Refus;
+export type VerdictTransitionTache = { ok: true; justification: string | null; derogation: string | null; transition: DefinitionTransitionTache; autoValidationAdmin?: true } | Refus;
 
 /**
  * Ordre des controles (stable, teste) :
@@ -95,6 +95,7 @@ export function evaluerTransitionTache(e: EntreeTransitionTache): VerdictTransit
     });
     if (!s.ok) return s;
     derogation = s.derogation;
+    if (s.autoValidationAdmin) return { ok: true, justification: (e.justification ?? "").trim() || null, derogation, transition: tr, autoValidationAdmin: true };
   }
   return { ok: true, justification: (e.justification ?? "").trim() || null, derogation, transition: tr };
 }

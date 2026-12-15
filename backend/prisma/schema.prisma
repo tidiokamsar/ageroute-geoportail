@@ -3815,6 +3815,9 @@ model CorrespondanceIdentifiant {
   commentaire           String?
   createdAt             DateTime  @default(now())
 
+  /// ADMIN super-utilisateur (decision du 15/12/2026) : vrai quand un ADMIN a tranche ici sa propre production ; seule exception admise par la
+  /// contrainte de separation de la table, et refusee par declencheur si le decideur n'est pas ADMIN (migration 20261216100000_admin_super_utilisateur).
+  autoValidationAdmin Boolean @default(false)
   @@index([typeObjet, identifiantCible], map: "correspondances_cible_idx")
   @@index([systemeSource, typeObjet, identifiantSource], map: "correspondances_source_idx")
   @@index([versionOuverture, versionFermeture], map: "correspondances_versions_idx")
@@ -5369,6 +5372,9 @@ model RegleRapprochementSources {
   derogationApprobation String?
   createdAt             DateTime           @default(now())
 
+  /// ADMIN super-utilisateur (decision du 15/12/2026) : vrai quand un ADMIN a tranche ici sa propre production ; seule exception admise par la
+  /// contrainte de separation de la table, et refusee par declencheur si le decideur n'est pas ADMIN (migration 20261216100000_admin_super_utilisateur).
+  autoValidationAdmin Boolean @default(false)
   @@unique([projetId, famille, code, version], map: "regles_rapprochement_sources_version_key")
   @@index([projetId, statut])
   @@map("regles_rapprochement_sources")
@@ -5488,6 +5494,9 @@ model DocumentProjetVoirie {
   updatedAt             DateTime                   @default(now()) @updatedAt
   deletedAt             DateTime?
 
+  /// ADMIN super-utilisateur (decision du 15/12/2026) : vrai quand un ADMIN a tranche ici sa propre production ; seule exception admise par la
+  /// contrainte de separation de la table, et refusee par declencheur si le decideur n'est pas ADMIN (migration 20261216100000_admin_super_utilisateur).
+  autoValidationAdmin Boolean @default(false)
   @@unique([ligneeId, version], map: "documents_projet_voirie_lignee_version_key")
   @@index([projetId, statut])
   @@index([projetId, typeCode])
@@ -5558,6 +5567,9 @@ model DerogationExportProjetVoirie {
   utiliseeLe     DateTime?
   exportId       String?   @unique(map: "derogations_export_projet_voirie_exportId_key")
 
+  /// ADMIN super-utilisateur (decision du 15/12/2026) : vrai quand un ADMIN a tranche ici sa propre production ; seule exception admise par la
+  /// contrainte de separation de la table, et refusee par declencheur si le decideur n'est pas ADMIN (migration 20261216100000_admin_super_utilisateur).
+  autoValidationAdmin Boolean @default(false)
   @@index([projetId, createdAt])
   @@index([beneficiaireId])
   @@map("derogations_export_projet_voirie")
@@ -5618,6 +5630,9 @@ model MiseAJourTerrain {
 
   historique MiseAJourTerrainHistorique[]
 
+  /// ADMIN super-utilisateur (decision du 15/12/2026) : vrai quand un ADMIN a tranche ici sa propre production ; seule exception admise par la
+  /// contrainte de separation de la table, et refusee par declencheur si le decideur n'est pas ADMIN (migration 20261216100000_admin_super_utilisateur).
+  autoValidationAdmin Boolean @default(false)
   @@index([tronconId, champ, statut])
   @@index([ouvrageId, champ, statut])
   @@index([statut, createdAt])

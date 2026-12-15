@@ -1,3 +1,4 @@
+import { estSuperAdmin } from "../governance/super-admin";
 import { createHash } from "node:crypto";
 
 /**
@@ -207,8 +208,10 @@ export function jugerDecision(p: {
   correctionActuelle: Correction | null;
   demande: DecisionDemandee;
   auteurId: string;
+  /** Role de la personne qui decide : un ADMIN valide sa propre correction (decision du 15/12/2026). Absent : regle entiere. */
+  auteurRole?: string;
   valeurCourante: (champ: ChampCorrigeable) => number | string | null;
-}): { ok: true; correction: Correction | null } | Refus {
+}): { ok: true; correction: Correction | null; autoValidationAdmin?: true } | Refus {
   const { demande, statutActuel } = p;
   if (!TRANSITIONS[statutActuel].includes(demande.statut)) {
     return refus("TRANSITION_INTERDITE", `Passage de ${statutActuel} à ${demande.statut} non permis.`);
@@ -237,12 +240,15 @@ export function jugerDecision(p: {
 
   // Valider une correction : par une AUTRE personne que celle qui l'a proposee (separation des roles, comme
   // la validation des portions). Valider sans correction confirme seulement que l'anomalie est reelle.
-  if (demande.statut === "VALIDEE" && statutActuel === "CORRECTION_PROPOSEE" && p.correctionActuelle?.proposeeParId === p.auteurId) {
+  // ADMIN super-utilisateur (decision du 15/12/2026, governance/super-admin.ts) : un ADMIN valide sa propre correction.
+  const autoValidation = demande.statut === "VALIDEE" && statutActuel === "CORRECTION_PROPOSEE" && p.correctionActuelle?.proposeeParId === p.auteurId;
+  if (autoValidation && !estSuperAdmin(p.auteurRole)) {
     return refus("AUTO_VALIDATION", "Une correction se valide par une autre personne que celle qui l'a proposée.");
   }
   if (demande.correction) return refus("CORRECTION_NON_ATTENDUE", "Seule une proposition de correction porte une correction.");
   // Revenir a l'examen ou rejeter retire la correction en cours ; valider la garde.
-  return { ok: true, correction: demande.statut === "VALIDEE" ? p.correctionActuelle : null };
+  const correction = demande.statut === "VALIDEE" ? p.correctionActuelle : null;
+  return autoValidation ? { ok: true, correction, autoValidationAdmin: true } : { ok: true, correction };
 }
 
 /** L'application exige une correction VALIDEE et une valeur courante identique a celle constatee a la proposition. */

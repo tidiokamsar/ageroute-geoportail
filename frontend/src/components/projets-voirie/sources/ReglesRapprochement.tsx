@@ -146,7 +146,7 @@ function DialogueApprobation({ regle, enLigne, onFermer, onValider }: { regle: R
       titre={`Approuver la règle ${regle.code} v${regle.version}`}
       description={<>
         <p>Une fois approuvée, la règle est immuable et s&apos;applique aux comparaisons lancées ensuite. Elle ne modifie aucune comparaison déjà calculée.</p>
-        <p>L&apos;auteur d&apos;un brouillon ne l&apos;approuve jamais lui-même : une autre personne, administrateur, le fait.</p>
+        <p>Un administrateur approuve les brouillons, y compris le sien (décision du 15/12/2026) : l&apos;approbation de son propre brouillon est tracée comme auto-validation.</p>
       </>}
       enCours={enCours} erreur={erreur} peutValider={justificationValide(j)} aide={["Une justification de 10 caractères au moins est obligatoire."]}
       libelleValider="Approuver" libelleEnCours="Approbation…" onFermer={onFermer} onValider={() => void envoyer(() => onValider(j.trim()))} enLigne={enLigne}

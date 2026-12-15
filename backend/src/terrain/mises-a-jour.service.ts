@@ -18,6 +18,7 @@ import { Prisma, type PrismaClient } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { logAuditTransactionnelle } from "../utils/audit";
 import { verdictDelegation } from "../governance/delegation.service";
+import { marqueAutoValidationAdmin } from "../governance/super-admin";
 import { modulesAutorisesDe, moduleAutorise } from "../lib/access";
 import {
   CIBLE_DE_ENTITE, ENTITE_DE_CIBLE, ErreurTerrain, RELEVE_DE_TYPE, TYPE_DE_RELEVE, erreurDeVerdict,
@@ -518,6 +519,10 @@ export async function trancher(
     decideurId: user.id, decideurRole: user.role, decision: demande.decision, commentaire: demande.commentaire, delegation,
   });
   if (!verdict.permis) throw erreurDeVerdict(verdict, ligne.statut);
+  // ADMIN super-utilisateur (decision du 15/12/2026) : quand un ADMIN tranche ce qu'il a propose ou ce qui repose sur son releve, la
+  // ligne le porte (`autoValidationAdmin`, seule exception admise par la contrainte `mut_separation`) et l'audit le dit.
+  const autoAdmin = verdict.autoValidationAdmin === true;
+  const marque = { ...marqueAutoValidationAdmin(autoAdmin), ...(verdict.delegationLeveeAdmin ? { delegationLeveeAdmin: true } : {}) };
 
   return prisma.$transaction(async (tx) => {
     // Le verrou de la cible serialise les decisions sur un meme champ.
@@ -533,7 +538,7 @@ export async function trancher(
       // Rejeter n'ecrit AUCUNE colonne officielle : elle n'avait pas change. L'affichage retombe sur la proposition suivante ou l'officiel.
       const maj = await tx.miseAJourTerrain.updateMany({
         where: { id: ligne.id, statut: "A_VALIDER" },
-        data: { statut: "REJETE", decideParId: user.id, decideLe: maintenant, motifDecision: motif },
+        data: { statut: "REJETE", decideParId: user.id, decideLe: maintenant, motifDecision: motif, ...(autoAdmin ? { autoValidationAdmin: true } : {}) },
       });
       if (maj.count !== 1) throw new ErreurTerrain("DECISION_CONCURRENTE", "Un autre responsable a tranché pendant votre décision. Rechargez la file.");
       const courante = valeurCourante(ligne);
@@ -542,7 +547,7 @@ export async function trancher(
       });
       await logAuditTransactionnelle(tx, {
         userId: user.id, action: "REJECT", entityType: "MiseAJourTerrain", entityId: ligne.id,
-        before: { statut: "A_VALIDER" }, after: { statut: "REJETE", motif, champ, valeurProposee: ligne.valeurProposee },
+        before: { statut: "A_VALIDER" }, after: { statut: "REJETE", motif, champ, valeurProposee: ligne.valeurProposee, ...marque },
         ipAddress: options.ip,
       });
       const apres = await tx.miseAJourTerrain.findUniqueOrThrow({ where: { id: ligne.id }, include: INCLUDE });
@@ -594,7 +599,7 @@ export async function trancher(
     }
     const maj = await tx.miseAJourTerrain.updateMany({
       where: { id: ligne.id, statut: "A_VALIDER" },
-      data: { statut: "VALIDE", decideParId: user.id, decideLe: maintenant, motifDecision: motif, valeurOfficielleALaDecision: avant ?? "" },
+      data: { statut: "VALIDE", decideParId: user.id, decideLe: maintenant, motifDecision: motif, valeurOfficielleALaDecision: avant ?? "", ...(autoAdmin ? { autoValidationAdmin: true } : {}) },
     });
     if (maj.count !== 1) throw new ErreurTerrain("DECISION_CONCURRENTE", "Un autre responsable a tranché pendant votre décision. Rechargez la file.");
 
@@ -634,12 +639,12 @@ export async function trancher(
     });
     await logAuditTransactionnelle(tx, {
       userId: user.id, action: "VALIDATE", entityType: "MiseAJourTerrain", entityId: ligne.id,
-      before: { statut: "A_VALIDER" }, after: { statut: "VALIDE", champ, valeurProposee: ligne.valeurProposee, motif, ...(ecartInexplique ? { ecartConfirme: true, valeurAuMomentDeLaProposition: courant.valeurOfficielleAvant, valeurCouranteAvantDecision: avant } : {}) },
+      before: { statut: "A_VALIDER" }, after: { statut: "VALIDE", champ, valeurProposee: ligne.valeurProposee, motif, ...(ecartInexplique ? { ecartConfirme: true, valeurAuMomentDeLaProposition: courant.valeurOfficielleAvant, valeurCouranteAvantDecision: avant } : {}), ...marque },
       ipAddress: options.ip,
     });
     await logAuditTransactionnelle(tx, {
       userId: user.id, action: "UPDATE", entityType: ligne.entityType, entityId: cibleId,
-      before: { [champ]: avant }, after: { [champ]: ligne.valeurProposee, source: "releve_terrain_valide", miseAJourId: ligne.id },
+      before: { [champ]: avant }, after: { [champ]: ligne.valeurProposee, source: "releve_terrain_valide", miseAJourId: ligne.id, ...marqueAutoValidationAdmin(autoAdmin) },
       ipAddress: options.ip,
     });
     const apres = await tx.miseAJourTerrain.findUniqueOrThrow({ where: { id: ligne.id }, include: INCLUDE });

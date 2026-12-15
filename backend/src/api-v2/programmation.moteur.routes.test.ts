@@ -533,17 +533,17 @@ describe("cycle de vie : la frontiere DigitalRoad", () => {
 describe("separation des taches : parametres (AD-07)", () => {
   const admin = (id: string) => { h.compte = { id, role: "ADMIN", email: `${id}@essai.invalid` }; };
 
-  it("un ADMIN ne peut pas approuver la version qu'il a creee : 403 AUTO_VALIDATION, rien n'est approuve ni audite VALIDATE", async () => {
+  it("ADMIN super-utilisateur (decision du 15/12/2026) : il approuve la version qu'il a creee ; l'audit VALIDATE porte autoValidationAdmin", async () => {
+    // Jusqu'au 15/12/2026 : 403 AUTO_VALIDATION. L'approbation des parametres est reservee a l'ADMIN (garde de role) : la separation
+    // est levee de fait sur cette route ; elle reste dans `approbationPermise` pour tout autre role.
     admin("admin1");
     const c = await request(app).post("/parametres").send({ version: "prog-sod-1", valeurs: VALEURS_AMORCAGE_PROVISOIRES, motif: "essai" });
     expect(c.status).toBe(201);
     h.audit = [];
     const r = await request(app).post(`/parametres/${c.body.id}/approuver`);
-    expect(r.status).toBe(403);
-    expect(r.body.code).toBe("AUTO_VALIDATION");
-    expect(r.body.error).toMatch(/ne peut pas être validé par la personne qui l'a produit/);
-    expect(h.parametres.find((p) => p.id === c.body.id)!.approuveeLe).toBeNull();
-    expect(h.audit.filter((a) => a.action === "VALIDATE")).toEqual([]);
+    expect(r.status).toBe(200);
+    expect(h.parametres.find((p) => p.id === c.body.id)!.approuveeLe).not.toBeNull();
+    expect(h.audit.filter((a) => a.action === "VALIDATE")).toMatchObject([{ after: { autoValidationAdmin: true } }]);
   });
 
   it("un AUTRE ADMIN l'approuve : 200, audite VALIDATE", async () => {
@@ -622,13 +622,16 @@ describe("separation des taches : fiches (AD-07)", () => {
     expect(h.audit).toMatchObject([{ action: "UPDATE", entityType: "FicheIntervention", after: { statut: "APPROUVE" } }]);
   });
 
-  it("un ADMIN auteur n'echappe pas a la regle", async () => {
+  it("ADMIN super-utilisateur (decision du 15/12/2026) : auteur de toute la chaine, il approuve ; l'audit porte autoValidationAdmin", async () => {
+    // Jusqu'au 15/12/2026 : « un ADMIN auteur n'echappe pas a la regle » (403). Les GESTIONNAIRE restent refuses (tests ci-dessus).
     h.compte = { id: "adm", role: "ADMIN", email: "adm@essai.invalid" };
     const { scenario } = await simuler({ budgetGnf: "100000000000" });
     await request(app).post(`/simulations/${scenario.id}/fiches`).send({});
     const id = [...h.fiches.keys()][0];
     for (const v of ["PROPOSE", "ARBITRE"]) await request(app).post(`/fiches/${id}/statut`).send({ vers: v });
-    expect((await request(app).post(`/fiches/${id}/statut`).send({ vers: "APPROUVE" })).status).toBe(403);
+    h.audit = [];
+    expect((await request(app).post(`/fiches/${id}/statut`).send({ vers: "APPROUVE" })).status).toBe(201);
+    expect(h.audit).toMatchObject([{ action: "UPDATE", entityType: "FicheIntervention", after: { statut: "APPROUVE", autoValidationAdmin: true } }]);
   });
 
   it("les autres etapes ne sont pas gelees : le figeur propose et arbitre, et un recul motive reste possible", async () => {

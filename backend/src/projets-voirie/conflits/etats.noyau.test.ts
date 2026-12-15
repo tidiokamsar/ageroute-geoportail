@@ -1,3 +1,4 @@
+import { DEROGATION_AUTO_ADMIN } from "../../governance/super-admin";
 import { describe, expect, it } from "vitest";
 import {
   TRANSITIONS, decisionsEnVigueur, evaluerTransition, transitionsPossibles, verifierModificationDossier, verifierPropositionDecision, verifierResponsable,
@@ -156,17 +157,18 @@ describe("cloture : mention du recolement et separation des taches", () => {
     expect(avec.ok && avec.recolementMentionne).toBe(true);
   });
 
-  it("la personne qui a place le dossier en traitement decide ne le cloture pas : 409 SEPARATION_DES_TACHES", () => {
+  it("ADMIN super-utilisateur (15/12/2026) : celui qui a place le dossier en traitement decide le cloture, sans derogation ; marque et trace", () => {
+    // Jusqu'au 15/12/2026 : 409 SEPARATION_DES_TACHES sans derogation. La cloture etant reservee a l'ADMIN, la regle est levee de fait ;
+    // elle reste dans `verifierSeparationCloture` pour tout autre role (test « verifierSeparationCloture seul » ci-dessous).
     const v = cloture({ acteurId: "u-admin", proposeurClotureId: "u-admin" });
-    expect(v.ok).toBe(false);
-    if (!v.ok) { expect(v.status).toBe(409); expect(v.code).toBe("SEPARATION_DES_TACHES"); }
+    expect(v).toMatchObject({ ok: true, derogation: DEROGATION_AUTO_ADMIN, autoValidationAdmin: true });
   });
 
-  it("... sauf derogation motivee d'un ADMIN, qui est alors rendue pour etre tracee", () => {
+  it("... sa derogation motivee, s'il en donne une, est rendue pour etre tracee ; trop courte, le texte fixe la remplace", () => {
     const v = cloture({ acteurId: "u-admin", proposeurClotureId: "u-admin", derogation: "Seul administrateur disponible ce jour" });
     expect(v.ok && v.derogation).toBe("Seul administrateur disponible ce jour");
     const courte = cloture({ acteurId: "u-admin", proposeurClotureId: "u-admin", derogation: "urgent" });
-    expect(courte.ok).toBe(false);
+    expect(courte.ok && courte.derogation).toBe(DEROGATION_AUTO_ADMIN);
   });
 
   it("une personne differente cloture sans derogation (et aucune derogation n'est enregistree si elle en donne une inutilement)", () => {
@@ -194,10 +196,12 @@ describe("separation des taches des decisions", () => {
     }
   });
 
-  it("la meme personne sans derogation : 409 SEPARATION_DES_TACHES, pour toutes les options", () => {
+  it("la meme personne sans derogation : 409 SEPARATION_DES_TACHES, pour toutes les options (GESTIONNAIRE ; l'ADMIN en est exempte depuis le 15/12/2026)", () => {
     for (const option of ["PROTEGER", "ADAPTER_PROJET", "DEPLACER_RESEAU", "SANS_INTERVENTION", "A_ETUDIER"] as OptionDecision[]) {
       for (const nbHabilites of [1, 2, 5]) {
-        const v = verifierSeparationDecision({ ...base, option, acteurId: "u-prop", role: "ADMIN", nbHabilites });
+        expect(verifierSeparationDecision({ ...base, option, acteurId: "u-prop", role: "ADMIN", nbHabilites }), `ADMIN ${option} ${nbHabilites}`)
+          .toEqual({ ok: true, derogation: DEROGATION_AUTO_ADMIN, autoValidationAdmin: true });
+        const v = verifierSeparationDecision({ ...base, option, acteurId: "u-prop", role: "GESTIONNAIRE", nbHabilites });
         expect(v.ok, `${option} ${nbHabilites}`).toBe(false);
         if (!v.ok) { expect(v.status).toBe(409); expect(v.code).toBe("SEPARATION_DES_TACHES"); }
       }
@@ -206,7 +210,7 @@ describe("separation des taches des decisions", () => {
 
   it("DEPLACER_RESEAU, meme personne : derogation d'un ADMIN seulement, meme s'il n'y a qu'un compte habilite", () => {
     const motif = "Responsable absent, decision urgente";
-    expect(verifierSeparationDecision({ ...base, option: "DEPLACER_RESEAU", acteurId: "u-prop", role: "ADMIN", nbHabilites: 1, derogation: motif })).toEqual({ ok: true, derogation: motif });
+    expect(verifierSeparationDecision({ ...base, option: "DEPLACER_RESEAU", acteurId: "u-prop", role: "ADMIN", nbHabilites: 1, derogation: motif })).toEqual({ ok: true, derogation: motif, autoValidationAdmin: true });
     for (const nbHabilites of [1, 2]) {
       const v = verifierSeparationDecision({ ...base, option: "DEPLACER_RESEAU", acteurId: "u-prop", role: "GESTIONNAIRE", nbHabilites, derogation: motif });
       expect(v.ok).toBe(false);
@@ -217,11 +221,11 @@ describe("separation des taches des decisions", () => {
     const motif = "Seul compte habilite sur le projet";
     expect(verifierSeparationDecision({ ...base, option: "PROTEGER", acteurId: "u-prop", role: "GESTIONNAIRE", nbHabilites: 1, derogation: motif })).toEqual({ ok: true, derogation: motif });
     expect(verifierSeparationDecision({ ...base, option: "PROTEGER", acteurId: "u-prop", role: "GESTIONNAIRE", nbHabilites: 2, derogation: motif }).ok).toBe(false);
-    expect(verifierSeparationDecision({ ...base, option: "PROTEGER", acteurId: "u-prop", role: "ADMIN", nbHabilites: 2, derogation: motif })).toEqual({ ok: true, derogation: motif });
+    expect(verifierSeparationDecision({ ...base, option: "PROTEGER", acteurId: "u-prop", role: "ADMIN", nbHabilites: 2, derogation: motif })).toEqual({ ok: true, derogation: motif, autoValidationAdmin: true });
   });
 
-  it("une derogation trop courte ne vaut rien", () => {
-    expect(verifierSeparationDecision({ ...base, option: "PROTEGER", acteurId: "u-prop", role: "ADMIN", nbHabilites: 1, derogation: "urgent" }).ok).toBe(false);
+  it("une derogation trop courte ne vaut rien (GESTIONNAIRE)", () => {
+    expect(verifierSeparationDecision({ ...base, option: "PROTEGER", acteurId: "u-prop", role: "GESTIONNAIRE", nbHabilites: 1, derogation: "urgent" }).ok).toBe(false);
   });
 });
 

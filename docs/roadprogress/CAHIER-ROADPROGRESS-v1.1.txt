@@ -1,0 +1,91 @@
+AGEROUTE ROAD
+ROADPROGRESS VISUALIZER
+Cahier des charges fonctionnel et technique — Version 1.0
+1. Vision et objet
+RoadProgress Visualizer est un module du Géoportail AGEROUTE consacré à la visualisation géographique, spatiale et temporelle de l’évolution des travaux routiers. Il réunit une carte interactive et un mode présentation dans une seule expérience. Il ne constitue ni un centre de supervision, ni un outil de contrôle de gestion, ni un ERP de chantier.
+2. Objectifs
+Visualiser le tracé d’un projet, ses axes, sections PK et ouvrages ; comprendre quelles activités sont documentées à chaque endroit ; consulter les photos, vidéos, plans et observations ; comparer plusieurs dates ; reconstituer l’évolution du chantier sur la carte ; présenter ces mêmes vues sur grand écran sans refaire manuellement les supports.
+3. Principes directeurs
+La carte est l’interface principale. Explorer et Présenter utilisent les mêmes données, droits, filtres, date et sélection. Une section de travaux est distincte d’un tronçon routier et d’une portion homogène. Une section peut contenir plusieurs activités. Une photo illustre un état mais ne prouve pas à elle seule une quantité ou une conformité. Les données manquantes ne sont jamais inventées.
+4. Périmètre et exclusions
+Inclus : carte, sections PK, activités, ouvrages, médias géolocalisés, chronologie, comparaison avant/après, mode présentation, scènes enregistrées et exports cartographiques illustrés. Exclus : marchés, contrats, décomptes, paiements, attachements, ordres de service, approbations contractuelles et contrôle budgétaire. Ces fonctions restent dans les systèmes métiers, notamment DigitalRoad.
+5. Utilisateurs et droits
+Direction et hiérarchie : consultation et présentation. Directions techniques : exploration détaillée et préparation de scènes. Ingénieurs/contrôleurs : consultation des constats et médias selon leurs droits. Administrateurs SIG : configuration des couches et styles. Les droits existants, y compris les restrictions territoriales et par projet, s’appliquent également au mode présentation et aux exports.
+6. Expérience unifiée Explorer / Présenter
+Explorer : carte dominante, liste/recherche de projets, filtres, couches, fiche latérale, galerie et chronologie. Présenter : plein écran, carte dominante, panneaux rétractables, légendes lisibles à distance, médias en grand format et navigation par scènes. Le passage de l’un à l’autre conserve le projet, le zoom, la date, les couches et l’objet sélectionné.
+7. Carte interactive
+Afficher le tracé du projet, axes, sections, PK, ouvrages et couches autorisées. Permettre zoom vers projet/axe/section/PK/ouvrage, sélection par clic, recherche PK, légende dynamique, échelle, nord, coordonnées, transparence, ordre et visibilité des couches. Prévoir fonds plan, satellite, orthophoto et relief si disponibles et licenciés. Conserver Leaflet à court terme ; évaluer MapLibre uniquement sur benchmark.
+8. Sections de travaux et PK
+Une section de travaux est une portion d’un axe associée à un projet, définie par PK début/fin, géométrie, longueur, source et méthode de localisation. Gérer PK manquants, discontinus, réinitialisés ou corrigés. Ne jamais fabriquer un PK à partir d’une distance géométrique sans règle métier approuvée. Conserver les versions du tracé et l’historique.
+9. Activités et états visuels
+Une section peut avoir plusieurs activités simultanées ou successives : débroussaillage, décapage, terrassement, remblai, couche de forme, fondation, base, imprégnation, revêtement, assainissement, signalisation et équipements. Chaque activité porte un état visuel, dates, source et statut de validation. Ne pas écraser plusieurs activités dans une couleur unique. Tout pourcentage affiché doit exposer sa méthode et sa provenance.
+10. Ouvrages
+Ponts, dalots, échangeurs, caniveaux et autres ouvrages sont représentés selon leur géométrie. Une fiche ouvre phases, plans, photos, vidéos et observations datées. Les phases sont configurables selon le type d’ouvrage ; ne pas imposer une séquence inadaptée.
+11. Médias et documents
+Associer les médias, lorsque disponibles, au projet, axe, section, PK, ouvrage, activité, auteur, mission, date de capture, date de dépôt, coordonnées et précision. Prévoir galerie, filtres, vidéo, aperçu, miniatures, chargement progressif, streaming et téléchargement selon droits. Distinguer date de capture et dépôt. Conserver l’original ; contrôler MIME, taille, antivirus et accès.
+12. Comparaison avant/après
+Modes côte à côte, curseur de séparation, galerie chronologique et comparaison de deux dates sur carte. Comparer des prises de vue proches en position et orientation lorsque possible. Signaler les écarts de date, position, orientation et qualité. Ne pas prétendre à une mesure métrique si les images ne sont pas calibrées ou alignées.
+13. Chronologie cartographique
+Curseur temporel avec date ou période, lecture/pause/vitesse/précédent/suivant. Filtrer carte, activités, ouvrages et médias. Distinguer date d’observation, capture, saisie, validation et période de validité. Les périodes sans données restent vides et signalées ; aucune interpolation fictive.
+14. Mode présentation
+Plein écran 16:9 et 4K, carte dominante, commandes discrètes, navigation clavier/souris/télécommande/tablette, séquence manuelle ou guidée, pause/reprise, médias grand format, légende, date de référence et fraîcheur des données. Le mode présentation applique les mêmes permissions qu’Explorer.
+15. Scènes et préparation de réunion
+Créer des scènes enregistrées : vue nationale, régionale, projet, axe, section, ouvrage, comparaison. Chaque scène conserve titre, ordre, zoom, couches, date, objet sélectionné, média et commentaire. Une présentation figée conserve les identifiants et versions des sources pour être reproductible.
+16. Exports
+Exporter carte haute résolution avec titre, légende, échelle, nord, source et date ; planches par projet/axe/section ; album indexé par date et PK ; rapport PDF illustré ; séquence PDF/PPTX si l’outillage est testé. Exclure les données non autorisées. Mentionner date de génération, date de référence et limites.
+17. Réutilisation du dépôt
+Réutiliser projets/chantiers, tronçons, axes, ouvrages, inspections, missions, médias, observations, historiques et tâches existants. Auditer schéma Prisma, migrations et branches avant toute modification. Ne pas dupliquer projets, médias, ouvrages ou référentiels. Les portions homogènes restent distinctes des sections de travaux. DigitalRoad reste source des données contractuelles/financières.
+18. Provenance et statuts
+Chaque information affichée doit conserver système source, identifiant, auteur/organisme, date, méthode, statut et version. Distinguer Déclaré, Constaté, Vérifié et Validé selon les termes réellement utilisés dans le dépôt. Le module est principalement en lecture sur les systèmes sources.
+19. Architecture technique
+Conserver React/TypeScript, Express, PostgreSQL/PostGIS, Prisma et le moteur cartographique actuel sous réserve d’audit. API de lecture spécialisées, requêtes spatiales/temporelles indexées, pagination et agrégats mesurés. Médias protégés, URL temporaires, miniatures et transcodages asynchrones. Exports lourds en tâche de fond.
+20. Sécurité
+Appliquer permissions utilisateur/projet/territoire. Pas d’URL publique permanente pour les médias privés. Journaliser exports et accès sensibles. Valider fichiers et entrées. Les données concessionnaires et plans sensibles conservent leurs restrictions. Aucun contournement de droits en plein écran.
+21. Performance et ergonomie
+Chargement progressif, simplification géométrique, clustering, tuiles si justifiées, lazy loading, cache contrôlé et gestion des erreurs réseau. Tester en 1920x1080 et 3840x2160, navigateur moderne et tablette. Typographie lisible à distance, contraste, clavier et responsive.
+22. Qualité et cas limites
+Tester PK absents/incohérents, géométries invalides, tracés révisés, chevauchements, médias sans GPS/date, doublons, ouvrage sans géométrie, réseau lent, vidéo absente, droits révoqués et historique incomplet. Afficher Non renseigné, Localisation approximative ou Historique incomplet plutôt que d’inventer.
+23. Indicateurs visuels
+Indicateurs facultatifs et secondaires : longueur documentée par activité, sections documentées, ouvrages illustrés, médias par période. Ne pas calculer un avancement global pondéré sans méthode approuvée. Ne pas confondre avancement physique, financier et couverture documentaire.
+24. Tests d’acceptation
+Ouvrir un projet et afficher axes/sections/ouvrages ; sélectionner par clic et PK ; afficher plusieurs activités par section ; filtrer date/activité/statut ; ouvrir photo et métadonnées ; lire vidéo protégée ; comparer deux médias ; parcourir chronologie avec trous de données ; passer Explorer/Présenter sans perte de contexte ; piloter scènes au clavier ; figer une présentation ; exporter une planche ; vérifier droits et absence d’écriture contractuelle.
+25. Lots de réalisation
+Lot 0 audit branches, modules, schéma et données. Lot 1 modèle sections/PK/activités/provenance si nécessaire. Lot 2 carte et fiches. Lot 3 médias et comparaisons. Lot 4 chronologie. Lot 5 mode présentation et scènes. Lot 6 exports. Lot 7 performance, sécurité, recette et documentation.
+26. Critères de réussite
+Un utilisateur ouvre un projet, comprend son tracé, sélectionne une section ou un ouvrage, consulte activités et preuves, compare deux périodes, parcourt l’évolution documentée et présente le même contenu sur grand écran sans ressaisie. Sources, dates, limites et droits restent visibles.
+27. Livrables
+Dictionnaire de données, migrations réversibles, API documentées, interfaces Explorer/Présenter, composants cartographiques, galerie médias, moteur temporel, export, tests automatisés/manuels, captures, documentation d’exploitation et guide utilisateur.
+28. Décisions à ne pas présumer
+Ne pas inventer format PK, règles de segmentation, calcul d’avancement, nomenclature d’activités, source géométrique, droits de publication ou API DigitalRoad. Documenter options, impacts et recommandation sans bloquer les lots indépendants.
+29. Conclusion
+RoadProgress Visualizer donne une représentation claire, géographique et datée de l’évolution documentée des projets routiers. Sa valeur est la continuité entre carte, PK, ouvrages, activités et médias, avec une expérience unique d’exploration et de présentation.
+COMPLÉMENT D’ARCHITECTURE — VERSION 1.1
+Intégration avec les modules Voirie urbaine, Travaux et Réseaux concessionnaires
+30. Décision d’architecture et principe de non-duplication
+RoadProgress Visualizer n’est pas un nouveau module de gestion des travaux. Il constitue une expérience transversale de consultation cartographique et temporelle du Géoportail AGEROUTE. Il réutilise les données, objets métier, géométries, médias, droits et historiques déjà gérés par les modules existants, dans la limite de leurs capacités réellement disponibles et vérifiées.
+Avant toute création de table, API, formulaire ou écran, l’équipe doit établir une matrice d’existant : fonction, module source, entité/table/API, état (opérationnel, partiel, prévu, absent), tests disponibles et limites. Une fonctionnalité déjà assurée par le module Travaux ou Voirie urbaine ne doit pas être recréée dans RoadProgress Visualizer.
+31. Responsabilités fonctionnelles des modules
+Géoportail / référentiel géospatial : porte les références géographiques communes et les objets spatiaux autorisés (routes, tronçons, axes, PK, ouvrages, emprises, couches et métadonnées de localisation).
+Module Travaux : reste le point de gestion métier des opérations et interventions qui y sont effectivement prises en charge : projets/chantiers, travaux, activités, ouvrages concernés, états, observations, pièces et historique. La liste exacte des fonctions et leur statut doivent être confirmés par l’audit du code ; cette spécification ne présume pas que toutes sont déjà opérationnelles.
+Module Voirie urbaine : conserve la représentation et les informations propres à la voirie urbaine et aux réseaux concessionnaires qui y sont rattachés, selon le périmètre réellement implémenté. Il fournit au visualiseur les couches autorisées pour contextualiser un projet dans son environnement urbain.
+Module Réseaux concessionnaires et conflits d’emprise : lorsqu’il est présent comme module distinct, il demeure responsable de l’import/qualification des données de réseaux, de leur provenance, de la détection et de la qualification des conflits, des dossiers de coordination et du récolement. La simple superposition cartographique dans le visualiseur ne doit pas reproduire ce workflow.
+RoadProgress Visualizer : consomme ces informations pour montrer où, quoi, quand et avec quelles pièces visuelles un travail est documenté. Il ne devient ni le registre métier principal des travaux, ni le gestionnaire des réseaux, ni le système contractuel.
+32. Matrice des responsabilités et des échanges
+Objet ou information | Source métier de référence | Usage dans le visualiseurProjet / chantier | Module Travaux ou module projet existant, à confirmer | Recherche, sélection et contexteRoute / tronçon / axe / PK | Référentiel géospatial du Géoportail | Localisation et repérageSection de travaux | Module Travaux si l’entité existe ; sinon extension proposée après audit | Segmentation cartographique du projetActivités et état documenté | Module Travaux | Symbolisation et filtresOuvrages | Référentiel ouvrages / module Travaux selon la nature de l’objet | Consultation et mise en contexteRéseaux concessionnaires | Voirie urbaine / module Réseaux selon l’architecture existante | Couches contextuelles activablesConflits et récolement | Module Réseaux concessionnaires si distinct | Affichage du statut autorisé, sans workflow parallèlePhotos, vidéos, plans, observations | Module source qui les collecte ou les stocke | Galerie, comparaison et chronologieMarchés, contrats, décomptes, paiements | DigitalRoad | Référence ou lien contextuel autorisé uniquement
+33. Contrats d’intégration et règles de cohérence
+Privilégier les API et services internes documentés plutôt que les accès directs aux tables d’un autre module. Les contrats d’échange doivent préciser identifiant stable, géométrie ou référence spatiale, dates métier, provenance, statut de validation, niveau de confidentialité, pagination, filtres et règles d’autorisation.
+Ne pas copier les données métier dans une base parallèle. Si un cache de lecture est indispensable pour la performance cartographique, il doit être explicitement identifié comme projection technique, traçable, actualisable et non modifiable comme source de vérité.
+Le visualiseur doit respecter les droits du module source, y compris les droits par projet, territoire, concessionnaire, type de réseau et niveau de confidentialité. Les médias et couches sensibles ne doivent jamais devenir visibles par le seul fait qu’ils sont affichés en mode Présenter ou exportés.
+34. Distinctions de données obligatoires
+Ne pas confondre : tronçon du référentiel routier ; portion homogène décrivant un état de route ; section de travaux rattachée à un projet ; activité réalisée ou documentée sur cette section ; ouvrage ponctuel ou linéaire ; réseau concessionnaire ; conflit d’emprise.
+Une section de travaux peut comporter plusieurs activités simultanées ou successives. Le visualiseur doit permettre leur lecture séparée. Les états déclarés, observés, contrôlés et validés doivent rester distincts. Une photographie constitue une illustration/contextualisation, pas une preuve autonome de quantité exécutée, de conformité ou de paiement.
+Les dates de prise de vue/observation, de transmission, d’enregistrement et de validation doivent être conservées séparément lorsqu’elles existent. Aucun PK, kilométrage, état, date ou pourcentage ne doit être extrapolé sans règle métier documentée et approuvée.
+35. Parcours utilisateur unifié
+Depuis la fiche d’un projet ou chantier, l’utilisateur ouvre la carte d’évolution. Le visualiseur charge le tracé et les sections disponibles, puis permet d’activer les couches de voirie urbaine et de réseaux selon les droits. La sélection d’une section affiche les activités et médias provenant du module source. La sélection d’un réseau ou d’un conflit ouvre la fiche autorisée du module propriétaire, sans créer une deuxième fiche de gestion.
+Les modes Explorer et Présenter utilisent le même contexte, les mêmes données et les mêmes contrôles d’accès. Le mode Présenter est une mise en scène de consultation, pas un contournement des permissions ni un espace de modification métier.
+36. Lot 0 renforcé — audit préalable obligatoire
+L’audit doit examiner les menus, routes frontend, composants cartographiques, contrôleurs/services API, modèles Prisma, migrations, permissions, stockage média et tests des modules Travaux, Voirie urbaine, réseaux concessionnaires, projets/chantiers, tronçons, ouvrages, observations et médias.
+Le rapport doit livrer : (1) inventaire des fonctions existantes ; (2) cartographie des entités et relations ; (3) endpoints réutilisables ; (4) droits et règles de confidentialité ; (5) données réelles et qualité ; (6) écarts entre documentation, code, tests et production ; (7) recommandations de réutilisation ; (8) liste strictement limitée des extensions nécessaires.
+Aucune migration ni nouvelle table ne doit être créée avant validation de ce rapport d’audit. Aucun déploiement en production n’est autorisé dans le cadre de ce lot.
+37. Critères d’acceptation complémentaires
+Un même projet doit pouvoir être visualisé avec ses sections et activités issues du module Travaux, puis contextualisé par activation des couches Voirie urbaine et réseaux autorisées. Les objets sélectionnés doivent ouvrir leur fiche métier source ou une fiche de consultation clairement identifiée. Aucun doublon de projet, tronçon, ouvrage, réseau, média ou conflit ne doit être créé. Les droits et la confidentialité doivent rester identiques en mode Explorer, en mode Présenter et à l’export.

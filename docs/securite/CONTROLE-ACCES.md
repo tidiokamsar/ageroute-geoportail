@@ -19,7 +19,7 @@ Question posée : le serveur vérifie-t-il lui-même qui peut lire et écrire qu
 | Module | `middleware/module-access.middleware.ts`, `lib/access.ts` | l'utilisateur a la clé de module de la route. ADMIN n'est jamais restreint ; liste vide = aucun module | **oui** |
 | Territoire (A10) | `middleware/territoire.middleware.ts`, `territoire/*` | un compte rattaché à une ou plusieurs régions (`perimetres_comptes`) n'agit que sur ce dont la région est dans son périmètre ; **région inconnue = hors périmètre** ; ADMIN et compte sans rattachement = **national** | **oui** |
 | Affectation | handlers (`perimetre()` des missions, `perimetreDefauts`, `perimetreObservations`) | un agent voit ce qui le concerne (ses relevés, ses missions) | oui |
-| Délégation de validation | `governance/*` | qui peut valider un domaine, jamais l'auteur | oui |
+| Délégation de validation | `governance/*` | qui peut valider un domaine, jamais l'auteur ; **depuis le 15/12/2026, un ADMIN n'est ni restreint par la délégation ni par la séparation des tâches** (§4.3) | oui |
 
 Conséquence à garder en tête : **tant qu'aucun compte n'a de périmètre en base (D-11), le contrôle territorial ne restreint personne**. `GET /api/v2/perimetres` donne le nombre de comptes encore nationaux par défaut. Tout ce que ce chantier a corrigé est sans effet pour un compte national : c'est vérifié (non-régression du banc, §4).
 
@@ -56,6 +56,19 @@ Règle appliquée partout, la même que pour les écritures déjà couvertes : u
 **Oracle d'existence (relecture D9, point 5).** `requireTerritoireMasque` laissait passer une ressource inexistante : sur les routes qui valident leur corps avant de chercher la ressource, un compte régional recevait 404 pour un OT d'une autre région et 400 pour un identifiant inconnu. Une ressource inexistante répond maintenant, pour un compte régional, le même 404 (statut et corps) qu'une ressource d'une autre région ; un compte national passe sans lecture. Même règle pour l'INSPECTEUR face à un OT qui n'est ni assigné ni créé par lui (404 identique à l'OT inconnu, au lieu de 403). Les missions n'ont pas d'oracle : le corps est validé avant la recherche (400 uniforme) et la recherche applique le périmètre dans le `where` (404 identique). Prouvé par statut ET corps, octet pour octet : `controle-acces.test.ts` et le banc `controle-acces.integration.mts`.
 
 Tests existants modifiés, et pourquoi : `territoire.integration.mts` attendait **403** `HORS_PERIMETRE` / `REGION_INCONNUE` pour la conversion d'un OT hors périmètre ; elle répond maintenant **404** (l'OT est introuvable pour ce compte, la garde 403 reste en défense en profondeur). Cinq fichiers de tests de routes (`missions`, `programmation`, `programmation.moteur`, `programmation.ppe`, `observations.appariement`) déclarent maintenant **le compte national** (même formule que leurs voisins `observations.routes.test.ts` et `defauts.routes.test.ts`), parce que leur sujet est ailleurs et que le contrôle est éprouvé par `securite/controle-acces.test.ts`. Aucune assertion n'a été retirée ni affaiblie.
+
+### 4.3 Décision du 15/12/2026 : ADMIN super-utilisateur
+
+Décision de l'utilisateur (registres `docs/terrain/DECISIONS-RELEVE-ET-VISION.md` et `docs/projets-voirie/DECISIONS-DSI.md` section 9) : « En tant qu'ADMIN on doit avoir tous les droits et valider tout. La règle s'applique aux autres comptes, pas à ADMIN. »
+
+- **Prédicat unique** : `estSuperAdmin(role)` (`backend/src/governance/super-admin.ts`). Les règles de séparation des tâches centrales l'appliquent elles-mêmes (`validationPermise`, `approbationPermise`, `verifierSeparation` des projets de voirie, `verdictDecision` des mises à jour de terrain) et rendent le marqueur `autoValidationAdmin: true` quand un ADMIN tranche sa propre production ; les règles isolées (inspection, registre d'anomalies, correspondances, règle de conflit, règle de rapprochement, document de projet, dérogation d'export, auto-désignation d'une délégation) appellent le même prédicat.
+- **Délégation** : un ADMIN n'est jamais refusé `HORS_DELEGATION`.
+- **Base** : les contraintes de séparation qui ne connaissent pas le rôle (`mut_separation`, `dpv_separation_validation`, `dxpv_separation`, `rrs_bareme_separation`, `rrs_auteur_approbateur`, `correspondance_pas_d_auto_confirmation`) admettent une ligne marquée `"autoValidationAdmin" = true` ; un déclencheur refuse ce marqueur si le décideur n'est pas un compte ADMIN (migration `20261216100000_admin_super_utilisateur`). `cpd_separation` et `rpv_separation` sont inchangées : la dérogation qu'elles exigent reçoit, pour un ADMIN, un texte fixe qui le dit.
+- **Accès** : un ADMIN n'a déjà aucune restriction de module (`modulesAutorisesDe` rend `null`) ni de territoire (périmètre national, quelles que soient les lignes de `perimetres_comptes`) ; c'est désormais prouvé par test, serveur et interface.
+- **Inchangé pour GESTIONNAIRE, INSPECTEUR, LECTEUR** : mêmes refus, mêmes codes, mêmes statuts HTTP.
+- **Inchangé pour tous, ADMIN compris** : audit de toute écriture (le marqueur `autoValidationAdmin: true` y figure), suppression logique seulement, migrations versionnées, contrôles de cohérence (transitions, compare-et-échange, justifications minimales, valeurs).
+
+Inventaire des règles levées, avant et après : `docs/reports/ADMIN-SUPER-UTILISATEUR-RAPPORT.md`.
 
 ### 4.2 Non corrigés (VOULU ou DÉCISION)
 

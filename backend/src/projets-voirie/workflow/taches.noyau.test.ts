@@ -1,3 +1,4 @@
+import { DEROGATION_AUTO_ADMIN } from "../../governance/super-admin";
 import { describe, expect, it } from "vitest";
 import {
   STATUTS_TACHE, TRANSITIONS_TACHE, evaluerTransitionTache, responsableHabilite, transitionsTachePossibles, type EntreeTransitionTache, type StatutTache,
@@ -82,9 +83,16 @@ describe("valider une tache : separation des taches (noyau commun avec RC-3)", (
   });
 
   it("derogation motivee d'un ADMIN : accordee et tracee ; d'un GESTIONNAIRE : refusee", () => {
-    expect(valider({ acteurId: "resp", role: "ADMIN", derogation: "pas d'autre validateur disponible" })).toMatchObject({ ok: true, derogation: "pas d'autre validateur disponible" });
+    expect(valider({ acteurId: "resp", role: "ADMIN", derogation: "pas d'autre validateur disponible" })).toMatchObject({ ok: true, derogation: "pas d'autre validateur disponible", autoValidationAdmin: true });
     expect(valider({ acteurId: "resp", role: "GESTIONNAIRE", derogation: "pas d'autre validateur disponible" })).toMatchObject({ ok: false, code: "SEPARATION_DES_TACHES" });
-    expect(valider({ acteurId: "resp", role: "ADMIN", derogation: "court" })).toMatchObject({ ok: false, code: "SEPARATION_DES_TACHES" });
+    expect(valider({ acteurId: "resp", role: "GESTIONNAIRE", derogation: "court" })).toMatchObject({ ok: false, code: "SEPARATION_DES_TACHES" });
+  });
+
+  it("ADMIN super-utilisateur (decision du 15/12/2026) : responsable ou soumetteur, il valide sans derogation ; marque, texte fixe", () => {
+    // Jusqu'au 15/12/2026 : une derogation trop courte (ou absente) d'un ADMIN etait refusee.
+    expect(valider({ acteurId: "resp", role: "ADMIN", derogation: "court" })).toMatchObject({ ok: true, derogation: DEROGATION_AUTO_ADMIN, autoValidationAdmin: true });
+    expect(valider({ acteurId: "resp", role: "ADMIN" })).toMatchObject({ ok: true, derogation: DEROGATION_AUTO_ADMIN, autoValidationAdmin: true });
+    expect(valider({ aValiderParId: "chef", role: "ADMIN" })).toMatchObject({ ok: true, autoValidationAdmin: true });
   });
 });
 

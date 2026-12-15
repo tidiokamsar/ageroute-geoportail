@@ -219,8 +219,8 @@ describe("PATCH /api/v2/programmation/:id", () => {
     expect([refus.status, refus.body.code]).toEqual([403, "AUTO_VALIDATION"]);
     expect(refus.body.error).toMatch(/a modifié le contenu de cette prévision/);
     expect(h.lignes[0].statut).toBe("PROPOSE");
-    // le createur reste exclu, et un compte etranger a la saisie ET aux modifications retient
-    h.compte = { id: "u1", role: "ADMIN" };
+    // le createur GESTIONNAIRE reste exclu, et un compte etranger a la saisie ET aux modifications retient
+    h.compte = { id: "u1", role: "GESTIONNAIRE" };
     expect((await request(app).patch("/p1").send({ statut: "RETENU" })).status).toBe(403);
     h.compte = { id: "u3", role: "GESTIONNAIRE" };
     expect((await request(app).patch("/p1").send({ statut: "RETENU" })).status).toBe(200);
@@ -274,11 +274,30 @@ describe("PATCH /api/v2/programmation/:id", () => {
     expect(h.audite).toEqual([]);
   });
 
-  it("AD-07 : un ADMIN auteur n'echappe pas a la regle ; un ADMIN etranger retient", async () => {
-    h.compte = { id: "u1", role: "ADMIN" };
+  it("ADMIN super-utilisateur (decision du 15/12/2026) : l'ADMIN auteur retient sa propre prevision, l'audit porte autoValidationAdmin ; un GESTIONNAIRE auteur reste refuse", async () => {
+    // Jusqu'au 15/12/2026 : « un ADMIN auteur n'echappe pas a la regle » (403).
+    h.compte = { id: "u1", role: "GESTIONNAIRE" };
     expect((await request(app).patch("/p1").send({ statut: "RETENU" })).status).toBe(403);
+    h.compte = { id: "u1", role: "ADMIN" };
+    expect((await request(app).patch("/p1").send({ statut: "RETENU" })).status).toBe(200);
+    expect(JSON.stringify(h.audite.at(-1))).toContain("\"autoValidationAdmin\":true");
+  });
+
+  it("un ADMIN etranger retient, sans marqueur d'auto-validation", async () => {
     h.compte = { id: "admin2", role: "ADMIN" };
     expect((await request(app).patch("/p1").send({ statut: "RETENU" })).status).toBe(200);
+    expect(JSON.stringify(h.audite.at(-1))).not.toContain("autoValidationAdmin");
+  });
+
+  it("ADMIN super-utilisateur : modifier ET retenir d'un seul geste lui est permis (marque) ; un GESTIONNAIRE reste refuse en 422", async () => {
+    h.compte = { id: "u2", role: "GESTIONNAIRE" };
+    const g = await request(app).patch("/p1").send({ montantPrevuGnf: "7", statut: "RETENU" });
+    expect([g.status, g.body.code]).toEqual([422, "MODIFICATION_ET_APPROBATION"]);
+    h.compte = { id: "u9", role: "ADMIN" };
+    const a = await request(app).patch("/p1").send({ montantPrevuGnf: "7", statut: "RETENU" });
+    expect(a.status).toBe(200);
+    expect(h.lignes[0]).toMatchObject({ statut: "RETENU", montantPrevuGnf: 7n });
+    expect(JSON.stringify(h.audite.at(-1))).toContain("\"autoValidationAdmin\":true");
   });
 
   it("AD-07 : l'auteur garde la main sur sa proposition (montant, report, annulation) : seul RETENU est un arbitrage", async () => {

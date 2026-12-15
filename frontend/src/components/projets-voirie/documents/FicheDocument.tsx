@@ -42,7 +42,7 @@ export const FicheDocument = forwardRef<HTMLHeadingElement, {
       {q.isError && <EtatErreur erreur={classerErreurDocuments(q.error)} sujet="Document" onReessayer={() => void q.refetch()} enCours={q.isFetching} />}
       {q.isSuccess && d && (() => {
         const fiche = q.data;
-        const { proposees, ecartees } = peutEcrire ? transitionsPourCompte(d, compteId) : { proposees: [], ecartees: [] };
+        const { proposees, ecartees } = peutEcrire ? transitionsPourCompte(d, compteId, role) : { proposees: [], ecartees: [] };
         const retrait = peutEcrire ? peutRetirerDocument(d, role) : { possible: false, raison: null };
         const geste = gestePiece(d);
         return (

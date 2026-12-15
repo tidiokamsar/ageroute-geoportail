@@ -11,6 +11,7 @@
  * Les memes regles sont tenues en base par des contraintes (migration 20261026410000) : celles-ci donnent un
  * message clair avant l'ecriture, celles-la empechent un acces direct de les contourner.
  */
+import { estSuperAdmin } from "../governance/super-admin";
 import { createHash } from "node:crypto";
 
 export const TYPES_OBJET = ["TRONCON", "PORTION", "OUVRAGE", "DEFAUT"] as const;
@@ -72,12 +73,17 @@ export interface LigneEtat {
   methode: string;
 }
 
-export function verifierConfirmation(l: LigneEtat, reviseurId: string, motif: string | null | undefined): Verdict {
+/**
+ * `reviseurRole` : un ADMIN confirme sa propre proposition (decision du 15/12/2026, governance/super-admin.ts) ; le verdict le dit
+ * (`autoValidationAdmin`), la ligne et l'audit le portent. Absent : la regle est entiere.
+ */
+export function verifierConfirmation(l: LigneEtat, reviseurId: string, motif: string | null | undefined, reviseurRole?: string): Verdict & { autoValidationAdmin?: true } {
   if (l.versionFermeture !== null) return refus("CORRESPONDANCE_FERMEE", "Cette correspondance est fermee : elle ne se confirme plus (corrigez ou proposez-en une nouvelle).", 409);
   if (l.statut === "CONFIRMEE") return refus("DEJA_CONFIRMEE", "Cette correspondance est deja confirmee.", 409);
-  if (l.proposeParId === reviseurId) return refus("AUTO_CONFIRMATION", "On ne confirme pas sa propre proposition : la confirmation est la decision d'une seconde personne.", 403);
+  const propre = l.proposeParId === reviseurId;
+  if (propre && !estSuperAdmin(reviseurRole)) return refus("AUTO_CONFIRMATION", "On ne confirme pas sa propre proposition : la confirmation est la decision d'une seconde personne.", 403);
   if (typeof motif !== "string" || motif.trim() === "") return refus("MOTIF_REQUIS", "La confirmation porte son motif.");
-  return { ok: true };
+  return propre ? { ok: true, autoValidationAdmin: true } : { ok: true };
 }
 
 export interface LigneExport {

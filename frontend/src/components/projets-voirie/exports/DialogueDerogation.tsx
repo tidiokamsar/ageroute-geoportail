@@ -1,4 +1,5 @@
 /* eslint-disable jsx-a11y/no-noninteractive-tabindex -- zone de defilement focusable au clavier (WCAG 2.1.1, regle axe scrollable-region-focusable) */
+import { estSuperAdmin } from "../../../lib/superAdmin";
 import { useId, useMemo, useState } from "react";
 import { Input } from "../../ui/Input";
 import { CadreDialogue, CHAMP_TEXTE, Compteur, LIBELLE_CHAMP, useEnvoiDialogue } from "../CadreDialogue";
@@ -18,9 +19,11 @@ import type { CorpsDerogation } from "../../../lib/projetsVoirieExportsApi";
 
 export interface JeuDerogation { id: string; nomFichier: string; role: RoleJeu; version: number; statut: string; confidentialite: Confidentialite }
 
-export function DialogueDerogation({ jeux, compteId, enLigne, onFermer, onValider }: {
-  jeux: readonly JeuDerogation[]; compteId: string | undefined; enLigne: boolean; onFermer: () => void; onValider: (c: CorpsDerogation) => Promise<unknown>;
+export function DialogueDerogation({ jeux, compteId, compteRole, enLigne, onFermer, onValider }: {
+  jeux: readonly JeuDerogation[]; compteId: string | undefined; compteRole?: string; enLigne: boolean; onFermer: () => void; onValider: (c: CorpsDerogation) => Promise<unknown>;
 }) {
+  // ADMIN super-utilisateur (decision du 15/12/2026, lib/superAdmin.ts) : il peut se choisir comme beneficiaire ; c'est trace.
+  const superAdmin = estSuperAdmin(compteRole);
   const id = useId();
   const comptes = useComptesBeneficiaires(true);
   const [choisis, setChoisis] = useState<string[]>([]);
@@ -31,19 +34,21 @@ export function DialogueDerogation({ jeux, compteId, enLigne, onFermer, onValide
   const { enCours, erreur, envoyer } = useEnvoiDialogue(onFermer, classerErreurExports);
   const eligibles = jeux.filter(jeuDerogeable);
   const dureeH = /^\d{1,3}$/.test(duree.trim()) ? Number(duree.trim()) : null;
-  const erreurs = verifierSaisieDerogation({ jeuxIds: choisis, beneficiaireId, justification, dureeHeures: dureeH }, compteId);
+  const erreurs = verifierSaisieDerogation({ jeuxIds: choisis, beneficiaireId, justification, dureeHeures: dureeH }, compteId, compteRole);
   const candidats = useMemo(() => {
-    const tous = beneficiairesProposables(comptes.data ?? [], compteId);
+    const tous = beneficiairesProposables(comptes.data ?? [], compteId, compteRole);
     const ids = new Set(filtrerComptes(tous.map((x) => ({ id: x.compte.id, nom: x.compte.nom, email: x.compte.email, modules: x.compte.modules })), recherche).map((c) => c.id));
     return tous.filter((x) => ids.has(x.compte.id));
-  }, [comptes.data, compteId, recherche]);
+  }, [comptes.data, compteId, compteRole, recherche]);
 
   return (
     <CadreDialogue
       titre="Accorder une dérogation de confidentialité"
       description={<>
-        <p>Une dérogation permet à <strong>une autre personne</strong>, nommément, d&apos;exporter une seule fois le tracé GeoJSON de jeux confidentiels de ce projet. Elle est consignée (vous, le bénéficiaire, la justification, les jeux) et expire d&apos;elle-même.</p>
-        <p>Séparation des tâches : vous ne pouvez pas vous choisir comme bénéficiaire.</p>
+        <p>Une dérogation permet à <strong>{superAdmin ? "une personne" : "une autre personne"}</strong>, nommément, d&apos;exporter une seule fois le tracé GeoJSON de jeux confidentiels de ce projet. Elle est consignée (vous, le bénéficiaire, la justification, les jeux) et expire d&apos;elle-même.</p>
+        <p>{superAdmin
+          ? "Administrateur, vous pouvez vous choisir comme bénéficiaire : la dérogation est alors tracée comme une auto-validation d'administrateur."
+          : "Séparation des tâches : vous ne pouvez pas vous choisir comme bénéficiaire."}</p>
       </>}
       enCours={enCours} erreur={erreur} peutValider={erreurs.length === 0} aide={erreurs} libelleValider="Accorder la dérogation" libelleEnCours="Enregistrement…"
       onFermer={onFermer} enLigne={enLigne} large

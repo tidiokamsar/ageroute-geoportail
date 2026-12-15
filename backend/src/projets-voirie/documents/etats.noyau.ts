@@ -10,9 +10,11 @@
  *   3. justification absente ou de moins de 10 caracteres pour INCOMPLET, A_CORRIGER, VALIDE, REJETE : 400 JUSTIFICATION_INVALIDE ;
  *   4. EXPLOITABLE ou VALIDE d'un DWG : 409 DOCUMENT_NON_EXPLOITABLE (aucun convertisseur) ;
  *   5. EXPLOITABLE ou VALIDE d'une piece liee a un jeu qui n'est pas AUTORISE : 409 JEU_NON_AUTORISE ;
- *   6. VALIDE par la personne qui a depose la piece : 409 SEPARATION_DES_TACHES (sans derogation dans ce lot).
+ *   6. VALIDE par la personne qui a depose la piece : 409 SEPARATION_DES_TACHES (sans derogation dans ce lot) ; sauf un ADMIN depuis le
+ *      15/12/2026 (super-utilisateur : `autoValidationAdmin`).
  */
 
+import { estSuperAdmin } from "../../governance/super-admin";
 import { JUSTIFICATION_MIN } from "../conflits/types.noyau";
 
 export const STATUTS_DOCUMENT = ["ATTENDU", "RECU", "EN_ANALYSE", "EXPLOITABLE", "INCOMPLET", "A_CORRIGER", "REMPLACE", "VALIDE", "REJETE"] as const;
@@ -46,7 +48,7 @@ export function transitionsDemandables(de: StatutDocument): StatutDemandable[] {
 }
 
 export interface Refus { ok: false; status: number; code: string; message: string; extra?: Record<string, unknown> }
-export type Verdict = { ok: true } | Refus;
+export type Verdict = { ok: true; autoValidationAdmin?: true } | Refus;
 const refus = (status: number, code: string, message: string, extra?: Record<string, unknown>): Refus => ({ ok: false, status, code, message, ...(extra ? { extra } : {}) });
 
 /** Marche a suivre pour un DWG (aucun convertisseur proprietaire) : repris par la vue, l'avertissement de depot et le refus. */
@@ -64,6 +66,8 @@ export interface EntreeChangement {
   de: StatutDocument;
   vers: string;
   acteurId: string;
+  /** Role de l'acteur : un ADMIN valide la piece qu'il a deposee (decision du 15/12/2026). Absent : regle entiere. */
+  acteurRole?: string;
   deposeParId: string | null;
   justification: string | undefined;
   format: string | null;
@@ -89,6 +93,8 @@ export function verifierChangement(e: EntreeChangement): Verdict {
     if (x.raison === "JEU_NON_AUTORISE") return refus(409, "JEU_NON_AUTORISE", `Le jeu lie a cette piece n'est pas autorise (statut : ${e.jeuStatut ?? "introuvable"}) : autorisez-le d'abord.`, { jeuStatut: e.jeuStatut });
   }
   if (vers === "VALIDE" && e.deposeParId !== null && e.deposeParId === e.acteurId) {
+    // ADMIN super-utilisateur (governance/super-admin.ts) : il valide sa propre piece ; la ligne (`dpv_separation_validation`) et l'audit le portent.
+    if (estSuperAdmin(e.acteurRole)) return { ok: true, autoValidationAdmin: true };
     return refus(409, "SEPARATION_DES_TACHES", "La personne qui a depose la piece ne la valide pas : une autre personne habilitee doit le faire.");
   }
   return { ok: true };
