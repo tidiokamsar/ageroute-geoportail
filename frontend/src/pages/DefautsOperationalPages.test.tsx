@@ -6,6 +6,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 const h = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn() }));
 vi.mock("../lib/api", () => ({ api: h }));
 vi.mock("../lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+// La page de validation lit le compte connecte (nul ne valide ce qu'il a produit) : un responsable qui n'est l'auteur de rien ici.
+vi.mock("../lib/auth", async (orig) => ({ ...(await orig<typeof import("../lib/auth")>()), useAuth: () => ({ user: { id: "responsable-test", role: "GESTIONNAIRE" } }) }));
 
 import { DefautsValidationPage } from "./DefautsValidationPage";
 import { CatalogueDefautsPage } from "./CatalogueDefautsPage";
