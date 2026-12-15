@@ -55,7 +55,7 @@ export function Modal({
         </div>
         {/* Visible uniquement a l'impression (cf. printFiche/.printing-fiche) : en-tete
             institutionnel pour les fiches exportees en PDF. */}
-        <img src="/ageroute-logo.svg" alt="AGEROUTE" className="hidden print:block h-10 w-auto mb-2" />
+        <img src="/icons/ageroute-logo.png" alt="AGEROUTE" className="hidden print:block h-10 w-auto mb-2" />
         {children}
 
         <Dialog open={confirmationOuverte} onOpenChange={setConfirmationOuverte}>

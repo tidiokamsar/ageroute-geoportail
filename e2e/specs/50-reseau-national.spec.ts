@@ -54,6 +54,15 @@ test("la carte PDF : carte actuelle (ecran mis en page), puis carte nationale de
   await seConnecter(page, run.comptes.admin);
   await page.goto("/geoportail");
   await expect.poll(async () => page.locator("path.leaflet-interactive").count(), { timeout: 60_000 }).toBeGreaterThan(10);
+  // Une pastille dans le calque des marqueurs (la base d'essai n'a pas d'ouvrage) : le calque du dessus ne doit pas recouvrir les traces
+  // (defaut du 15/12/2026 : seules les pastilles restaient sur la carte exportee).
+  await page.evaluate(() => {
+    const pane = document.querySelector(".leaflet-marker-pane");
+    const d = document.createElement("div");
+    d.className = "leaflet-marker-icon";
+    d.style.cssText = "position:absolute;left:300px;top:300px;width:24px;height:24px;border-radius:12px;background:#f5c542";
+    pane?.appendChild(d);
+  });
   await page.getByRole("button", { name: /^Exporter/ }).click();
   await page.getByRole("button", { name: /Carte PDF mise en page/ }).click();
   const dialogue = page.getByRole("dialog");

@@ -205,7 +205,7 @@ export function ProgrammationPage() {
       <div className="printable-report space-y-4">
         {/* Print header */}
         <div className="hidden print:flex items-center gap-3 mb-2">
-          <img src="/ageroute-logo.svg" alt="AGEROUTE" className="h-12 w-auto" />
+          <img src="/icons/ageroute-logo.png" alt="AGEROUTE" className="h-12 w-auto" />
           <div>
             <h1 className="text-lg font-bold text-navy">Programmation budgétaire des travaux</h1>
             <p className="text-xs text-gray-500">AGEROUTE Guinée — édité le {new Date().toLocaleDateString("fr-FR")}</p>

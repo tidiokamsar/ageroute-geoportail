@@ -98,7 +98,7 @@ export function RapportBailleurPage() {
       <div className="printable-report space-y-4">
         {/* Print header */}
         <div className="hidden print:flex items-center gap-3 mb-2">
-          <img src="/ageroute-logo.svg" alt="AGEROUTE" className="h-12 w-auto" />
+          <img src="/icons/ageroute-logo.png" alt="AGEROUTE" className="h-12 w-auto" />
           <div>
             <h1 className="text-lg font-bold text-navy">
               Rapport de suivi — {bailleur ? bailleur.nom : "Tous bailleurs"}

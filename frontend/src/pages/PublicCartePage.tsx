@@ -419,7 +419,7 @@ export function PublicCartePage() {
     // se retrouve masque sous la barre d'outils.
     <div className="fixed inset-x-0 top-0 flex h-[100dvh] flex-col bg-slate-100">
       <header className="z-[1100] flex items-center gap-3 bg-navy px-3 py-2 text-white shadow-sm sm:px-4 sm:py-2.5">
-        <img src="/ageroute-logo.svg" alt="AGEROUTE Guinée" className="h-7 w-auto shrink-0 sm:h-8" />
+        <img src="/icons/ageroute-logo.png" alt="AGEROUTE Guinée" className="h-7 w-auto shrink-0 sm:h-8" />
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-sm font-bold leading-tight">Géoportail routier</h1>
           <p className="truncate text-[11px] leading-tight text-white/60">

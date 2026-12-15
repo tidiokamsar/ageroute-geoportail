@@ -214,7 +214,12 @@ export async function capturerCarte(carte: HTMLElement, facteur: number): Promis
   if (carte.querySelector(PANNEAUX_DESSUS.map((c) => `.${c} > *`).join(","))) {
     const dessus = await html2canvas(carte, {
       useCORS: true, logging: false, scale: facteur, backgroundColor: null,
-      ignoreElements: (el) => controles(el) || traces(el) || el.classList?.contains("leaflet-tile-pane"),
+      ignoreElements: (el) => controles(el) || traces(el) || aClasse(el, ["leaflet-tile-pane", "leaflet-overlay-pane"]),
+      // Le conteneur Leaflet a un fond gris : copie tel quel, il recouvrait le fond de carte et tous les traces (15/12/2026,
+      // seules les pastilles d'ouvrages restaient). Dans la COPIE du document, ce calque du dessus devient transparent.
+      onclone: (doc) => {
+        doc.querySelectorAll<HTMLElement>(".leaflet-container").forEach((el) => { el.style.background = "transparent"; });
+      },
     });
     ctx.drawImage(dessus, 0, 0);
   }

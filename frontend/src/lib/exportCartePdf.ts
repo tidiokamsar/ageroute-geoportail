@@ -417,7 +417,7 @@ const EPAISSEUR_SECTION = 0.95;
 
 export const TEXTE_FOND = "Fond vectoriel : tronçons du réseau routier classé d'AGEROUTE Guinée.";
 /** Producteur du document, tel que l'agence le signe (demande du 15/12/2026). */
-export const PRODUCTEUR = "SDMI AGEROUTE Guinée";
+export const PRODUCTEUR = "Service Digital et Moyens Informatiques (SDMI), AGEROUTE Guinée";
 
 export const texteSources = (dateReference: string | null) =>
   `Sources : AGEROUTE Guinée (inventaire du réseau routier national, date de référence ${formaterDateReference(dateReference)}).`;
@@ -467,11 +467,11 @@ export function composerPage(e: EntreePage): PlanPage {
   p.push({ t: "texte", x: xTitre, y: M + 7.5, texte: tronquer(e.titre, maxTitre), taillePt: 17, gras: true, couleur: NAVY });
   if (e.sousTitre) p.push({ t: "texte", x: xTitre, y: M + 14, texte: tronquer(e.sousTitre, Math.floor((W - xTitre - M - largeurDroite) / largeurCar(10.5))), taillePt: 10.5, couleur: GRIS_TEXTE });
   p.push({ t: "texte", x: W - M, y: M + 5, texte: "AGEROUTE Guinée", taillePt: 8, gras: true, couleur: NAVY, align: "right" });
-  p.push({ t: "texte", x: W - M, y: M + 10, texte: `Généré par ${PRODUCTEUR} le ${formaterDateHeure(e.genereLe)}`, taillePt: 8, couleur: GRIS_TEXTE, align: "right" });
+  p.push({ t: "texte", x: W - M, y: M + 10, texte: "Agence de Gestion des Routes", taillePt: 8, couleur: GRIS_TEXTE, align: "right" });
   p.push({ t: "rect", x: M, y: M + hautBandeau - 2, l: W - 2 * M, h: 0.6, remplissage: "#f5a623" });
 
   // Zones : carte, panneau (legende, perimetre), pied
-  const hautPied = 15;
+  const hautPied = 17;
   const yCarte = M + hautBandeau + 2;
   const basUtile = H - M - hautPied;
   const largeurPanneau = paysage ? (W >= 400 ? 78 : 64) : W - 2 * M;
@@ -626,24 +626,36 @@ export function composerPage(e: EntreePage): PlanPage {
     py += 3.4;
   }
 
-  // Pied de page
-  const sources = vue ? "Sources : AGEROUTE Guinée (couches affichées à l'écran au moment de l'export)." : texteSources(e.dateReference);
-  const fond = vue ? `Fond de carte : ${vue.attribution}` : TEXTE_FOND;
-  const note = vue
-    ? `Document généré par ${PRODUCTEUR} le ${formaterDateHeure(e.genereLe)} ; carte telle qu'affichée à l'écran au moment de l'export.`
-    : `Document généré par ${PRODUCTEUR} le ${formaterDateHeure(e.genereLe)} ; situation des travaux à la date de référence de l'inventaire.`;
+  // Pied de page : cartouche en trois colonnes (source, realisation, reference), demande du 15/12/2026.
+  const dateRef = formaterDateReference(e.dateReference);
+  const sources = vue
+    ? "AGEROUTE Guinée : couches du géoportail affichées au moment de l'édition."
+    : `AGEROUTE Guinée : inventaire du réseau routier national, situation au ${dateRef}.`;
+  const fond = vue ? `Fond de carte : ${vue.attribution}` : "Fond de plan : réseau routier classé d'AGEROUTE Guinée.";
   const pagination = "1/1";
   const yPied = H - M - hautPied + 5;
   p.push({ t: "rect", x: M, y: yPied - 4, l: W - 2 * M, h: 0.3, remplissage: "#d1d5db" });
-  p.push({ t: "texte", x: M, y: yPied, texte: sources, taillePt: 7, couleur: "#111827" });
-  p.push({ t: "texte", x: M, y: yPied + 4, texte: fond, taillePt: 6.5, couleur: GRIS_TEXTE });
-  p.push({ t: "texte", x: M, y: yPied + 8, texte: note, taillePt: 6.5, couleur: GRIS_TEXTE });
-  p.push({ t: "texte", x: W - M, y: yPied + 8, texte: pagination, taillePt: 8, couleur: NAVY, align: "right" });
+  const colonnesPied: { titre: string; texte: string }[] = [
+    { titre: "Source des données", texte: `${sources} ${fond}` },
+    { titre: "Réalisation", texte: `${PRODUCTEUR}. Édition du ${formaterDateHeure(e.genereLe)}.` },
+    { titre: "Référence", texte: `Système géodésique WGS 84. © AGEROUTE Guinée, propriété de l'Agence ; reproduction soumise à autorisation.` },
+  ];
+  // La pagination a sa propre place, a droite du cartouche.
+  const largeurPagination = 12;
+  p.push({ t: "texte", x: W - M, y: yPied, texte: pagination, taillePt: 8, couleur: NAVY, align: "right" });
+  const largeurColPied = (W - 2 * M - largeurPagination) / colonnesPied.length;
+  colonnesPied.forEach((c, k) => {
+    const x = M + k * largeurColPied;
+    p.push({ t: "texte", x, y: yPied, texte: c.titre, taillePt: 7, gras: true, couleur: NAVY });
+    couperTexte(c.texte, Math.floor((largeurColPied - 4) / largeurCar(6.5))).slice(0, 3).forEach((ligne, n) => {
+      p.push({ t: "texte", x, y: yPied + 3.4 + n * 3, texte: ligne, taillePt: 6.5, couleur: GRIS_TEXTE });
+    });
+  });
 
   return {
     largeurMm: W, hauteurMm: H, primitives: p.map(nettoyerPrimitive), legende, echelle: ech, emprise: visible,
     sectionsDessinees: dessinees.length, sectionsSansGeometrie: sansGeometrie,
-    pied: { sources: nettoyerTexte(sources), fond: nettoyerTexte(fond), pagination },
+    pied: { sources: nettoyerTexte(`Source des données : ${sources}`), fond: nettoyerTexte(fond), pagination },
   };
 }
 
@@ -816,29 +828,36 @@ export async function rendreApercu(plan: PlanPage, pxParMm: number): Promise<str
 }
 
 /**
- * Logo AGEROUTE rasterise en PNG (jsPDF n'embarque pas de SVG). Le SVG n'a qu'un `viewBox` : certains navigateurs ne dessinent rien
- * sans largeur ni hauteur, on les ajoute avant de le charger. Un echec rend null : la page porte alors le nom en texte.
+ * Logo officiel d'AGEROUTE (fichier fourni par l'agence le 15/12/2026, marges blanches seulement retirees), mis a `hauteurPx` sans
+ * deformation. Un SVG est aussi accepte (on lui donne une taille avant de le charger). Un echec rend null : la page porte alors le nom
+ * en texte.
  */
-export async function chargerLogo(hauteurPx = 240, url = "/ageroute-logo.svg"): Promise<Logo | null> {
+export async function chargerLogo(hauteurPx = 240, url = "/icons/ageroute-logo.png"): Promise<Logo | null> {
   try {
-    const svg = await (await fetch(url)).text();
-    const vb = /viewBox="\s*[-\d.]+\s+[-\d.]+\s+([\d.]+)\s+([\d.]+)\s*"/.exec(svg);
-    if (!vb) return null;
-    const ratio = Number(vb[1]) / Number(vb[2]);
-    const largeurPx = Math.round(hauteurPx * ratio);
-    const dimensionne = /<svg[^>]*\swidth=/.test(svg) ? svg : svg.replace("<svg", `<svg width="${largeurPx}" height="${hauteurPx}"`);
-    const blobUrl = URL.createObjectURL(new Blob([dimensionne], { type: "image/svg+xml" }));
+    let src = url;
+    let revoquer: string | null = null;
+    if (/\.svg($|\?)/i.test(url)) {
+      const svg = await (await fetch(url)).text();
+      const vb = /viewBox="\s*[-\d.]+\s+[-\d.]+\s+([\d.]+)\s+([\d.]+)\s*"/.exec(svg);
+      if (!vb) return null;
+      const l = Math.round(hauteurPx * (Number(vb[1]) / Number(vb[2])));
+      const dimensionne = /<svg[^>]*\swidth=/.test(svg) ? svg : svg.replace("<svg", `<svg width="${l}" height="${hauteurPx}"`);
+      src = revoquer = URL.createObjectURL(new Blob([dimensionne], { type: "image/svg+xml" }));
+    }
     try {
-      const img = await chargerImage(blobUrl);
+      const img = await chargerImage(src);
+      const ratio = (img.naturalWidth || img.width) / Math.max(1, img.naturalHeight || img.height);
+      const largeurPx = Math.round(hauteurPx * ratio);
       const canvas = document.createElement("canvas");
       canvas.width = largeurPx;
       canvas.height = hauteurPx;
       const ctx = canvas.getContext("2d");
       if (!ctx) return null;
+      ctx.imageSmoothingQuality = "high";
       ctx.drawImage(img, 0, 0, largeurPx, hauteurPx);
       return { dataUrl: canvas.toDataURL("image/png"), ratio };
     } finally {
-      URL.revokeObjectURL(blobUrl);
+      if (revoquer) URL.revokeObjectURL(revoquer);
     }
   } catch {
     return null;

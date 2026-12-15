@@ -97,7 +97,7 @@ export function LoginPage() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-navy to-navy2">
       <form onSubmit={onSubmitCredentials} className="bg-white rounded-2xl shadow-2xl p-9 w-[360px]">
-        <img src="/ageroute-logo.svg" alt="AGEROUTE" className="h-14 w-auto mx-auto mb-3" />
+        <img src="/icons/ageroute-logo.png" alt="AGEROUTE" className="h-14 w-auto mx-auto mb-3" />
         <h1 className="text-center text-navy text-lg font-bold mb-1">BDRI</h1>
         <p className="text-center text-gray-500 text-xs mb-6">AGEROUTE Guinée</p>
         <div className="space-y-3">

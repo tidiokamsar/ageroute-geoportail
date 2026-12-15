@@ -126,7 +126,7 @@ export function Sidebar({
         )}
       >
         <Link to="/" className={clsx("px-5 py-5 border-b border-white/10 flex items-center gap-2.5", replie && "md:px-2 md:justify-center")} title="Accueil : vue d'ensemble">
-          <img src="/ageroute-logo.svg" alt="AGEROUTE" className="h-9 w-auto bg-white rounded p-0.5" />
+          <img src="/icons/ageroute-logo.png" alt="AGEROUTE" className="h-9 w-auto bg-white rounded p-0.5" />
           <div className={clsx(replie && "md:sr-only")}>
             <h1 className="text-base font-bold leading-tight">BDRI</h1>
             <p className="text-xs text-white/70 mt-0.5">AGEROUTE Guinée</p>

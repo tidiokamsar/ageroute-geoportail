@@ -390,7 +390,7 @@ export function RapportsPage() {
       <div className="printable-report">
         <Card>
           <div className="hidden print:flex items-center gap-3 mb-4">
-            <img src="/ageroute-logo.svg" alt="AGEROUTE" className="h-12 w-auto" />
+            <img src="/icons/ageroute-logo.png" alt="AGEROUTE" className="h-12 w-auto" />
             <div>
               <h1 className="text-lg font-bold text-navy">État du réseau routier par région</h1>
               <p className="text-xs text-gray-500">AGEROUTE Guinée — édité le {new Date().toLocaleDateString("fr-FR")}</p>

@@ -186,11 +186,20 @@ describe("carte a la demande : contenu et region se combinent", () => {
     expect(r.filtres.situation).toBeUndefined();
     expect(r.cadrage.type).toBe("emprise");
   });
-  it("le pied de page signe AGEROUTE Guinee et le SDMI, sans mention de la console", () => {
+  it("le cartouche signe AGEROUTE Guinee (source, propriete) et le SDMI en toutes lettres, sans mention de la console", () => {
     const plan = composerPage(entree([]));
     const textes = plan.primitives.flatMap((q) => (q.t === "texte" ? [q.texte] : []));
     expect(plan.pied.sources).toContain("AGEROUTE Guinée");
-    expect(textes.some((t) => t.includes("SDMI AGEROUTE Guinée"))).toBe(true);
+    expect(textes.some((t) => t.includes("Service Digital et Moyens Informatiques"))).toBe(true);
     expect(textes.some((t) => /Console BDRI|référentiel BDRI/i.test(t))).toBe(false);
+  });
+});
+
+describe("cartouche du pied de page", () => {
+  it("trois rubriques : source des donnees, realisation, reference ; propriete et date d'edition", () => {
+    const plan = composerPage(entree([]));
+    const textes = plan.primitives.flatMap((q) => (q.t === "texte" ? [q.texte] : [])).join(" ");
+    for (const t of ["Source des données", "Réalisation", "Référence", "WGS 84", "propriété de l", "Édition du"]) expect(textes).toContain(t);
+    expect(textes).not.toContain("Généré par");
   });
 });
