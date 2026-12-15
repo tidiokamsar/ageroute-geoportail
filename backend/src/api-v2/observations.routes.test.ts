@@ -79,14 +79,18 @@ vi.mock("../lib/prisma", () => ({
     })),
   },
 }));
-const mj = vi.hoisted(() => ({ propositions: [] as unknown[], decisions: [] as unknown[], refus: null as string | null }));
+const mj = vi.hoisted(() => ({ propositions: [] as unknown[], decisions: [] as unknown[], refus: null as string | null, refusTrancher: null as string | null }));
 vi.mock("../terrain/mises-a-jour.service", () => ({
   proposer: vi.fn(async (_tx: unknown, entree: { proposition: unknown }, auteur: unknown) => {
     mj.propositions.push({ ...(entree.proposition as object), auteur });
     if (mj.refus) throw new Error(mj.refus);
     return { miseAJour: { id: "maj-1" }, cree: true };
   }),
-  trancher: vi.fn(async (demande: unknown, decideur: unknown) => { mj.decisions.push({ demande, decideur }); return { miseAJour: { id: "maj-1" } }; }),
+  trancher: vi.fn(async (demande: unknown, decideur: { role: string }) => {
+    mj.decisions.push({ demande, decideur });
+    if (mj.refusTrancher) throw new Error(mj.refusTrancher);
+    return { miseAJour: { id: "maj-1" } };
+  }),
 }));
 vi.mock("../lib/qualite", () => ({
   enregistrerQualite: vi.fn(async (data: Record<string, unknown>) => { h.qualites.push(data); }),
@@ -263,16 +267,25 @@ describe("Observations — délégation de validation (§35)", () => {
 });
 
 describe("valider un releve ET mettre a jour l'etat officiel en un geste (15/12/2026)", () => {
-  it("propose au nom de l'agent, tranche au nom du validateur, et le dit dans la reponse", async () => {
+  it("propose ET tranche au nom du validateur (jamais au nom de l'agent), et le dit dans la reponse", async () => {
     mj.propositions.length = 0; mj.decisions.length = 0; mj.refus = null;
     h.observation = { ...h.observation, tronconId: "t-1" };
     const r = await request(app).post("/api/v2/observations/obs-1/validate").send({ decision: "VALIDEE", etatTroncon: "MAUVAIS" });
     expect(r.status).toBe(200);
     expect(mj.propositions).toEqual([expect.objectContaining({
-      cible: { type: "TRONCON", id: "t-1" }, champ: "etat", valeur: "MAUVAIS", releve: { type: "OBSERVATION", id: "obs-1" }, auteur: { id: "agent-1", role: "INSPECTEUR" },
+      cible: { type: "TRONCON", id: "t-1" }, champ: "etat", valeur: "MAUVAIS", releve: { type: "OBSERVATION", id: "obs-1" }, auteur: { id: "gestionnaire-1", role: "GESTIONNAIRE" },
     })]);
     expect(mj.decisions).toEqual([expect.objectContaining({ demande: expect.objectContaining({ id: "maj-1", decision: "VALIDE" }), decideur: { id: "gestionnaire-1", role: "GESTIONNAIRE" } })]);
-    expect(r.body.misesAJour).toEqual([{ cible: "TRONCON", valeur: "MAUVAIS", ok: true }]);
+    expect(r.body.misesAJour).toEqual([{ cible: "TRONCON", valeur: "MAUVAIS", ok: true, resultat: "APPLIQUEE" }]);
+  });
+
+  it("si le circuit refuse que le validateur tranche sa propre proposition, elle reste PROPOSEE pour une autre personne", async () => {
+    mj.propositions.length = 0; mj.decisions.length = 0; mj.refus = null; mj.refusTrancher = "Une autre personne doit décider.";
+    h.observation = { ...h.observation, tronconId: "t-1" };
+    const r = await request(app).post("/api/v2/observations/obs-1/validate").send({ decision: "VALIDEE", etatTroncon: "MAUVAIS" });
+    expect(r.status).toBe(200);
+    expect(r.body.misesAJour).toEqual([{ cible: "TRONCON", valeur: "MAUVAIS", ok: false, resultat: "PROPOSEE", message: "Une autre personne doit décider." }]);
+    mj.refusTrancher = null;
   });
 
   it("un refus du circuit de mise a jour n'annule pas la validation du releve : il est rendu", async () => {
@@ -281,7 +294,7 @@ describe("valider un releve ET mettre a jour l'etat officiel en un geste (15/12/
     const r = await request(app).post("/api/v2/observations/obs-1/validate").send({ decision: "VALIDEE", etatTroncon: "BON" });
     expect(r.status).toBe(200);
     expect(r.body.statut).toBe("VALIDEE");
-    expect(r.body.misesAJour).toEqual([{ cible: "TRONCON", valeur: "BON", ok: false, message: "Constat plus ancien que l'officiel." }]);
+    expect(r.body.misesAJour).toEqual([{ cible: "TRONCON", valeur: "BON", ok: false, resultat: "REFUSEE", message: "Constat plus ancien que l'officiel." }]);
     expect(mj.decisions).toHaveLength(0);
     mj.refus = null;
   });

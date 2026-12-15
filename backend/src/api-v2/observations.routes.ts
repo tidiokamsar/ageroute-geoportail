@@ -292,28 +292,32 @@ observationsV2Router.post("/:id/validate", requireAuth, requireModuleAccess("ins
 
     /**
      * VALIDER ET METTRE A JOUR EN UN GESTE (demande du 15/12/2026). Si le validateur donne le nouvel etat du troncon (ou de
-     * l'ouvrage) rattache, la mise a jour passe par le circuit existant, sans le court-circuiter : proposee au nom de l'agent qui a
-     * fait le constat (le releve est le sien), puis tranchee par le validateur (`trancher` : module, delegation, fraicheur, audit,
-     * qualite). Un refus de ce circuit (constat plus ancien que l'officiel, droits) n'annule pas la validation du releve : il est
-     * rendu dans `misesAJour`, avec son explication.
+     * l'ouvrage) rattache, la mise a jour passe par le circuit existant, sans le court-circuiter : PROPOSEE AU NOM DU VALIDATEUR
+     * (c'est lui qui choisit la valeur ; revue de securite du 15/12 : ne jamais l'attribuer a l'agent), puis tranchee par lui
+     * (`trancher` : module, delegation, fraicheur, separation des taches, audit, qualite). Un ADMIN (super-utilisateur) l'applique
+     * ainsi en un geste ; pour un autre role, `trancher` refuse de decider sa propre proposition, qui reste A_VALIDER pour une autre
+     * personne (« Mises à jour à valider »). Aucun refus n'annule la validation du releve : tout est rendu dans `misesAJour`.
      */
-    const misesAJour: { cible: "TRONCON" | "OUVRAGE"; valeur: string; ok: boolean; message?: string }[] = [];
+    const misesAJour: { cible: "TRONCON" | "OUVRAGE"; valeur: string; ok: boolean; resultat: "APPLIQUEE" | "PROPOSEE" | "REFUSEE"; message?: string }[] = [];
     if (c.decision === "VALIDEE") {
       const cibles: { type: "TRONCON" | "OUVRAGE"; id: string; valeur: string }[] = [];
       if (c.etatTroncon && apres.tronconId) cibles.push({ type: "TRONCON", id: apres.tronconId, valeur: c.etatTroncon });
       if (c.etatOuvrage && apres.ouvrageId) cibles.push({ type: "OUVRAGE", id: apres.ouvrageId, valeur: c.etatOuvrage });
-      const agent = cibles.length ? await prisma.user.findUnique({ where: { id: apres.agentId }, select: { id: true, role: true } }) : null;
       for (const cible of cibles) {
+        let prop: { miseAJour: { id: string } } | null = null;
         try {
-          if (!agent) throw new Error("Auteur du relevé introuvable.");
-          const prop = await prisma.$transaction((tx) => proposerMiseAJour(tx, {
+          prop = await prisma.$transaction((tx) => proposerMiseAJour(tx, {
             id: randomUUID(), clientOperationId: randomUUID(),
             proposition: { cible: { type: cible.type, id: cible.id }, champ: "etat", valeur: cible.valeur, releve: { type: "OBSERVATION", id: apres.id }, commentaire: "Proposé à la validation du relevé." },
-          }, { id: agent.id, role: agent.role }, { ip: req.ip }));
+          }, { id: user.id, role: user.role }, { ip: req.ip }));
           await trancherMiseAJour({ id: prop.miseAJour.id, decision: "VALIDE", commentaire: c.motif ?? null }, { id: user.id, role: user.role }, { ip: req.ip });
-          misesAJour.push({ cible: cible.type, valeur: cible.valeur, ok: true });
+          misesAJour.push({ cible: cible.type, valeur: cible.valeur, ok: true, resultat: "APPLIQUEE" });
         } catch (e) {
-          misesAJour.push({ cible: cible.type, valeur: cible.valeur, ok: false, message: e instanceof Error ? e.message : "Mise à jour refusée." });
+          const message = e instanceof Error ? e.message : "Mise à jour refusée.";
+          // Proposee mais non tranchee (separation des taches) : elle attend une autre personne, ce n'est pas un echec.
+          misesAJour.push(prop
+            ? { cible: cible.type, valeur: cible.valeur, ok: false, resultat: "PROPOSEE", message }
+            : { cible: cible.type, valeur: cible.valeur, ok: false, resultat: "REFUSEE", message });
         }
       }
     }

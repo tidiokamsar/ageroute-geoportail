@@ -189,12 +189,13 @@ export function DefautsValidationPage() {
   });
   const decisionObservation = useMutation({
     mutationFn: async ({ id, decision, commentaire, etatTroncon }: { id: string; decision: DecisionObservation; commentaire: string; etatTroncon?: string }) =>
-      (await api.post<{ misesAJour?: { cible: string; valeur: string; ok: boolean; message?: string }[] }>(`/v2/observations/${id}/validate`, {
+      (await api.post<{ misesAJour?: { cible: string; valeur: string; ok: boolean; resultat?: "APPLIQUEE" | "PROPOSEE" | "REFUSEE"; message?: string }[] }>(`/v2/observations/${id}/validate`, {
         decision, ...(commentaire ? { motif: commentaire } : {}), ...(decision === "VALIDEE" && etatTroncon ? { etatTroncon } : {}),
       })).data,
     onSuccess: async (reponse, { decision }) => {
       for (const m of reponse?.misesAJour ?? []) {
         if (m.ok) toast.success("État officiel du tronçon mis à jour : il apparaît sur la carte (administration et publique).");
+        else if (m.resultat === "PROPOSEE") toast.success("Nouvel état proposé : une autre personne le valide dans « Mises à jour à valider ».");
         else toast.error(`Relevé validé, mais l'état du tronçon n'a pas été changé : ${m.message ?? "refusé"}`);
       }
       // La revue se ferme : l'observation a quitte la file, ses boutons (rattachement, decision) n'ont plus d'objet
