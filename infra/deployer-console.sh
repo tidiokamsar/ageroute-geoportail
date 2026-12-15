@@ -48,12 +48,18 @@ ARCHIVE_LOCALE="${3:-}"
 # (transaction annulee) : aucune erreur.
 # A REVERIFIER le jour du deploiement : si la production a change depuis, ce nombre est faux et le script s'arrete a l'etape 5.
 # Le conteneur GDAL (infra/geoconv) n'est PAS deploye : aucun fichier de production ne le reference.
+# Livraison du 15/12/2026, troisieme (apres 50e1699, ADMIN super-utilisateur, deploye par une autre session a 12 h 14) :
+# chantiers issus de l'inventaire du reseau national, fiche de section modifiable, logo officiel, cartouche du PDF.
+# Releve de production du 15/12 apres 50e1699 : 113 migrations, toutes presentes ici. En attente = 1 :
+# 20261215110000_chantiers_reference_reseau_national (colonne facultative, index unique partiel, descente gardee). Son horodatage
+# precede la derniere appliquee (20261216100000) : `prisma migrate deploy` l'applique quand meme, seule en attente.
+# Apres le deploiement : `npx tsx scripts/importer-reseau-national.ts --chantiers [--appliquer] [--archiver-registre] --auteur <id>`.
 ATTENDUES_EN_ATTENTE=1
 # Seuil de disque libre en %. Defaut 15. L'operateur peut le passer consciemment
 # (ex. SEUIL_DISQUE=13) quand il a verifie le besoin transient du build (~1,6 Go :
 # dump, code-avant, couches d'image) et que l'arrondi de df arrete a tort.
 SEUIL_DISQUE="${SEUIL_DISQUE:-15}"
-PREMIERE_EN_ATTENTE="20261216100000_admin_super_utilisateur"
+PREMIERE_EN_ATTENTE="20261215110000_chantiers_reference_reseau_national"
 DEPOT="tidiokamsar/ageroute-geoportail"
 HORODATAGE="$(date +%Y%m%d-%H%M%S)"
 SAUVEGARDES="/var/backups/bdri-deploiement/${HORODATAGE}"
