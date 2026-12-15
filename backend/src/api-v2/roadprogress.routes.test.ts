@@ -522,3 +522,42 @@ describe("perimetre regional (revue du 15/12/2026)", () => {
     }
   });
 });
+
+describe("sections et activites suivent le module chantiers (correctif du Lot 2, 16/12/2026)", () => {
+  const activiteDocumentee = () => ({
+    id: "a9", chantierId: CH, sectionId: null, debutLe: new Date("2026-03-01T00:00:00Z"), finLe: null,
+    statutValidation: "A_VALIDER", catalogue: { code: "TERRASSEMENT", libelle: "Terrassement", ordre: 3 }, section: null,
+  });
+
+  it("sans le module chantiers, la fiche rend sections et activites a null (hors de vos modules), sans interroger ces tables", async () => {
+    h.modulesAutorises = new Set(["geoportail"]);
+    h.activite = activiteDocumentee();
+    const { prisma } = await import("../lib/prisma");
+    const r = await request(app).get(`/api/v2/roadprogress/projets/${CH}`);
+    expect(r.status).toBe(200);
+    expect(r.body.sections).toBeNull();
+    expect(r.body.activites).toBeNull();
+    expect(prisma.chantierSection.findMany).not.toHaveBeenCalled();
+    expect(prisma.activiteChantier.findMany).not.toHaveBeenCalled();
+  });
+
+  it("avec le module chantiers, la fiche les sert", async () => {
+    h.modulesAutorises = new Set(["chantiers"]);
+    h.activite = activiteDocumentee();
+    const r = await request(app).get(`/api/v2/roadprogress/projets/${CH}`);
+    expect(r.status).toBe(200);
+    expect(Array.isArray(r.body.sections)).toBe(true);
+    expect(r.body.activites).toHaveLength(1);
+  });
+
+  it("sans le module chantiers, la chronologie ne porte aucun evenement d'activite", async () => {
+    h.modulesAutorises = new Set(["geoportail"]);
+    h.activite = activiteDocumentee();
+    const r = await request(app).get(`/api/v2/roadprogress/projets/${CH}/chronologie`);
+    expect(r.status).toBe(200);
+    expect(r.body.evenements.filter((e: { type: string }) => e.type === "ACTIVITE")).toHaveLength(0);
+    h.modulesAutorises = null;
+    const r2 = await request(app).get(`/api/v2/roadprogress/projets/${CH}/chronologie`);
+    expect(r2.body.evenements.filter((e: { type: string }) => e.type === "ACTIVITE")).toHaveLength(1);
+  });
+});

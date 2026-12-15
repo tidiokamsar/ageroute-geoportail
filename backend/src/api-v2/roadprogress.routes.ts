@@ -250,7 +250,11 @@ roadprogressV2Router.get("/projets/:id", requireAuth, async (req, res, next) => 
     });
     if (!chantier) return res.status(404).json({ message: "Projet introuvable" });
 
-    const sections = await prisma.chantierSection.findMany({
+    // Sections et activites suivent la regle de lecture de leur module source (chantier-sections.routes.ts : module
+    // `chantiers`) ; hors de ce module elles valent null, « hors de vos modules » (correctif du Lot 2, 16/12/2026).
+    const modules = await modulesAutorisesDe(user);
+    const voitChantiers = moduleAutorise(modules, "chantiers");
+    const sections = !voitChantiers ? null : await prisma.chantierSection.findMany({
       where: { chantierId: chantier.id, retireLe: null },
       include: {
         troncon: { select: { id: true, code: true, nom: true } },
@@ -259,7 +263,7 @@ roadprogressV2Router.get("/projets/:id", requireAuth, async (req, res, next) => 
       orderBy: { creeLe: "asc" },
     });
 
-    const activites = await prisma.activiteChantier.findMany({
+    const activites = !voitChantiers ? null : await prisma.activiteChantier.findMany({
       where: { chantierId: chantier.id, deletedAt: null },
       include: {
         catalogue: { select: { code: true, libelle: true, ordre: true } },
@@ -286,7 +290,6 @@ roadprogressV2Router.get("/projets/:id", requireAuth, async (req, res, next) => 
 
     // Les photos d'OT ne sont comptées que si le compte a le module : le perimetre du
     // module source s'applique a l'agregateur comme a sa propre route.
-    const modules = await modulesAutorisesDe(user);
     const photosOt = moduleAutorise(modules, "ordres-travaux")
       ? await prisma.otPhoto.count({ where: { ot: { chantierId: chantier.id }, deletedAt: null } })
       : null;
@@ -360,7 +363,8 @@ roadprogressV2Router.get("/projets/:id/chronologie", requireAuth, async (req, re
     const dansFenetre = (d: Date | null) =>
       d === null ? false : debut === undefined || fin === undefined ? true : d >= debut && d <= fin;
 
-    const activites = await prisma.activiteChantier.findMany({
+    // Activites : module `chantiers` (correctif du Lot 2), comme les autres sources de cette chronologie.
+    const activites = !moduleAutorise(modules, "chantiers") ? [] : await prisma.activiteChantier.findMany({
       where: { chantierId: chantier.id, deletedAt: null },
       include: { catalogue: { select: { code: true, libelle: true } }, section: { select: { id: true } } },
     });
