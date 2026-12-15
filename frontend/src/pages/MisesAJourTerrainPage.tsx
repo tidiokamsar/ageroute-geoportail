@@ -1,3 +1,4 @@
+import { estSuperAdmin, NOTE_AUTO_VALIDATION_ADMIN } from "../lib/superAdmin";
 import { useState } from "react";
 import { AlertTriangle, CheckCircle2, Loader2, WifiOff, XCircle } from "lucide-react";
 import { Button } from "../components/ui/Button";
@@ -22,7 +23,8 @@ import { MiniaturePhoto, PastilleConstate, PhotoModal, ValeurChamp } from "../co
  *     toujours un refus quand elle a changé (écart « expliqué » par une trace plus ancienne), et le responsable doit voir ce qu'il remplace.
  *   - Valider change la valeur OFFICIELLE (tronçon ou ouvrage), de façon définitive : une valeur validée ne revient jamais en arrière.
  *     Rejeter retire le constat de l'écran et rétablit l'affichage précédent ; rien n'est effacé, la proposition reste avec son motif.
- *   - Nul ne tranche ce qu'il a proposé, ni ce qu'il a relevé. Pour l'auteur de la proposition le bouton n'est PAS proposé et
+ *   - Nul ne tranche ce qu'il a proposé, ni ce qu'il a relevé, SAUF un ADMIN (décision du 15/12/2026, lib/superAdmin.ts : il tranche, une
+ *     note le lui dit et le serveur trace l'auto-validation). Pour l'auteur de la proposition le bouton n'est PAS proposé et
  *     l'explication est affichée. L'auteur du RELEVÉ d'origine est lu avec le relevé (à l'ouverture de la décision ou du relevé) :
  *     tant qu'il n'est pas connu, ni « Valider » ni « Rejeter » ; si c'est l'utilisateur, ni l'un ni l'autre, avec l'explication. Quand il
  *     ne peut pas être connu (portion de roulage, relevé illisible), le serveur reste la référence et son refus est expliqué.
@@ -78,7 +80,7 @@ function ReleveSourceVue({ m, q, ouvert, onBasculer }: { m: MiseAJour; q: Return
   );
 }
 
-function Carte({ m, userId, peutTrancher, aLeModule }: { m: MiseAJour; userId: string | undefined; peutTrancher: boolean; aLeModule: boolean }) {
+function Carte({ m, userId, peutTrancher, aLeModule, superAdmin = false }: { m: MiseAJour; userId: string | undefined; peutTrancher: boolean; aLeModule: boolean; superAdmin?: boolean }) {
   const valider = useValiderMiseAJour();
   const rejeter = useRejeterMiseAJour();
   const [ouvert, setOuvert] = useState(false);
@@ -93,6 +95,10 @@ function Carte({ m, userId, peutTrancher, aLeModule }: { m: MiseAJour; userId: s
   const [releveOuvert, setReleveOuvert] = useState(false);
   const releve = useReleveSource(m.releve.type, m.releve.id, releveOuvert || ouvert);
   const auteurDuReleve = !!userId && releve.data?.auteurId === userId;
+  // ADMIN super-utilisateur (decision du 15/12/2026) : il tranche aussi sa propre proposition ou ce qui repose sur son releve.
+  const bloqueAuteur = auteur && !superAdmin;
+  const bloqueReleve = !auteur && auteurDuReleve && !superAdmin;
+  const autoAdmin = superAdmin && (auteur || auteurDuReleve);
   const verification = releve.isLoading;
   const occupe = valider.isPending || rejeter.isPending;
   const aTrancher = m.statut === "A_VALIDER";
@@ -197,23 +203,27 @@ function Carte({ m, userId, peutTrancher, aLeModule }: { m: MiseAJour; userId: s
         </p>
       )}
 
-      {aTrancher && peutTrancher && auteur && (
+      {aTrancher && peutTrancher && bloqueAuteur && (
         <p role="note" className="mt-3 rounded border border-gray-300 bg-gray-50 p-2 text-sm text-gray-900">
           Vous avez proposé cette mise à jour : vous ne pouvez pas la trancher. Un autre responsable doit la valider ou la rejeter.
         </p>
       )}
 
-      {aTrancher && peutTrancher && !auteur && auteurDuReleve && (
+      {aTrancher && peutTrancher && bloqueReleve && (
         <p role="note" className="mt-3 rounded border border-gray-300 bg-gray-50 p-2 text-sm text-gray-900">
           Vous avez fait le relevé d'origine : vous ne pouvez pas trancher cette mise à jour. Un autre responsable doit la valider ou la rejeter.
         </p>
       )}
 
-      {aTrancher && peutTrancher && !auteur && !auteurDuReleve && !ouvert && (
+      {aTrancher && peutTrancher && autoAdmin && (
+        <p role="note" className="mt-3 rounded border border-gray-300 bg-gray-50 p-2 text-sm text-gray-900">{NOTE_AUTO_VALIDATION_ADMIN}</p>
+      )}
+
+      {aTrancher && peutTrancher && !bloqueAuteur && !bloqueReleve && !ouvert && (
         <Button variant="outline" className="mt-3" onClick={() => setOuvert(true)}>Trancher</Button>
       )}
 
-      {aTrancher && peutTrancher && !auteur && !auteurDuReleve && ouvert && (
+      {aTrancher && peutTrancher && !bloqueAuteur && !bloqueReleve && ouvert && (
         <div className="mt-3 space-y-3 border-t pt-3">
           <p className="rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">
             <strong>Valider change la valeur officielle</strong>, définitivement. <strong>Rejeter</strong> retire le constat de l'écran et rétablit l'affichage précédent, sans rien effacer.
@@ -282,7 +292,7 @@ export function MisesAJourTerrainPage() {
       <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
         <strong>Une mise à jour proposée depuis un relevé n'est pas officielle.</strong> Elle s'affiche sur la carte comme « constatée, non validée »
         jusqu'à votre décision. <strong>Valider</strong> change la valeur officielle ; <strong>rejeter</strong> retire le constat et rétablit l'affichage
-        précédent. Vous ne pouvez pas trancher ce que vous avez proposé.
+        précédent. {estSuperAdmin(user?.role) ? "Administrateur, vous pouvez aussi trancher ce que vous avez proposé : la décision est tracée." : "Vous ne pouvez pas trancher ce que vous avez proposé."}
       </div>
 
       {!enLigne && (
@@ -318,7 +328,7 @@ export function MisesAJourTerrainPage() {
       )}
 
       <ul className="space-y-3">
-        {items.map((m) => <Carte key={m.id} m={m} userId={user?.id} peutTrancher={peutTrancher && enLigne} aLeModule={aLeModuleDeLaCible(user, m.cible.type)} />)}
+        {items.map((m) => <Carte key={m.id} m={m} userId={user?.id} peutTrancher={peutTrancher && enLigne} aLeModule={aLeModuleDeLaCible(user, m.cible.type)} superAdmin={estSuperAdmin(user?.role)} />)}
       </ul>
 
       {q.hasNextPage && (

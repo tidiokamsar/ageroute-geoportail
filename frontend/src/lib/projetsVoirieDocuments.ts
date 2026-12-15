@@ -1,3 +1,4 @@
+import { estSuperAdmin } from "./superAdmin";
 import { classerErreur, formaterNombre, formaterTaille, versNombre, type ErreurPv, type GenreErreur } from "./projetsVoirie";
 import { ReponseInattendue } from "./projetsVoirieApi";
 
@@ -282,7 +283,7 @@ export interface TransitionEcartee { statut: StatutDocument; raison: string }
  *  - EXPLOITABLE et VALIDE quand le serveur dit la piece non exploitable (`exploitable.possible === false` : DWG, jeu non autorise).
  * Un lecteur (aucune transition rendue) n'a rien.
  */
-export function transitionsPourCompte(d: DocumentProjet, compteId: string | null | undefined): { proposees: TransitionProposee[]; ecartees: TransitionEcartee[] } {
+export function transitionsPourCompte(d: DocumentProjet, compteId: string | null | undefined, compteRole?: string | null): { proposees: TransitionProposee[]; ecartees: TransitionEcartee[] } {
   const proposees: TransitionProposee[] = [];
   const ecartees: TransitionEcartee[] = [];
   for (const s of d.transitionsPossibles ?? []) {
@@ -291,7 +292,8 @@ export function transitionsPourCompte(d: DocumentProjet, compteId: string | null
       ecartees.push({ statut: s, raison: d.exploitable.raison === "DWG_NON_EXPLOITABLE" ? "un DWG n'est jamais exploitable ni validé (exportez-le en DXF)." : d.exploitable.raison === "JEU_NON_AUTORISE" ? "le jeu lié n'est pas autorisé : autorisez-le d'abord." : "le serveur dit cette pièce non exploitable." });
       continue;
     }
-    if (s === "VALIDE" && compteId && d.deposePar?.id === compteId) {
+    // Un ADMIN valide la piece qu'il a deposee (decision du 15/12/2026, lib/superAdmin.ts) : seuls les autres roles en sont ecartes.
+    if (s === "VALIDE" && compteId && d.deposePar?.id === compteId && !estSuperAdmin(compteRole)) {
       ecartees.push({ statut: s, raison: "vous avez déposé cette pièce : une autre personne habilitée doit la valider (séparation des tâches)." });
       continue;
     }

@@ -1,3 +1,4 @@
+import { estSuperAdmin } from "../lib/superAdmin";
 import { Fragment, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
@@ -152,7 +153,8 @@ export function FicheAnomalie({ id, onClose, catalogue }: { id: string; onClose:
   const motifExige = statut === "REJETEE" || (a?.statut === "REJETEE" && statut === "A_EXAMINER");
   const decisionValide = statut !== "" && (!motifExige || commentaire.trim().length >= 5)
     && (!proposer || (champ !== "" && nouvelle.trim() !== "" && justification.trim().length >= 5 && source.trim().length >= 3));
-  const autoValidation = a?.statut === "CORRECTION_PROPOSEE" && statut === "VALIDEE" && a.correction?.proposeeParId === user?.id;
+  // Un ADMIN valide sa propre correction (decision du 15/12/2026, lib/superAdmin.ts) ; la regle reste entiere pour les autres roles.
+  const autoValidation = a?.statut === "CORRECTION_PROPOSEE" && statut === "VALIDEE" && a.correction?.proposeeParId === user?.id && !estSuperAdmin(user?.role);
 
   return (
     <Modal open onClose={onClose} title={a ? `${definition?.libelle ?? a.regle} — ${a.troncon.code}` : "Anomalie"} sale={() => statut !== "" || motifAnnulation !== ""}>

@@ -1,3 +1,4 @@
+import { estSuperAdmin } from "../lib/superAdmin";
 import { phraseRattachementDirect } from "../lib/rattachementDirect";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -252,7 +253,8 @@ export function DefautsValidationPage() {
   const commentaire = selection ? commentaires[selection.id] ?? "" : "";
   const detailDefaut = selection?.type === "Defaut" ? detail as Defaut | undefined : undefined;
   // Nul ne valide ce qu'il a produit (le serveur refuse en 403 AUTO_VALIDATION) : l'ecran le dit avant, au lieu de laisser essayer.
-  const observationPropre = selection?.type === "Observation" && !!user && (detail as Observation | undefined)?.agentId === user.id;
+  // Un ADMIN valide sa propre observation (decision du 15/12/2026, lib/superAdmin.ts) : seul un autre role est arrete ici.
+  const observationPropre = selection?.type === "Observation" && !!user && (detail as Observation | undefined)?.agentId === user.id && !estSuperAdmin(user.role);
   // Seule une observation encore PROPOSEE se rattache et se decide (le serveur refuse le reste en 409) : une fois tranchee, lecture seule.
   const observationTranchee = selection?.type === "Observation" && !!detail && (detail as Observation).statut !== "PROPOSEE";
   function choisirSelection(type: "Defaut" | "Observation", id: string) {
@@ -418,7 +420,7 @@ export function DefautsValidationPage() {
                 </label>
                 {observationPropre && (
                   <p role="note" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950">
-                    Vous avez produit cette observation : elle doit être validée ou rejetée par une autre personne habilitée (aucun compte, même administrateur, ne valide ce qu&apos;il a produit).
+                    Vous avez produit cette observation : elle doit être validée ou rejetée par une autre personne habilitée (seul un administrateur peut trancher ce qu&apos;il a produit).
                   </p>
                 )}
                 <div className="flex flex-wrap gap-2"><Button disabled={refreshing || observationPropre || (detail as Observation | undefined)?.natureCapture === "PHOTOS_AUTO"} onClick={() => actionObservation("VALIDEE")}><CheckCircle2 className="h-4 w-4" /> Valider</Button><Button variant="danger" disabled={observationPropre || refreshing || !commentaire.trim()} onClick={() => actionObservation("REJETEE")}><XCircle className="h-4 w-4" /> Rejeter</Button></div>

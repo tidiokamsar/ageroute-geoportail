@@ -478,23 +478,25 @@ export function DialogueRegle({ enLigne, onFermer, onValider }: { enLigne: boole
   );
 }
 
-export function DialogueApprobationRegle({ regle, userId, enLigne, onFermer, onValider }: {
-  regle: RegleConflit; userId: string | undefined; enLigne: boolean; onFermer: () => void; onValider: (c: { justification: string; derogation?: string }) => Promise<unknown>;
+export function DialogueApprobationRegle({ regle, userId, superAdmin = false, enLigne, onFermer, onValider }: {
+  regle: RegleConflit; userId: string | undefined; superAdmin?: boolean; enLigne: boolean; onFermer: () => void; onValider: (c: { justification: string; derogation?: string }) => Promise<unknown>;
 }) {
   const id = useId();
   const [justification, setJustification] = useState("");
   const [derogation, setDerogation] = useState("");
   const { enCours, erreur, envoyer } = useEnvoi(onFermer);
   const auteur = !!userId && regle.creePar?.id === userId;
-  const derogationVisible = auteur || erreur?.code === "SEPARATION_DES_TACHES";
-  const peutValider = justificationValide(justification) && derogationOk(derogation) && (!auteur || derogation.trim() !== "");
+  // ADMIN super-utilisateur (decision du 15/12/2026) : auteur, il approuve sans derogation ; c'est trace comme auto-validation.
+  const derogationExigee = auteur && !superAdmin;
+  const derogationVisible = derogationExigee || erreur?.code === "SEPARATION_DES_TACHES";
+  const peutValider = justificationValide(justification) && derogationOk(derogation) && (!derogationExigee || derogation.trim() !== "");
   return (
     <Cadre
       titre={`Approuver la règle ${regle.code}, version ${regle.version}`}
       description={<>
         <p>Approuvée, une règle devient immuable : on ne la modifie plus, on crée une nouvelle version. Les analyses lancées ensuite la prennent en compte.</p>
         <p>Tolérance de proximité {formaterMetres(regle.toleranceProximiteM)}, marge d&apos;incertitude {regle.margeIncertitude ?? "non fournie"}.</p>
-        <p role="note" className="rounded border border-gray-300 bg-gray-50 p-2 text-xs text-gray-800">L&apos;auteur d&apos;une règle ne peut pas l&apos;approuver sans dérogation d&apos;un administrateur, motivée et tracée.{auteur ? " Vous êtes l'auteur de ce brouillon." : ""}</p>
+        <p role="note" className="rounded border border-gray-300 bg-gray-50 p-2 text-xs text-gray-800">L&apos;auteur d&apos;une règle ne peut pas l&apos;approuver sans dérogation d&apos;un administrateur, motivée et tracée.{auteur ? (superAdmin ? " Vous êtes l'auteur de ce brouillon et administrateur : vous pouvez l'approuver sans dérogation, l'approbation est tracée comme auto-validation." : " Vous êtes l'auteur de ce brouillon.") : ""}</p>
       </>}
       enCours={enCours} erreur={erreur} peutValider={peutValider} libelleValider="Approuver la règle" libelleEnCours="Enregistrement…" onFermer={onFermer} enLigne={enLigne}
       onValider={() => void envoyer(() => onValider({ justification: justification.trim(), ...(derogationVisible && derogation.trim() ? { derogation: derogation.trim() } : {}) }))}

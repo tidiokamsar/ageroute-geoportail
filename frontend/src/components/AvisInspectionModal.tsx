@@ -1,3 +1,4 @@
+import { estSuperAdmin } from "../lib/superAdmin";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
@@ -34,7 +35,8 @@ export function AvisInspectionModal({ inspection, onClose }: { inspection: { id:
   });
   const statut = inspection.statutValidation ?? "A_VALIDER";
   const terminal = statut === "VALIDE" || statut === "REJETE";
-  const sienne = inspection.inspecteurId === user?.id;
+  // Un ADMIN donne l'avis sur sa propre inspection (decision du 15/12/2026, lib/superAdmin.ts) ; un GESTIONNAIRE, non.
+  const sienne = inspection.inspecteurId === user?.id && !estSuperAdmin(user?.role);
   const valide = decision !== "" && (decision === "VALIDE" || commentaire.trim().length > 0);
   return (
     <Modal open onClose={onClose} title={`Avis — ${inspection.libelle}`} sale={() => decision !== "" || commentaire !== ""}>

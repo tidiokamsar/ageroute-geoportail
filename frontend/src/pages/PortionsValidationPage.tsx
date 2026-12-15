@@ -1,3 +1,5 @@
+import { estSuperAdmin } from "../lib/superAdmin";
+import { useAuth } from "../lib/auth";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, RotateCcw, XCircle } from "lucide-react";
@@ -65,6 +67,7 @@ function metres(v: number): string {
 }
 
 export function PortionsValidationPage() {
+  const { user } = useAuth();
   const client = useQueryClient();
   const [selection, setSelection] = useState<string | null>(null);
   const [commentaire, setCommentaire] = useState("");
@@ -236,8 +239,9 @@ export function PortionsValidationPage() {
                   </div>
 
                   <p className="text-xs text-slate-500">
-                    Vous ne pouvez pas valider une portion que vous avez vous-même proposée :
-                    le serveur le refuse, et c'est la séparation des rôles qui l'exige.
+                    {estSuperAdmin(user?.role)
+                      ? "Administrateur, vous pouvez valider une portion que vous avez vous-même proposée : la décision est tracée comme une auto-validation."
+                      : "Vous ne pouvez pas valider une portion que vous avez vous-même proposée : le serveur le refuse, et c'est la séparation des rôles qui l'exige."}
                   </p>
                 </div>
               )}

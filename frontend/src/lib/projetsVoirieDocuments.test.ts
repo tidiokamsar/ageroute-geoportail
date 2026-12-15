@@ -24,6 +24,13 @@ describe("transitions proposees", () => {
     expect(t.proposees.map((x) => x.statut)).toEqual(["A_CORRIGER", "REJETE"]);
     expect(t.ecartees).toEqual([{ statut: "VALIDE", raison: expect.stringMatching(/séparation des tâches/) }]);
   });
+  it("ADMIN deposant (decision du 15/12/2026) : VALIDE lui est propose ; un GESTIONNAIRE deposant reste ecarte", () => {
+    expect(transitionsPourCompte(lu(), "u-dep", "ADMIN").proposees.map((x) => x.statut)).toEqual(["VALIDE", "A_CORRIGER", "REJETE"]);
+    expect(transitionsPourCompte(lu(), "u-dep", "ADMIN").ecartees).toEqual([]);
+    const g = transitionsPourCompte(lu(), "u-dep", "GESTIONNAIRE");
+    expect(g.proposees.map((x) => x.statut)).toEqual(["A_CORRIGER", "REJETE"]);
+    expect(g.ecartees).toEqual([{ statut: "VALIDE", raison: expect.stringMatching(/séparation des tâches/) }]);
+  });
   it("une autre personne habilitee recoit VALIDE (justification exigee)", () => {
     const t = transitionsPourCompte(lu(), "u-autre");
     expect(t.proposees.find((x) => x.statut === "VALIDE")).toEqual({ statut: "VALIDE", libelle: "Valider", justificationExigee: true });
