@@ -3,7 +3,7 @@
  *
  * « En tant qu'ADMIN on doit avoir tous les droits et valider tout. La regle s'applique aux autres comptes, pas a ADMIN. ADMIN est le
  * super-utilisateur : il valide tout, modifie tout, fait tout ce qui est possible dans tous les modules et a acces a tout. »
- * (docs/terrain/DECISIONS-RELEVE-ET-VISION.md, docs/projets-voirie/DECISIONS-DSI.md section 9, docs/securite/CONTROLE-ACCES.md section 4.3)
+ * (docs/terrain/DECISIONS-RELEVE-ET-VISION.md, le registre des decisions DSI, section 9, docs/securite/CONTROLE-ACCES.md section 4.3)
  *
  * CE QUE LE PREDICAT LEVE, POUR L'ADMIN SEUL
  *

@@ -19,8 +19,14 @@ const d = (o: Partial<Parameters<typeof approbationPermise>[0]> = {}) => ({
 });
 
 describe("approbationPermise", () => {
-  it("refuse l'auto-approbation, meme a un ADMIN, avec le code stable AUTO_VALIDATION et une explication qui nomme l'etape", () => {
-    const v = approbationPermise(d({ approbateurId: "u-auteur" }));
+  it("ADMIN super-utilisateur (decision du 15/12/2026) : approuve sa propre production, verdict marque autoValidationAdmin", () => {
+    // Jusqu'au 15/12/2026 : « refuse l'auto-approbation, meme a un ADMIN ».
+    expect(approbationPermise(d({ approbateurId: "u-auteur", approbateurRole: "ADMIN" }))).toEqual({ permis: true, autoValidationAdmin: true });
+    expect(approbationPermise(d({ approbateurRole: "ADMIN" }))).toEqual({ permis: true });
+  });
+
+  it("refuse l'auto-approbation a un GESTIONNAIRE, avec le code stable AUTO_VALIDATION et une explication qui nomme l'etape", () => {
+    const v = approbationPermise(d({ approbateurId: "u-auteur", approbateurRole: "GESTIONNAIRE" }));
     expect(v).toMatchObject({ permis: false, motif: "AUTO_VALIDATION" });
     if (!v.permis) {
       expect(v.explication).toContain(EXPLICATIONS.AUTO_VALIDATION);
@@ -35,7 +41,7 @@ describe("approbationPermise", () => {
 
   it("refuse si l'approbateur figure parmi TOUS les intervenants precedents, pas seulement le premier", () => {
     const v = approbationPermise(d({
-      approbateurId: "u2",
+      approbateurId: "u2", approbateurRole: "GESTIONNAIRE",
       intervenants: [{ id: "u1", etape: "a figé la fiche" }, { id: "u2", etape: "a arbitré la fiche" }],
     }));
     expect(v).toMatchObject({ permis: false, motif: "AUTO_VALIDATION" });

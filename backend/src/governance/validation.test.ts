@@ -71,11 +71,24 @@ describe("Un seul etat d'attente, pour toutes les origines", () => {
 });
 
 describe("Nul ne rend officiel ce qu'il a produit", () => {
-  it("refuse l'auto-validation, meme a un ADMIN", () => {
-    // Le role le plus eleve n'y change rien : la separation protege la donnee, pas la
-    // hierarchie.
-    expect(validationPermise(d({ auteurId: "x", validateurId: "x", validateurRole: "ADMIN" })))
+  it("refuse l'auto-validation a un GESTIONNAIRE (inchange)", () => {
+    expect(validationPermise(d({ auteurId: "x", validateurId: "x", validateurRole: "GESTIONNAIRE" })))
       .toEqual({ permis: false, motif: "AUTO_VALIDATION" });
+  });
+
+  it("ADMIN super-utilisateur (decision du 15/12/2026) : valide sa propre production, et le verdict le dit pour l'audit", () => {
+    // Jusqu'au 15/12/2026, ce test affirmait l'inverse (« refuse l'auto-validation, meme a un ADMIN »).
+    expect(validationPermise(d({ auteurId: "x", validateurId: "x", validateurRole: "ADMIN" })))
+      .toEqual({ permis: true, autoValidationAdmin: true });
+    // Un ADMIN qui n'est pas l'auteur : rien n'est leve, aucun marqueur.
+    expect(validationPermise(d({ validateurRole: "ADMIN", validateurId: "admin-2" }))).toEqual({ permis: true });
+  });
+
+  it("ADMIN : les controles de coherence restent (transition, commentaire du refus)", () => {
+    expect(validationPermise(d({ auteurId: "x", validateurId: "x", validateurRole: "ADMIN", statutActuel: "VALIDE" })))
+      .toEqual({ permis: false, motif: "TRANSITION_INTERDITE" });
+    expect(validationPermise(d({ auteurId: "x", validateurId: "x", validateurRole: "ADMIN", decision: "REJETE", commentaire: " " })))
+      .toEqual({ permis: false, motif: "COMMENTAIRE_REQUIS" });
   });
 
   it("refuse aussi l'auto-rejet", () => {
@@ -178,6 +191,11 @@ describe("La delegation resserre, sans jamais contourner l'auto-validation", () 
   it("refuse hors delegation", () => {
     expect(validationPermise(d({ delegation: { permis: false } })))
       .toEqual({ permis: false, motif: "HORS_DELEGATION" });
+  });
+
+  it("ADMIN super-utilisateur (15/12/2026) : jamais HORS_DELEGATION, et le verdict le dit (delegationLeveeAdmin)", () => {
+    expect(validationPermise(d({ validateurRole: "ADMIN", validateurId: "admin-1", delegation: { permis: false } })))
+      .toEqual({ permis: true, delegationLeveeAdmin: true });
   });
 
   it("accepte avec une delegation couvrante", () => {

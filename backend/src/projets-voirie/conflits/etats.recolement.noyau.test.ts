@@ -38,8 +38,8 @@ describe("cloture d'un dossier a deplacement de reseau decide", () => {
     expect(cloture({ decisionsApprouvees: [proteger], recolementValide: true })).toMatchObject({ ok: true, recolementValideUtilise: false });
   });
 
-  it("le recolement valide ne dispense de rien d'autre : separation des taches, role, justification", () => {
-    expect(cloture({ recolementValide: true, acteurId: "u-admin", proposeurClotureId: "u-admin" })).toMatchObject({ ok: false, status: 409, code: "SEPARATION_DES_TACHES" });
+  it("le recolement valide ne dispense de rien d'autre : role, justification (la separation de la cloture est levee pour l'ADMIN depuis le 15/12/2026, marquee)", () => {
+    expect(cloture({ recolementValide: true, acteurId: "u-admin", proposeurClotureId: "u-admin" })).toMatchObject({ ok: true, autoValidationAdmin: true });
     expect(cloture({ recolementValide: true, role: "GESTIONNAIRE" })).toMatchObject({ ok: false, status: 403, code: "ROLE_INSUFFISANT" });
     expect(cloture({ recolementValide: true, justification: "court" })).toMatchObject({ ok: false, status: 422, code: "JUSTIFICATION_REQUISE" });
   });

@@ -309,15 +309,25 @@ describe("POST /api/v2/baremes/:id/approuver", () => {
     expect(a.after.commentaire).toBe(COMMENTAIRE);
   });
 
-  it("MUTATION DE CONTROLE : un ADMIN n'approuve PAS le prix qu'il a posé lui-même (AUTO_VALIDATION, 403)", async () => {
+  it("ADMIN super-utilisateur (decision du 15/12/2026) : il approuve le prix qu'il a posé lui-même ; l'audit porte autoValidationAdmin", async () => {
+    // Jusqu'au 15/12/2026 : MUTATION DE CONTROLE, 403 AUTO_VALIDATION. L'approbation est reservee a l'ADMIN (garde de role, test
+    // « un GESTIONNAIRE n'approuve pas » ci-dessous) : la separation est levee de fait sur cette route ; elle reste dans
+    // `approbationPermise` pour tout autre role (governance/separation-taches.test.ts).
     h.compte = { id: "u-adm1", role: "ADMIN", email: "adm1@ageroute.gov.gn" };
     await request(app).patch("/3").send({ anneeReference: 2026, largeurChausseeM: 6.5, motif: MOTIF });
     const r = await request(app).post("/3/approuver").send(corpsApprobation());
-    expect(r.status).toBe(403);
-    expect(r.body.code).toBe("AUTO_VALIDATION");
-    expect(r.body.error).toContain("un autre compte doit approuver");
-    expect(h.db.ligne.approuveLe).toBeNull();
-    expect(h.db.hist.filter((x) => x.evenement === "APPROBATION")).toHaveLength(0);
+    expect(r.status).toBe(200);
+    expect(h.db.ligne.approuveLe).not.toBeNull();
+    expect(h.db.hist.filter((x) => x.evenement === "APPROBATION")).toHaveLength(1);
+    const audit = h.db.audits.find((a) => a.action === "VALIDATE");
+    expect(audit?.after).toMatchObject({ autoValidationAdmin: true });
+  });
+
+  it("un ADMIN qui approuve le prix posé par un autre : aucun marqueur d'auto-validation dans l'audit", async () => {
+    await poser();
+    h.compte = { id: "u-adm1", role: "ADMIN", email: "adm1@ageroute.gov.gn" };
+    expect((await request(app).post("/3/approuver").send(corpsApprobation())).status).toBe(200);
+    expect(h.db.audits.find((a) => a.action === "VALIDATE")?.after).not.toHaveProperty("autoValidationAdmin");
   });
 
   it("une modification de libellé par l'approbateur ne l'exclut pas (il n'a pas posé le prix)", async () => {
