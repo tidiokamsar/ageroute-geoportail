@@ -16,6 +16,8 @@ import { Ecusson, ecussonHtml } from "./public/Ecusson";
 import { FicheElement } from "./public/FicheElement";
 import { PanneauInfos, type CoucheKey } from "./public/PanneauInfos";
 import { calculerStats, type StatsReseau } from "./public/stats";
+import { STYLE_SITUATION } from "../lib/reseauNational";
+import { lignesDeGeometrie } from "../lib/exportCartePdf";
 import { RechercheRoute, type RouteIndexee } from "./public/RechercheRoute";
 import { VoirieLocaleLayer, type CategorieVoirie } from "./geoportail/VoirieLocaleLayer";
 import { geoJsonToLatLngs, STATUT_LABELS, type PublicCarteData, type SelectedFeature } from "./public/types";
@@ -151,9 +153,9 @@ export function PublicCartePage() {
   }
   const [couches, setCouches] = useState<Record<CoucheKey, boolean>>({
     troncons: true,
-    // Decochee au demarrage. Un visiteur vient d'abord voir l'etat des routes ; les
-    // chantiers se superposent au reseau et le masquent avant qu'on ait rien demande.
-    chantiers: false,
+    // Les travaux du reseau national sont montres d'emblee (demande du 15/12/2026) : peu nombreux (une vingtaine de
+    // sections), ils ne masquent pas l'etat des routes.
+    chantiers: true,
     pointsNoirs: true,
     ouvrages: false,
     pontsOsm: false,
@@ -265,6 +267,14 @@ export function PublicCartePage() {
     () => (data?.chantiers ?? []).filter((c) => c.statut === "EN_COURS"),
     [data]
   );
+  /** Travaux du referentiel du reseau national (remplacent l'ancien registre depuis le 15/12/2026), en [lat, lon]. */
+  const travauxLignes = useMemo(
+    () =>
+      (data?.travaux ?? [])
+        .map((t) => ({ t, lignes: lignesDeGeometrie(t.geometrie as GeoJSON.Geometry | null).map((l) => l.map(([lon, lat]) => [lat, lon] as [number, number])) }))
+        .filter((x) => x.lignes.length > 0),
+    [data]
+  );
   const chantierLines = useMemo(
     () =>
       chantiersEnCours
@@ -282,7 +292,8 @@ export function PublicCartePage() {
     () =>
       calculerStats(
         data?.troncons ?? [],
-        (data?.chantiers ?? []).filter((c) => c.statut === "EN_COURS").length,
+        // « En travaux » : construction ou reconstruction en cours (les marches attribues et les projets ne le sont pas encore).
+        (data?.travaux ?? []).filter((t) => t.situation === "CONSTRUCTION_EN_COURS" || t.situation === "RECONSTRUCTION_EN_COURS").length,
         (data?.pointsNoirs ?? []).length,
         data?.reseau?.km,
       ),
@@ -487,6 +498,20 @@ export function PublicCartePage() {
               >
                 <Tooltip sticky>
                   <span className="font-semibold">{t.nom}</span> — {ETAT_LABELS[t.etat] ?? t.etat}
+                </Tooltip>
+              </Polyline>
+            ))}
+
+          {couches.chantiers &&
+            travauxLignes.map(({ t, lignes }) => (
+              <Polyline
+                key={t.id}
+                positions={lignes}
+                pathOptions={{ color: STYLE_SITUATION[t.situation].couleur, weight: 6, opacity: 0.9 }}
+                eventHandlers={{ click: () => setSelected({ kind: "travaux", data: t }) }}
+              >
+                <Tooltip sticky>
+                  <span className="font-semibold">{t.route}</span> {[t.origine, t.extremite].filter(Boolean).join(" – ")} : {STYLE_SITUATION[t.situation].libelle}
                 </Tooltip>
               </Polyline>
             ))}

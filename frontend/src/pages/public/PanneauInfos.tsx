@@ -4,6 +4,10 @@ import { CLASSE_LABELS } from "./types";
 import type { EtatPatrimoine } from "../../types";
 import { legendeVoirie } from "../geoportail/VoirieLocaleLayer";
 import type { StatsReseau } from "./stats";
+import { STYLE_SITUATION } from "../../lib/reseauNational";
+
+/** Situations des travaux montrees au public, dans l'ordre de la legende. */
+export const SITUATIONS_TRAVAUX_PUBLIQUES = ["CONSTRUCTION_EN_COURS", "RECONSTRUCTION_EN_COURS", "MARCHE_ATTRIBUE", "EN_PROJET"] as const;
 
 export type { StatsReseau };
 
@@ -108,7 +112,7 @@ export function PanneauInfos({
               {stats.totalKm.toLocaleString("fr-FR")} km de routes classées
             </span>
             <span className="block truncate text-xs text-slate-500">
-              {stats.chantiersEnCours} chantier{stats.chantiersEnCours > 1 ? "s" : ""} en cours ·{" "}
+              {stats.chantiersEnCours} section{stats.chantiersEnCours > 1 ? "s" : ""} en travaux ·{" "}
               {stats.pointsNoirs} point{stats.pointsNoirs > 1 ? "s" : ""} noir
               {stats.pointsNoirs > 1 ? "s" : ""}
             </span>
@@ -238,16 +242,25 @@ export function PanneauInfos({
             </div>
 
             <Case coche={couches.chantiers} onChange={() => onToggleCouche("chantiers")} gras>
-              Chantiers en cours
+              Travaux sur les routes nationales
             </Case>
             {/* La legende ne liste plus les quatre statuts : la carte n'en dessine
                 qu'un. L'afficher laisserait croire qu'un chantier termine est visible
                 quelque part, et ferait chercher ce qui n'y est pas. */}
             {couches.chantiers && (
-              <p className="mb-1 pl-5 text-[11px] leading-snug text-slate-500">
-                Seuls les chantiers en cours sont cartographiés. Les travaux achevés,
-                planifiés ou suspendus restent au registre.
-              </p>
+              <div className="mb-1 pl-5">
+                <ul className="space-y-0.5" aria-label="Légende des travaux">
+                  {SITUATIONS_TRAVAUX_PUBLIQUES.map((s) => (
+                    <li key={s} className="flex items-center gap-2 text-[11px] text-slate-700">
+                      <span className="inline-block h-1 w-5 rounded" style={{ backgroundColor: STYLE_SITUATION[s].couleur }} aria-hidden="true" />
+                      {STYLE_SITUATION[s].libelle}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-1 text-[11px] leading-snug text-slate-500">
+                  D'après l'inventaire du réseau routier national, non vérifié sur le terrain. Toute la section est colorée.
+                </p>
+              </div>
             )}
 
             <Case coche={couches.pointsNoirs} onChange={() => onToggleCouche("pointsNoirs")} gras>

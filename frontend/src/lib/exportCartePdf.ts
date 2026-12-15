@@ -243,7 +243,7 @@ export const RESOLUTIONS: Record<Resolution, { libelle: string; toleranceMm: num
 
 export type ModeCarte = "ACTUELLE" | "NATIONALE" | "PERSONNALISEE";
 export type Coloration = "situation" | "route";
-export type CleModele = "GENERALE" | "ROUTES_NATIONALES" | "CONSTRUCTION" | "RECONSTRUCTION" | "MARCHES" | "PROJETS" | "REGION";
+export type CleModele = "GENERALE" | "TRAVAUX" | "ROUTES_NATIONALES" | "CONSTRUCTION" | "RECONSTRUCTION" | "MARCHES" | "PROJETS" | "REGION";
 
 export interface Modele {
   cle: CleModele;
@@ -258,6 +258,7 @@ export interface Modele {
 
 export const MODELES: Modele[] = [
   { cle: "GENERALE", libelle: "Carte routière générale", titre: "Carte routière générale de la Guinée", sousTitre: "Réseau routier national et situation des travaux", coloration: "situation", cadrage: "national" },
+  { cle: "TRAVAUX", libelle: "Travaux en cours et prévus", titre: "Travaux sur le réseau routier national", sousTitre: "Construction, reconstruction, marchés attribués et projets", situations: ["CONSTRUCTION_EN_COURS", "RECONSTRUCTION_EN_COURS", "MARCHE_ATTRIBUE", "EN_PROJET"], coloration: "situation", cadrage: "national" },
   { cle: "ROUTES_NATIONALES", libelle: "Routes nationales", titre: "Routes nationales de la Guinée", sousTitre: "Sections du réseau routier national par route", coloration: "route", cadrage: "national" },
   { cle: "CONSTRUCTION", libelle: "Sections en construction", titre: "Sections en construction", sousTitre: "Réseau routier national : travaux de construction en cours", situations: ["CONSTRUCTION_EN_COURS"], coloration: "situation", cadrage: "national" },
   { cle: "RECONSTRUCTION", libelle: "Sections en reconstruction", titre: "Sections en reconstruction", sousTitre: "Réseau routier national : travaux de reconstruction en cours", situations: ["RECONSTRUCTION_EN_COURS"], coloration: "situation", cadrage: "national" },
@@ -319,12 +320,15 @@ export function resoudreCarte(p: ParametresCarte, regions: readonly RegionRef[] 
   const m = modele(p.cleModele ?? "GENERALE");
   const filtres: FiltresReseau = {};
   if (m.situations) filtres.situation = [...m.situations];
-  if (m.cle === "REGION" && p.region) {
+  // Une region peut cadrer n'importe quel modele (travaux d'une region, reseau d'une region...).
+  if (p.region) {
     filtres.region = p.region.id;
+    const descR = decrireFiltres({ situation: filtres.situation }, regions);
     return {
       filtres, cadrage: { type: "sections" }, coloration: m.coloration,
-      titre: `Réseau routier national : région de ${p.region.nom}`, sousTitre: m.sousTitre,
-      perimetre: `Cadrage : sections de la région de ${p.region.nom}. Sections : toutes celles qui traversent la région.`,
+      titre: m.cle === "REGION" ? `Réseau routier national : région de ${p.region.nom}` : `${m.titre} : région de ${p.region.nom}`,
+      sousTitre: m.sousTitre,
+      perimetre: `Cadrage : sections de la région de ${p.region.nom}. Sections : ${descR.length ? descR.join(" ; ") : "toutes celles qui traversent la région"}.`,
     };
   }
   const desc = decrireFiltres(filtres, regions);
@@ -411,10 +415,12 @@ const GRIS_TEXTE = "#4b5563";
 const EPAISSEUR_FOND: Record<string, number> = { RN: 0.45, RR: 0.35, RU: 0.3, PISTE: 0.22 };
 const EPAISSEUR_SECTION = 0.95;
 
-export const TEXTE_FOND = "Fond vectoriel : tronçons du réseau classé du référentiel BDRI. Aucun fond de tuiles tiers (pas de licence de fond de carte).";
+export const TEXTE_FOND = "Fond vectoriel : tronçons du réseau routier classé d'AGEROUTE Guinée.";
+/** Producteur du document, tel que l'agence le signe (demande du 15/12/2026). */
+export const PRODUCTEUR = "SDMI AGEROUTE Guinée";
 
 export const texteSources = (dateReference: string | null) =>
-  `Sources : Référentiel BDRI ; RESEAU ROUTIER NATIONAL.xls, date de référence ${formaterDateReference(dateReference)}.`;
+  `Sources : AGEROUTE Guinée (inventaire du réseau routier national, date de référence ${formaterDateReference(dateReference)}).`;
 
 function lignesSection(s: SectionReseau): number[][][] {
   return s.geometrie?.coordinates ?? [];
@@ -460,8 +466,8 @@ export function composerPage(e: EntreePage): PlanPage {
   const maxTitre = Math.floor((W - xTitre - M - largeurDroite) / largeurCar(17));
   p.push({ t: "texte", x: xTitre, y: M + 7.5, texte: tronquer(e.titre, maxTitre), taillePt: 17, gras: true, couleur: NAVY });
   if (e.sousTitre) p.push({ t: "texte", x: xTitre, y: M + 14, texte: tronquer(e.sousTitre, Math.floor((W - xTitre - M - largeurDroite) / largeurCar(10.5))), taillePt: 10.5, couleur: GRIS_TEXTE });
-  p.push({ t: "texte", x: W - M, y: M + 5, texte: "AGEROUTE Guinée - Console BDRI", taillePt: 8, gras: true, couleur: NAVY, align: "right" });
-  p.push({ t: "texte", x: W - M, y: M + 10, texte: `Généré le ${formaterDateHeure(e.genereLe)}`, taillePt: 8, couleur: GRIS_TEXTE, align: "right" });
+  p.push({ t: "texte", x: W - M, y: M + 5, texte: "AGEROUTE Guinée", taillePt: 8, gras: true, couleur: NAVY, align: "right" });
+  p.push({ t: "texte", x: W - M, y: M + 10, texte: `Généré par ${PRODUCTEUR} le ${formaterDateHeure(e.genereLe)}`, taillePt: 8, couleur: GRIS_TEXTE, align: "right" });
   p.push({ t: "rect", x: M, y: M + hautBandeau - 2, l: W - 2 * M, h: 0.6, remplissage: "#f5a623" });
 
   // Zones : carte, panneau (legende, perimetre), pied
@@ -621,11 +627,11 @@ export function composerPage(e: EntreePage): PlanPage {
   }
 
   // Pied de page
-  const sources = vue ? "Sources : Référentiel BDRI (couches affichées à l'écran au moment de l'export)." : texteSources(e.dateReference);
+  const sources = vue ? "Sources : AGEROUTE Guinée (couches affichées à l'écran au moment de l'export)." : texteSources(e.dateReference);
   const fond = vue ? `Fond de carte : ${vue.attribution}` : TEXTE_FOND;
   const note = vue
-    ? "Document généré par la Console BDRI ; carte telle qu'affichée à l'écran au moment de l'export."
-    : "Document généré par la Console BDRI ; la situation des travaux est celle du fichier source à sa date de référence.";
+    ? `Document généré par ${PRODUCTEUR} le ${formaterDateHeure(e.genereLe)} ; carte telle qu'affichée à l'écran au moment de l'export.`
+    : `Document généré par ${PRODUCTEUR} le ${formaterDateHeure(e.genereLe)} ; situation des travaux à la date de référence de l'inventaire.`;
   const pagination = "1/1";
   const yPied = H - M - hautPied + 5;
   p.push({ t: "rect", x: M, y: yPied - 4, l: W - 2 * M, h: 0.3, remplissage: "#d1d5db" });
@@ -662,7 +668,7 @@ function rgb(hex: string): [number, number, number] {
 export function rendrePdf(plan: PlanPage, meta: { titre: string; format: FormatPage }): jsPDF {
   const f = FORMATS[meta.format];
   const doc = new jsPDF({ orientation: f.orientation, unit: "mm", format: f.papier, compress: true });
-  doc.setProperties({ title: nettoyerTexte(meta.titre), subject: "Réseau routier national", author: "AGEROUTE Guinée", creator: "Console BDRI" });
+  doc.setProperties({ title: nettoyerTexte(meta.titre), subject: "Réseau routier national", author: "AGEROUTE Guinée", creator: PRODUCTEUR });
   doc.setLineCap("round");
   doc.setLineJoin("round");
   for (const q of plan.primitives) {

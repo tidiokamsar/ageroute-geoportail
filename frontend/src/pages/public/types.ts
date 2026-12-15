@@ -72,17 +72,40 @@ export interface ReseauMesure {
   calculeeA: string;
 }
 
+/**
+ * Une section du referentiel du reseau national en travaux (construction, reconstruction, marche attribue, projet), sur la
+ * geometrie de ses troncons. Situation d'apres le fichier source a sa date de reference, non verifiee sur le terrain.
+ */
+export interface PublicTravaux {
+  id: string;
+  route: string;
+  rang: number;
+  origine: string | null;
+  extremite: string | null;
+  situation: "CONSTRUCTION_EN_COURS" | "RECONSTRUCTION_EN_COURS" | "MARCHE_ATTRIBUE" | "EN_PROJET";
+  mention: string | null;
+  distanceKm: number | null;
+  regions: string[];
+  dateReference: string;
+  /** GeoJSON (MultiLineString) simplifie, ou null. */
+  geometrie: unknown | null;
+}
+
 export interface PublicCarteData {
   reseau?: ReseauMesure;
   troncons: PublicTroncon[];
   pointsNoirs: PublicPointNoir[];
+  /** Ancien registre des chantiers : n'est plus publie (liste vide depuis le 15/12/2026), garde pour les integrations. */
   chantiers: PublicChantier[];
+  /** Travaux du referentiel du reseau national (depuis le 15/12/2026). */
+  travaux?: PublicTravaux[];
   ouvrages?: PublicOuvrage[];
 }
 
 export type SelectedFeature =
   | { kind: "troncon"; data: PublicTroncon }
   | { kind: "chantier"; data: PublicChantier }
+  | { kind: "travaux"; data: PublicTravaux }
   | { kind: "pointNoir"; data: PublicPointNoir }
   | { kind: "ouvrage"; data: PublicOuvrage };
 

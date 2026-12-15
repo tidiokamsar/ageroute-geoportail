@@ -173,3 +173,24 @@ describe("carte actuelle : la carte affichee, mise en page", () => {
     expect(plan.echelle.longueurMm / plan.echelle.km).toBeCloseTo(attendu, 5);
   });
 });
+
+describe("carte a la demande : contenu et region se combinent", () => {
+  it("les travaux d'une region : situations de travaux, region filtree, cadrage sur ses sections", () => {
+    const r = resoudreCarte({ mode: "PERSONNALISEE", cleModele: "TRAVAUX", region: { id: 4, nom: "Kankan" } });
+    expect(r.filtres).toEqual({ situation: ["CONSTRUCTION_EN_COURS", "RECONSTRUCTION_EN_COURS", "MARCHE_ATTRIBUE", "EN_PROJET"], region: 4 });
+    expect(r.cadrage).toEqual({ type: "sections" });
+    expect(r.titre).toContain("Kankan");
+  });
+  it("tout le reseau, Guinee entiere : aucun filtre de situation", () => {
+    const r = resoudreCarte({ mode: "PERSONNALISEE", cleModele: "GENERALE", region: null });
+    expect(r.filtres.situation).toBeUndefined();
+    expect(r.cadrage.type).toBe("emprise");
+  });
+  it("le pied de page signe AGEROUTE Guinee et le SDMI, sans mention de la console", () => {
+    const plan = composerPage(entree([]));
+    const textes = plan.primitives.flatMap((q) => (q.t === "texte" ? [q.texte] : []));
+    expect(plan.pied.sources).toContain("AGEROUTE Guinée");
+    expect(textes.some((t) => t.includes("SDMI AGEROUTE Guinée"))).toBe(true);
+    expect(textes.some((t) => /Console BDRI|référentiel BDRI/i.test(t))).toBe(false);
+  });
+});

@@ -68,7 +68,7 @@ describe("Dialogue Carte PDF", () => {
     monter();
     const d = await screen.findByRole("dialog", { name: "Carte PDF mise en page" });
     expect(d).toBeInTheDocument();
-    for (const n of ["Carte actuelle", "Carte nationale", "Personnalisée"]) expect(screen.getByRole("radio", { name: new RegExp(n) })).toBeInTheDocument();
+    for (const n of ["Carte actuelle", "Carte nationale", "Carte à la demande"]) expect(screen.getByRole("radio", { name: new RegExp(n) })).toBeInTheDocument();
     for (const n of ["Titre", "Sous-titre", "Format", "Résolution"]) expect(screen.getByLabelText(n)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Télécharger le PDF" })).toBeDisabled();
   });
@@ -105,8 +105,8 @@ describe("Dialogue Carte PDF", () => {
     const u = userEvent.setup();
     monter();
     await screen.findByRole("dialog");
-    await u.click(screen.getByRole("radio", { name: /Personnalisée/ }));
-    await u.selectOptions(screen.getByLabelText("Modèle"), "REGION");
+    await u.click(screen.getByRole("radio", { name: /Carte à la demande/ }));
+    await u.selectOptions(screen.getByLabelText("Contenu"), "REGION");
     expect(screen.getByRole("alert")).toHaveTextContent(/Choisissez une région/);
     expect(screen.getByRole("button", { name: "Aperçu" })).toBeDisabled();
     const region = screen.getByLabelText("Région");

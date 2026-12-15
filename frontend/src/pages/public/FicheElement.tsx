@@ -4,6 +4,7 @@ import { ETAT_COLORS, ETAT_LABELS, CHANTIER_COLORS } from "../geoportail/types";
 import { Ecusson } from "./Ecusson";
 import { CLASSE_LABELS, STATUT_LABELS, type SelectedFeature } from "./types";
 import { TYPE_OUVRAGE_LABEL } from "../geoportail/symbols";
+import { STYLE_SITUATION } from "../../lib/reseauNational";
 
 /**
  * Longueur lisible.
@@ -69,6 +70,7 @@ export function FicheElement({ feature, onClose }: { feature: SelectedFeature; o
   const entete = {
     troncon: { icone: <Route className="h-4 w-4" />, titre: "Route" },
     chantier: { icone: <HardHat className="h-4 w-4" />, titre: "Chantier" },
+    travaux: { icone: <HardHat className="h-4 w-4" />, titre: "Travaux" },
     pointNoir: { icone: <AlertTriangle className="h-4 w-4" />, titre: "Point noir" },
     ouvrage: { icone: <Landmark className="h-4 w-4" />, titre: "Ouvrage d'art" },
   }[feature.kind];
@@ -162,6 +164,27 @@ export function FicheElement({ feature, onClose }: { feature: SelectedFeature; o
                   </span>
                 </Ligne>
               )}
+            </>
+          )}
+
+          {feature.kind === "travaux" && (
+            <>
+              <Ligne label="Route">{feature.data.route}, section {feature.data.rang}</Ligne>
+              <Ligne label="Section">{[feature.data.origine, feature.data.extremite].filter(Boolean).join(" – ") || "Non renseignée"}</Ligne>
+              <Ligne label="Situation">
+                <span className="inline-flex items-center gap-2">
+                  <Pastille couleur={STYLE_SITUATION[feature.data.situation].couleur} />
+                  {STYLE_SITUATION[feature.data.situation].libelle}
+                </span>
+              </Ligne>
+              {feature.data.mention && <Ligne label="Précision">« {feature.data.mention} »</Ligne>}
+              {feature.data.distanceKm != null && <Ligne label="Longueur de la section">{feature.data.distanceKm.toLocaleString("fr-FR")} km</Ligne>}
+              {feature.data.regions.length > 0 && <Ligne label="Région">{feature.data.regions.join(", ")}</Ligne>}
+              <p className="mt-2 text-[11px] leading-snug text-slate-500">
+                Situation d'après l'inventaire du réseau routier national d'AGEROUTE
+                {feature.data.dateReference ? ` au ${new Date(feature.data.dateReference).toLocaleDateString("fr-FR")}` : ""}, non vérifiée sur le terrain.
+                Toute la section est colorée : l'emplacement exact des travaux n'y est pas précisé.
+              </p>
             </>
           )}
 

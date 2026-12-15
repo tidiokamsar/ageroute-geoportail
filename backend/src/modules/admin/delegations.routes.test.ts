@@ -276,7 +276,8 @@ describe("Deux points d'entrée, deux niveaux d'ouverture — et c'est délibér
     // PORTION est entre le 13/10/2026 avec `/api/v2/portions/:id/validation`. Cette liste
     // est un FAIT, pas une preference : l'ecran de gouvernance s'en sert pour ne pas
     // inviter a designer un validateur dans un domaine ou ce serait sans effet.
-    expect(r.body.actifs).toEqual(["DEFAUT", "OBSERVATION", "PORTION"]);
+    // ACTIVITE_CHANTIER est entre le 13/12/2026 avec `/api/v2/roadprogress/activites/:id/decision` (Lot 1 RoadProgress).
+    expect(r.body.actifs).toEqual(["DEFAUT", "OBSERVATION", "PORTION", "ACTIVITE_CHANTIER"]);
     expect(r.body.sansChemindeValidation).toHaveLength(5);
   });
 

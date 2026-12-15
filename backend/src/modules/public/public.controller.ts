@@ -3,7 +3,7 @@ import { prisma } from "../../lib/prisma";
 import { longueurReseauPublique } from "../../lib/reseau";
 import { tronconsService } from "../troncons/troncons.service";
 import { pointsNoirsService } from "../points-noirs/points-noirs.service";
-import { chantiersService } from "../chantiers/chantiers.service";
+import { sectionsActives } from "../../reseau-national/reseau-national.service";
 
 interface TronconGeoRow {
   id: string; code: string; nom: string; classe: string; etat: string;
@@ -13,10 +13,6 @@ interface TronconGeoRow {
 }
 interface PointNoirGeoRow {
   id: string; gravite: string; region: string | null; lat: number; lon: number;
-}
-interface ChantierGeoRow {
-  id: string; statut: string; avancementPct: number; region: string | null;
-  geometry: string | null; approximate: boolean; lat: number | null; lon: number | null;
 }
 interface OuvrageGeoRow {
   id: string; nom: string; type: string; etat: string; lat: number; lon: number;
@@ -86,10 +82,20 @@ export async function carteGeoHandler(req: Request, res: Response, next: NextFun
   try {
     const simplification = toleranceSelonZoom(req.query.zoom);
     const decimales = decimalesSelonZoom(req.query.zoom);
-    const [troncons, pointsNoirs, chantiers, ouvrages, reseau] = await Promise.all([
+    const [troncons, pointsNoirs, travaux, ouvrages, reseau] = await Promise.all([
       tronconsService.listGeo({ simplification, decimales }) as Promise<TronconGeoRow[]>,
       pointsNoirsService.listGeo() as Promise<PointNoirGeoRow[]>,
-      chantiersService.listGeo() as Promise<ChantierGeoRow[]>,
+      /**
+       * Les travaux montres au public sont ceux du REFERENTIEL DU RESEAU NATIONAL (import actif du fichier « RESEAU ROUTIER
+       * NATIONAL », decision du 15/12/2026) : sections en construction, en reconstruction, a marche attribue ou en projet, sur la
+       * geometrie de leurs troncons. L'ancien registre des chantiers (import de juin, 8 chantiers sur 496 rattaches a un troncon)
+       * n'est plus publie : `chantiers` reste dans la reponse, vide, pour les integrations qui le lisent (carte integrable,
+       * intranet).
+       */
+      sectionsActives(
+        { situations: ["CONSTRUCTION_EN_COURS", "RECONSTRUCTION_EN_COURS", "MARCHE_ATTRIBUE", "EN_PROJET"] },
+        { geometrie: true, tolerance: Math.max(simplification, 0.0005) },
+      ),
       /**
        * La carte PUBLIQUE ne montre que l'inventaire d'AGEROUTE.
        *
@@ -157,9 +163,12 @@ export async function carteGeoHandler(req: Request, res: Response, next: NextFun
         etatDeclare: t.etatDeclare,
       })),
       pointsNoirs: pointsNoirs.map((p) => ({ id: p.id, gravite: p.gravite, region: p.region, lat: p.lat, lon: p.lon })),
-      chantiers: chantiers.map((c) => ({
-        id: c.id, statut: c.statut, avancementPct: c.avancementPct, region: c.region,
-        geometry: c.geometry, approximate: c.approximate, lat: c.lat, lon: c.lon,
+      chantiers: [],
+      /** Situation d'apres le fichier source, a sa date de reference ; non verifiee sur le terrain (le client le dit). */
+      travaux: travaux.map((t) => ({
+        id: t.id, route: t.route, rang: t.rang, origine: t.origine, extremite: t.extremite,
+        situation: t.situation, mention: t.mention, distanceKm: t.distanceKm, regions: t.regions,
+        dateReference: t.dateReference, geometrie: t.geometrie,
       })),
       /**
        * `aValider` : position et identite relevees dans un document de la DOA&A, pas

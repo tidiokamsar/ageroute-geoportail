@@ -32,7 +32,7 @@ export interface VueCarte {
 const MODES: { cle: ModeCarte; libelle: string; aide: string }[] = [
   { cle: "ACTUELLE", libelle: "Carte actuelle", aide: "La carte telle qu'affichée à l'écran (couches cochées, fond, zoom), mise en page avec légende, échelle et Nord." },
   { cle: "NATIONALE", libelle: "Carte nationale des travaux", aide: "Guinée entière : situation des routes et travaux, avec les filtres de la couche." },
-  { cle: "PERSONNALISEE", libelle: "Personnalisée", aide: "Un modèle de carte des travaux (construction, projets, région…), indépendant des filtres." },
+  { cle: "PERSONNALISEE", libelle: "Carte à la demande", aide: "Choisissez le contenu (travaux, tout le réseau, construction, projets…) et, si besoin, une région." },
 ];
 
 const CHAMP = "w-full rounded-md border border-gray-200 px-2 py-1.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-gold/60";
@@ -78,6 +78,7 @@ export function DialogueCartePdf({
 
   const modeleChoisi = modele(cleModele);
   const exigeRegion = mode === "PERSONNALISEE" && modeleChoisi.cle === "REGION";
+  const choixRegion = mode === "PERSONNALISEE";
   const region = regionId === "" ? null : (regions.data ?? []).find((r) => r.id === regionId) ?? null;
   const regionsRef = useMemo(() => (regions.data ?? []).map((r) => ({ id: r.id, nom: r.nom })), [regions.data]);
 
@@ -92,7 +93,7 @@ export function DialogueCartePdf({
       filtresCourants: filtres,
       empriseVue: v ? empriseDepuisVue(v.centre, v.zoom, v.largeurPx, v.hauteurPx) : null,
       cleModele,
-      region,
+      region: choixRegion ? region : null,
     }, regionsRef);
     // `ouvert` : la vue est relue a chaque ouverture (la carte a pu bouger entre deux, sans rendre la page).
   }, [mode, filtres, vueCarte, cleModele, region, regionsRef, ouvert]);
@@ -214,21 +215,21 @@ export function DialogueCartePdf({
 
             {mode === "PERSONNALISEE" && (
               <div>
-                <label htmlFor={`${id}-modele`} className="block text-xs font-medium text-gray-700">Modèle</label>
+                <label htmlFor={`${id}-modele`} className="block text-xs font-medium text-gray-700">Contenu</label>
                 <select id={`${id}-modele`} value={cleModele} onChange={(e) => setCleModele(e.target.value as CleModele)} className={CHAMP}>
                   {MODELES.map((m) => <option key={m.cle} value={m.cle}>{m.libelle}</option>)}
                 </select>
               </div>
             )}
 
-            {exigeRegion && (
+            {choixRegion && (
               <div>
                 <label htmlFor={`${id}-region`} className="block text-xs font-medium text-gray-700">Région</label>
                 <select
-                  id={`${id}-region`} value={regionId === "" ? "" : String(regionId)} required aria-required="true"
+                  id={`${id}-region`} value={regionId === "" ? "" : String(regionId)} required={exigeRegion} aria-required={exigeRegion}
                   onChange={(e) => setRegionId(e.target.value ? Number(e.target.value) : "")} className={CHAMP}
                 >
-                  <option value="">Choisir une région</option>
+                  <option value="">{exigeRegion ? "Choisir une région" : "Toute la Guinée"}</option>
                   {(regions.data ?? []).map((r) => <option key={r.id} value={r.id}>{r.nom}</option>)}
                 </select>
               </div>
