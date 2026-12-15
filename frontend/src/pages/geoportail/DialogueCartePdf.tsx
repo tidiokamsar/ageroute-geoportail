@@ -100,7 +100,7 @@ export function DialogueCartePdf({
 
   const ecran = mode === "ACTUELLE" && !!captureVue;
   const titre = titreSaisi ?? (ecran ? "Réseau routier de la Guinée" : resolue.titre);
-  const sousTitre = sousTitreSaisi ?? (ecran ? "Carte du géoportail BDRI" : resolue.sousTitre);
+  const sousTitre = sousTitreSaisi ?? (ecran ? "Géoportail routier d'AGEROUTE Guinée" : resolue.sousTitre);
   const perimetre = ecran ? "Vue affichée à l'écran au moment de l'export : emprise, zoom et couches cochées." : resolue.perimetre;
 
   // Tout changement de parametre rend l'apercu caduc : on ne telecharge que ce que l'on a vu. Une preparation en cours est abandonnee
