@@ -78,6 +78,10 @@ export const ENTITES_VALIDABLES = new Set([
   // Ajoute le 13/10/2026 : une portion de terrain est une proposition, et son auteur ne
   // peut pas la rendre officielle.
   "Portion",
+  // Ajoute le 13/12/2026 (RoadProgress, Lot 1) : une activite documentee sur un chantier
+  // est un constat de travaux, pas une donnee officielle. La regle vaut ici comme pour
+  // les autres entites.
+  "ActiviteChantier",
 ]);
 
 /** Roles habilites a trancher. Un agent de terrain propose, il ne valide pas. */

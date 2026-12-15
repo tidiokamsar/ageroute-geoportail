@@ -14,7 +14,7 @@ import { elementSuperposition } from "../components/terrain/terrain.testutil";
  */
 
 const h = vi.hoisted(() => ({
-  captures: [] as { texte: string; html: string }[],
+  captures: [] as { texte: string; html: string; classe: string }[],
   echec: false,
   appels: [] as string[],
   role: "GESTIONNAIRE",
@@ -23,9 +23,9 @@ const h = vi.hoisted(() => ({
 
 vi.mock("html2canvas", () => ({
   default: vi.fn(async (cible: HTMLElement) => {
-    h.captures.push({ texte: cible.textContent ?? "", html: cible.innerHTML });
+    h.captures.push({ texte: cible.textContent ?? "", html: cible.innerHTML, classe: cible.className });
     if (h.echec) throw new Error("capture impossible");
-    return { width: 10, height: 10, toDataURL: () => "data:image/png;base64,AA==" };
+    return { width: 10, height: 10, getContext: () => null, toDataURL: () => "data:image/png;base64,AA==" };
   }),
 }));
 vi.mock("jspdf", () => ({ jsPDF: class { addImage() {} save() {} } }));
@@ -65,35 +65,38 @@ function rendre() {
   return render(<QueryClientProvider client={qc}><MemoryRouter initialEntries={["/geoportail"]}><GeoportailPage /></MemoryRouter></QueryClientProvider>);
 }
 
-async function exporter(format: "Image PNG" | "Document PDF") {
+async function exporter(format: "Image de la carte (PNG)" | "Image de la carte (JPEG)") {
   const u = userEvent.setup({ delay: null });
   const { container } = rendre();
   await screen.findByText(/1 tronçon et 0 ouvrage portent un constat non validé/);
   await waitFor(() => expect(container.querySelector(".bdri-pastille-constate")).not.toBeNull());
   await u.click(screen.getByRole("button", { name: /Exporter/ }));
   await u.click(screen.getByRole("button", { name: format }));
-  await waitFor(() => expect(h.captures).toHaveLength(1));
+  await waitFor(() => expect(h.captures.length).toBeGreaterThanOrEqual(1));
   return container;
 }
 
 beforeEach(() => { h.captures.length = 0; h.echec = false; h.appels.length = 0; h.role = "GESTIONNAIRE"; h.modules = ["inspections"]; });
 
 describe("Export de la carte : l'état officiel seulement", () => {
-  it.each(["Image PNG", "Document PDF"] as const)("%s : au moment de la capture, ni pastille, ni liseré, ni rubrique, ni légende du constaté", async (format) => {
+  it.each(["Image de la carte (PNG)", "Image de la carte (JPEG)"] as const)("%s : au moment de la capture, ni pastille, ni liseré, ni rubrique, ni légende du constaté", async (format) => {
     await exporter(format);
-    expect(h.captures[0].texte).not.toMatch(TERRAIN);
-    expect(h.captures[0].html).not.toMatch(TERRAIN);
-    expect(h.captures[0].texte).toContain("État de la chaussée"); // la carte elle-même est bien capturée
+    for (const c of h.captures) {
+      expect(c.texte).not.toMatch(TERRAIN);
+      expect(c.html).not.toMatch(TERRAIN);
+    }
+    // C'est la carte seule qui est capturee (ni le volet ni la page), plus la photo d'ecran entiere d'autrefois.
+    expect(h.captures[0].classe).toContain("leaflet-container");
   });
   it("après la capture, tout est restauré", async () => {
-    const container = await exporter("Image PNG");
+    const container = await exporter("Image de la carte (PNG)");
     await waitFor(() => expect(container.querySelector(".bdri-pastille-constate")).not.toBeNull());
     expect(screen.getByLabelText("Légende des relevés de terrain")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Relevés terrain/ })).toBeInTheDocument();
   });
   it("si la capture échoue, tout est restauré aussi", async () => {
     h.echec = true;
-    const container = await exporter("Image PNG");
+    const container = await exporter("Image de la carte (PNG)");
     await waitFor(() => expect(screen.getByRole("button", { name: /Relevés terrain/ })).toBeInTheDocument());
     await waitFor(() => expect(container.querySelector(".bdri-pastille-constate")).not.toBeNull());
     expect(screen.getByLabelText("Légende des relevés de terrain")).toBeInTheDocument();

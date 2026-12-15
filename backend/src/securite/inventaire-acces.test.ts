@@ -236,6 +236,7 @@ const SANS_MODULE: Exception[] = [
   { motif: /^\w+ \/api\/v2\/correspondances(\/|$)/, raison: "D-C1-4 : table de correspondance des identifiants externes ; lecture a tout compte connecte, ecriture ADMIN et GESTIONNAIRE" },
   { motif: /^GET \/api\/v2\/mobile\/apk(\/info)?$/, raison: "telechargement de l'application de terrain par tout compte connecte (journalise SECURITY_EVENT)" },
   { motif: /^GET \/api\/v2$/, raison: "inventaire de la surface v2, reserve aux comptes connectes" },
+  { motif: /^\w+ \/api\/v2\/roadprogress(\/|$)/, raison: "RoadProgress (Lot 0, docs/reports/ROADPROGRESS-LOT-00-RAPPORT.md section 7) : agregateur de lecture SANS cle propre par decision d'architecture ; chaque objet servi porte le controle d'acces de son module source dans le handler (modulesAutorisesDe pour les photos d'OT, perimetreObservations pour les releves, perimetre de presentations.regles.ts pour les donnees du visualiseur) ; le test des routes roadprogress eprouve l'absence de tout champ financier" },
 ];
 
 /**
@@ -638,6 +639,7 @@ describe("Gardes structurelles : aucune route ne passe sans qu'on ait decide de 
       /^POST \/api\/simulateur\/budget$/,            // calcul sans ecriture, module `programmation`
       /^POST \/api\/v2\/taches-internes/,            // ROLES_ECRITURE verifie dans le handler (ADMIN, GESTIONNAIRE, INSPECTEUR)
       /^\w+ \/api\/v2\/projets-voirie\/:id\/workflow\//, // lot B3 : droit par PROFIL EFFECTIF (matrice du workflow, gardeWorkflow(action)) : un agent de terrain et un referent concessionnaire (LECTEUR rattache) ecrivent dans un cadre borne ; verifie par la section « Workflow » de ce fichier
+      /^\w+ \/api\/v2\/roadprogress\/(activites\/(:id|:id\/.*)|presentations(\/|$))/, // RoadProgress : la decision d'activite suit la GOUVERNANCE COMMUNE (governance/validation.ts : role valideur, anti-auto-validation, delegation du domaine ACTIVITE_CHANTIER) ; les presentations suivent le perimetre missions (presentations.regles.ts : LECTEUR jamais, INSPECTEUR les siennes, ADMIN/GESTIONNAIRE tout) ; la saisie d'activite porte ELLE un requireRole
     ];
     const sansRole = lignes
       .filter((l) => !estPublique(l) && l.methode !== "GET" && l.roles.length === 0)

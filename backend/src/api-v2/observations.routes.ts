@@ -43,7 +43,11 @@ export const observationsV2Router = Router();
  * par son role : il lisait les observations de toutes les regions. La region d'une observation est celle de
  * son premier lien renseigne (troncon, ouvrage, chantier, mission), comme pour les ecritures.
  */
-async function perimetreObservations(user: { id: string; role: string }): Promise<Prisma.ObservationWhereInput> {
+// Exportee depuis le Lot 1 RoadProgress : le visualiseur recompose des chronologies qui
+// CONTIENNENT des observations, et doit leur appliquer le meme perimetre que la route
+// qui les liste. Deux implementations separees finiraient par diverger -- la lecon de
+// /api/search est consignee dans lib/access.ts.
+export async function perimetreObservations(user: { id: string; role: string }): Promise<Prisma.ObservationWhereInput> {
   const affectation = await perimetreAffectation(user);
   const regions = await regionsVisibles(user);
   return (regions === null ? affectation : et(affectation, filtreRegionObservation(regions))) as Prisma.ObservationWhereInput;

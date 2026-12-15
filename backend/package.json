@@ -12,6 +12,7 @@
     "prisma:deploy": "prisma migrate deploy",
     "prisma:seed": "tsx prisma/seed.ts",
     "catalogue:defauts:seed": "tsx scripts/peupler-catalogue-defauts.ts",
+    "catalogue:activites:seed": "tsx scripts/peupler-catalogue-activites.ts",
     "condition:regle:seed": "tsx scripts/peupler-regle-condition.ts",
     "condition:regle:approuver": "tsx scripts/approuver-regle-condition.ts",
     "condition:regle:desapprouver": "tsx scripts/desapprouver-regle-condition.ts",

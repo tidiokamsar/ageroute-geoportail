@@ -37,21 +37,23 @@ set -euo pipefail
 COMMIT="${1:-}"
 SHA_ATTENDU="${2:-}"
 ARCHIVE_LOCALE="${3:-}"
-# Livraison feat/reseau-national-travaux (15/12/2026) : couche « Situation des routes et travaux », centre d'export
-# (carte PDF, inventaire Excel, CSV, GeoJSON), correctif du menu Exporter rogne, droits LECTEUR sur la proposition.
-# Contient aussi 8460874 (rattachement des releves sur tout le reseau), sur main mais jamais deploye.
-# Base : production a 110 migrations (releve du 02/12/2026 apres 79a64fa ; 291f07d n'en apportait aucune).
-# En attente = 1 migration (111 au total), additive, avec descente gardee, aucune ligne existante modifiee :
-# 20261215100000_reseau_national_sections (tables reseau_national_imports, _sections, _sections_troncons).
+# Livraison du 15/12/2026, deuxieme : export de la carte (carte actuelle mise en page, images de la carte seule) et fusion du
+# Lot 1 RoadProgress de Z.ai (feat/roadprogress : activites documentees, presentations, agregateur de lecture, API seulement),
+# avec le perimetre regional et le module `chantiers` appliques a ses routes (revue du 15/12).
+# Base : production a 111 migrations apres le deploiement de 2a068be (15/12, 05 h 39 ; relue apres l'import du referentiel).
+# En attente = 1 migration (112 au total), additive, avec descente gardee :
+# 20261213100000_roadprogress_activites_presentations (5 tables, valeur ACTIVITE_CHANTIER ajoutee a l'enum des domaines).
+# Son horodatage est ANTERIEUR a la derniere appliquee (20261215100000) : `prisma migrate deploy` applique toute migration absente
+# de la table, dans l'ordre des noms ; elle est donc la premiere (et seule) en attente. Essayee le 15/12 sur la base de developpement
+# (transaction annulee) : aucune erreur.
 # A REVERIFIER le jour du deploiement : si la production a change depuis, ce nombre est faux et le script s'arrete a l'etape 5.
-# Le referentiel n'est PAS importe par le deploiement : import separe par un ADMIN (POST /api/v2/reseau-national/imports).
 # Le conteneur GDAL (infra/geoconv) n'est PAS deploye : aucun fichier de production ne le reference.
 ATTENDUES_EN_ATTENTE=1
 # Seuil de disque libre en %. Defaut 15. L'operateur peut le passer consciemment
 # (ex. SEUIL_DISQUE=13) quand il a verifie le besoin transient du build (~1,6 Go :
 # dump, code-avant, couches d'image) et que l'arrondi de df arrete a tort.
 SEUIL_DISQUE="${SEUIL_DISQUE:-15}"
-PREMIERE_EN_ATTENTE="20261215100000_reseau_national_sections"
+PREMIERE_EN_ATTENTE="20261213100000_roadprogress_activites_presentations"
 DEPOT="tidiokamsar/ageroute-geoportail"
 HORODATAGE="$(date +%Y%m%d-%H%M%S)"
 SAUVEGARDES="/var/backups/bdri-deploiement/${HORODATAGE}"

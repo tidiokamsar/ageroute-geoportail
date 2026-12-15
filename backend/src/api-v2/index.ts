@@ -43,6 +43,7 @@ import { mobileV2Router } from "./mobile.routes";
 import { projetsVoirieV2Router } from "./projets-voirie.routes";
 import { terrainV2Router } from "./terrain.routes";
 import { parametresCollecteV2Router } from "./parametres-collecte.routes";
+import { roadprogressV2Router } from "./roadprogress.routes";
 import { requireAuth } from "../middleware/auth.middleware";
 import { reseauNationalV2Router } from "./reseau-national.routes";
 
@@ -151,6 +152,9 @@ apiV2Router.use("/projets-voirie", projetsVoirieV2Router);
 apiV2Router.use("/terrain", terrainV2Router);
 // Parametres de collecte administres (D-C1-4 « collecte », 01/12/2026 ; contrat CONTRAT-CAPTURE-TERRAIN.md, 14.2).
 apiV2Router.use("/parametres-collecte", parametresCollecteV2Router);
+// RoadProgress Visualizer (Lot 1) : agregateur de lecture des modules sources -- aucune cle
+// de module propre, chaque objet servi porte le controle d'acces de son module d'origine.
+apiV2Router.use("/roadprogress", roadprogressV2Router);
 
 /**
  * Inventaire de la surface v2, pour qu'un client sache ce qui existe reellement.
@@ -166,7 +170,7 @@ apiV2Router.use("/parametres-collecte", parametresCollecteV2Router);
 apiV2Router.get("/", requireAuth, (_req, res) => {
   res.json({
     version: "v2",
-    domaines: ["geo", "sync", "devices", "missions", "observations", "defauts", "field", "portions", "referentiels", "qualite", "reseau", "imports", "exploitation", "teledetection", "aide-decision", "programmation", "baremes", "perimetres", "integrations", "tableau-de-bord", "fiche-360", "taches-internes", "correspondances", "roulage", "referentiel", "chantiers", "inspections", "projets-voirie", "terrain", "parametres-collecte"],
+    domaines: ["geo", "sync", "devices", "missions", "observations", "defauts", "field", "portions", "referentiels", "qualite", "reseau", "imports", "exploitation", "teledetection", "aide-decision", "programmation", "baremes", "perimetres", "integrations", "tableau-de-bord", "fiche-360", "taches-internes", "correspondances", "roulage", "referentiel", "chantiers", "inspections", "projets-voirie", "terrain", "parametres-collecte", "roadprogress"],
     aVenir: [
       "auth", "tracks",
       "assets", "offline", "intelligence", "ai",
