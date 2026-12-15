@@ -95,13 +95,16 @@ describe("Qui voit la rubrique « Relevés terrain »", () => {
     expect(await screen.findByRole("button", { name: /Relevés terrain/ })).toBeInTheDocument();
     await waitFor(() => expect(terrain().length).toBeGreaterThan(0));
   });
-  it("un LECTEUR avec le module : superposition seule (constats), ni période ni relevés ni traces demandés", async () => {
+  // Decision D-C1-6 du 01/12/2026 (CONTROLE-ACCES.md ; CONTRAT-CAPTURE-TERRAIN.md 14.1) : le LECTEUR dote du module lit SES releves
+  // (portee « les siens et ceux de ses missions », filtree par le serveur). Avant elle, il n'avait que la superposition : ce test le
+  // verifiait et etait devenu perime.
+  it("un LECTEUR avec le module (D-C1-6) : rubrique « Relevés terrain » complète, superposition ET relevés demandés", async () => {
     h.role = "LECTEUR";
     rendre();
-    expect(await screen.findByRole("checkbox", { name: /Constaté, non validé/ })).toBeInTheDocument();
-    expect(screen.queryByRole("radiogroup", { name: "Période des relevés affichés" })).toBeNull();
+    expect(await screen.findByRole("button", { name: /Relevés terrain/ })).toBeInTheDocument();
+    expect(screen.getByRole("radiogroup", { name: "Période des relevés affichés" })).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: /Constaté, non validé/ })).toBeNull();
     await waitFor(() => expect(terrain().map((a) => a.url)).toContain("/v2/terrain/superposition"));
-    expect(terrain().map((a) => a.url)).not.toContain("/v2/terrain/carte");
   });
 });
 

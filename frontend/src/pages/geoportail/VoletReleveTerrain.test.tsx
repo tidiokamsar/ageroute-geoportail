@@ -166,12 +166,20 @@ describe("Droits : « Proposer une mise à jour » (contenu chargé avant de vé
     fireEvent.click(screen.getByRole("button", { name: "Proposer une mise à jour du tronçon" }));
     expect(screen.getByRole("dialog", { name: "Proposition simulée" })).toHaveTextContent("obs-1 : GN N0001 RN1");
   });
-  it("un LECTEUR voit le relevé mais n'a AUCUN bouton de mise à jour", async () => {
+  // D-C1-6 (01/12/2026) ouvre au LECTEUR la proposition depuis SON releve, et 14.7 (mineur 4) la lui refuse depuis celui d'un collegue
+  // de sa mission, qu'il peut lire. Le serveur le refuse (`mises-a-jour.service.ts`). ECHEC CONNU, NON CORRIGE ICI : le volet propose le
+  // bouton sans comparer l'auteur du releve au compte (`peutProposer`, `peutProposerMiseAJour`). Correction a decider hors de ce mandat.
+  it("un LECTEUR voit le relevé d'un autre agent mais n'a AUCUN bouton de mise à jour (14.7, mineur 4)", async () => {
     h.user = { id: "u-l", role: "LECTEUR", modulesAutorises: ["inspections"] };
     monter();
     await screen.findByRole("img", { name: /Photo du relevé/ });
     expect(screen.getByRole("button", { name: "Voir le tronçon" })).toBeInTheDocument(); // le contenu est bien là
     expect(screen.queryByRole("button", { name: /Proposer une mise à jour/ })).toBeNull();
+  });
+  it("un LECTEUR propose depuis SON relevé (D-C1-6)", async () => {
+    h.user = { id: "u-agent", role: "LECTEUR", modulesAutorises: ["inspections"] }; // auteur de l'epingle par defaut
+    monter();
+    expect(await screen.findByRole("button", { name: "Proposer une mise à jour du tronçon" })).toBeInTheDocument();
   });
   it("sans le module `inspections` : aucun bouton (l'ADMIN, exempté, l'a : contre-épreuve)", async () => {
     h.user = { id: "u-g", role: "GESTIONNAIRE", modulesAutorises: ["troncons"] };

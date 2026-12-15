@@ -110,7 +110,9 @@ describe("La fiche d'un tronçon constaté, pour un LECTEUR (revue M7)", () => {
   async function constatDansLaFiche() {
     const fiche = await screen.findByRole("dialog", { name: /Fiche : / });
     expect(within(fiche).getByRole("region", { name: "Constat non validé" })).toHaveTextContent("(non validé)");
-    expect(h.appels.some((u) => u.includes("dernier-releve"))).toBe(false); // un LECTEUR ne lit pas les relevés
+    // D-C1-6 (01/12/2026) : le LECTEUR dote du module lit SON dernier releve (portee « les siens », filtree par le serveur). Avant
+    // la decision, ce test exigeait l'inverse et etait devenu perime.
+    expect(h.appels.some((u) => u.includes("dernier-releve"))).toBe(true);
   }
   it("depuis la pastille de la carte", async () => {
     const container = await attendreCarte();
