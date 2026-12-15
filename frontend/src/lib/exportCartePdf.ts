@@ -345,6 +345,7 @@ export type Primitive =
   | { t: "polygone"; points: [number, number][]; remplissage?: string; trait?: string; epaisseur?: number }
   | { t: "texte"; x: number; y: number; texte: string; taillePt: number; gras?: boolean; couleur?: string; align?: "left" | "center" | "right" }
   | { t: "image"; dataUrl: string; x: number; y: number; l: number; h: number }
+  | { t: "cercle"; x: number; y: number; r: number; remplissage: string; trait?: string; epaisseur?: number }
   | { t: "clipDebut"; x: number; y: number; l: number; h: number }
   | { t: "clipFin" };
 
@@ -366,6 +367,29 @@ export interface EntreePage {
   sections: readonly SectionReseau[];
   troncons: readonly TronconFond[];
   logo?: Logo | null;
+  /** Mode « carte actuelle » : la carte telle qu'affichee a l'ecran (image), a la place du dessin vectoriel des sections. */
+  vueEcran?: VueEcran | null;
+}
+
+/** Entree de legende de la vue capturee : ce que montrent les couches cochees a l'ecran. */
+export interface EntreeLegendeVue { libelle: string; couleur: string; forme: "ligne" | "point"; tirets?: number[] }
+
+/** Capture de la carte affichee (sans le volet ni les boutons), avec ce qu'il faut pour l'echelle et la legende. */
+export interface VueEcran {
+  dataUrl: string;
+  /** Taille de la carte a l'ecran, en pixels CSS (pas ceux de l'image, qui peut etre agrandie). */
+  largeurPx: number;
+  hauteurPx: number;
+  zoom: number;
+  latCentre: number;
+  legende: EntreeLegendeVue[];
+  /** Attribution du fond de tuiles, obligatoire des que le fond figure sur le document. */
+  attribution: string;
+}
+
+/** Metres par pixel CSS d'une carte Leaflet (Web Mercator, tuiles de 256 px) a ce zoom et cette latitude. */
+export function metresParPixel(zoom: number, lat: number): number {
+  return (40_075_016.686 * Math.cos((lat * Math.PI) / 180)) / (256 * 2 ** zoom);
 }
 
 export interface PlanPage {
@@ -454,48 +478,68 @@ export function composerPage(e: EntreePage): PlanPage {
     : { x: M, y: carte.y + carte.hauteur + 4, largeur: W - 2 * M, hauteur: hautPanneau };
 
   // Carte
-  const emprise = empriseDeCadrage(e.cadrage, e.sections);
-  const proj = creerProjection(emprise, carte);
-  const projeterLigne = (l: number[][]) => decimer(l.filter((q) => Number.isFinite(q[0]) && Number.isFinite(q[1])).map(proj.projeter), tol);
+  const vue = e.vueEcran ?? null;
+  let mmParKm: number;
+  let visible: Emprise;
+  let dessinees: SectionReseau[] = [];
+  let sansGeometrie = 0;
+  if (vue) {
+    // Image de la carte affichee, centree dans le cadre sans deformation.
+    const ratio = vue.largeurPx / Math.max(1, vue.hauteurPx);
+    let l = carte.largeur, h = l / ratio;
+    if (h > carte.hauteur) { h = carte.hauteur; l = h * ratio; }
+    const ix = carte.x + (carte.largeur - l) / 2, iy = carte.y + (carte.hauteur - h) / 2;
+    p.push({ t: "rect", x: carte.x, y: carte.y, l: carte.largeur, h: carte.hauteur, remplissage: "#f3f4f6" });
+    p.push({ t: "image", dataUrl: vue.dataUrl, x: ix, y: iy, l, h });
+    const mmParPx = l / vue.largeurPx;
+    mmParKm = mmParPx / (metresParPixel(vue.zoom, vue.latCentre) / 1000);
+    visible = { ouest: 0, sud: 0, est: 0, nord: 0 };
+  } else {
+    const emprise = empriseDeCadrage(e.cadrage, e.sections);
+    const proj = creerProjection(emprise, carte);
+    const projeterLigne = (l: number[][]) => decimer(l.filter((q) => Number.isFinite(q[0]) && Number.isFinite(q[1])).map(proj.projeter), tol);
 
-  p.push({ t: "rect", x: carte.x, y: carte.y, l: carte.largeur, h: carte.hauteur, remplissage: "#fbfaf7" });
-  p.push({ t: "clipDebut", x: carte.x, y: carte.y, l: carte.largeur, h: carte.hauteur });
-  for (const t of e.troncons) {
-    const ep = EPAISSEUR_FOND[t.classe] ?? 0.18;
-    for (const l of t.lignes) {
-      const pts = projeterLigne(l);
-      if (pts.length >= 2 && !horsCadre(pts, carte)) p.push({ t: "ligne", points: pts, couleur: COULEUR_FOND, epaisseur: ep });
-    }
-  }
-  const dessinees = e.sections.filter((s) => lignesSection(s).length > 0);
-  const sansGeometrie = e.sections.length - dessinees.length;
-  const triees = [...dessinees].sort((a, b) => ORDRE_DESSIN.indexOf(a.situation) - ORDRE_DESSIN.indexOf(b.situation));
-  const etiquettes = new Map<string, { x: number; y: number; n: number }>();
-  for (const s of triees) {
-    const st = STYLE_SITUATION[s.situation];
-    const couleur = e.coloration === "route" ? COULEUR_ROUTE : st.couleur;
-    const tirets = e.coloration === "route" ? undefined : tiretsMm(st.tirets);
-    for (const l of lignesSection(s)) {
-      const pts = projeterLigne(l);
-      if (pts.length < 2 || horsCadre(pts, carte)) continue;
-      // Liseré blanc sous le trait : la section se detache du fond gris.
-      p.push({ t: "ligne", points: pts, couleur: "#ffffff", epaisseur: EPAISSEUR_SECTION + 0.5 });
-      p.push({ t: "ligne", points: pts, couleur, epaisseur: EPAISSEUR_SECTION, tirets });
-      if (e.coloration === "route") {
-        // Une etiquette par route, au milieu de sa plus longue ligne visible.
-        const milieu = pts[Math.floor(pts.length / 2)];
-        const deja = etiquettes.get(s.route);
-        if (!deja || pts.length > deja.n) etiquettes.set(s.route, { x: milieu[0], y: milieu[1], n: pts.length });
+    p.push({ t: "rect", x: carte.x, y: carte.y, l: carte.largeur, h: carte.hauteur, remplissage: "#fbfaf7" });
+    p.push({ t: "clipDebut", x: carte.x, y: carte.y, l: carte.largeur, h: carte.hauteur });
+    for (const t of e.troncons) {
+      const ep = EPAISSEUR_FOND[t.classe] ?? 0.18;
+      for (const l of t.lignes) {
+        const pts = projeterLigne(l);
+        if (pts.length >= 2 && !horsCadre(pts, carte)) p.push({ t: "ligne", points: pts, couleur: COULEUR_FOND, epaisseur: ep });
       }
     }
+    dessinees = e.sections.filter((s) => lignesSection(s).length > 0);
+    sansGeometrie = e.sections.length - dessinees.length;
+    const triees = [...dessinees].sort((a, b) => ORDRE_DESSIN.indexOf(a.situation) - ORDRE_DESSIN.indexOf(b.situation));
+    const etiquettes = new Map<string, { x: number; y: number; n: number }>();
+    for (const s of triees) {
+      const st = STYLE_SITUATION[s.situation];
+      const couleur = e.coloration === "route" ? COULEUR_ROUTE : st.couleur;
+      const tirets = e.coloration === "route" ? undefined : tiretsMm(st.tirets);
+      for (const l of lignesSection(s)) {
+        const pts = projeterLigne(l);
+        if (pts.length < 2 || horsCadre(pts, carte)) continue;
+        // Liseré blanc sous le trait : la section se detache du fond gris.
+        p.push({ t: "ligne", points: pts, couleur: "#ffffff", epaisseur: EPAISSEUR_SECTION + 0.5 });
+        p.push({ t: "ligne", points: pts, couleur, epaisseur: EPAISSEUR_SECTION, tirets });
+        if (e.coloration === "route") {
+          // Une etiquette par route, au milieu de sa plus longue ligne visible.
+          const milieu = pts[Math.floor(pts.length / 2)];
+          const deja = etiquettes.get(s.route);
+          if (!deja || pts.length > deja.n) etiquettes.set(s.route, { x: milieu[0], y: milieu[1], n: pts.length });
+        }
+      }
+    }
+    for (const [route, pos] of etiquettes) {
+      if (pos.x < carte.x + 4 || pos.x > carte.x + carte.largeur - 4 || pos.y < carte.y + 3 || pos.y > carte.y + carte.hauteur - 2) continue;
+      const l = route.length * largeurCar(7) + 2.4;
+      p.push({ t: "rect", x: pos.x - l / 2, y: pos.y - 2.9, l, h: 3.8, remplissage: "#ffffff", trait: COULEUR_ROUTE, epaisseur: 0.2 });
+      p.push({ t: "texte", x: pos.x, y: pos.y, texte: route, taillePt: 7, gras: true, couleur: COULEUR_ROUTE, align: "center" });
+    }
+    p.push({ t: "clipFin" });
+    mmParKm = proj.mmParKm;
+    visible = proj.visible;
   }
-  for (const [route, pos] of etiquettes) {
-    if (pos.x < carte.x + 4 || pos.x > carte.x + carte.largeur - 4 || pos.y < carte.y + 3 || pos.y > carte.y + carte.hauteur - 2) continue;
-    const l = route.length * largeurCar(7) + 2.4;
-    p.push({ t: "rect", x: pos.x - l / 2, y: pos.y - 2.9, l, h: 3.8, remplissage: "#ffffff", trait: COULEUR_ROUTE, epaisseur: 0.2 });
-    p.push({ t: "texte", x: pos.x, y: pos.y, texte: route, taillePt: 7, gras: true, couleur: COULEUR_ROUTE, align: "center" });
-  }
-  p.push({ t: "clipFin" });
 
   // Fleche du Nord (en haut a droite de la carte)
   const nx = carte.x + carte.largeur - 10, ny = carte.y + 6;
@@ -505,7 +549,7 @@ export function composerPage(e: EntreePage): PlanPage {
   p.push({ t: "texte", x: nx, y: ny + 13, texte: "N", taillePt: 8, gras: true, couleur: NAVY, align: "center" });
 
   // Echelle graphique (en bas a gauche de la carte)
-  const ech = echelleGraphique(proj.mmParKm, Math.min(55, carte.largeur * 0.3));
+  const ech = echelleGraphique(mmParKm, Math.min(55, carte.largeur * 0.3));
   const ex = carte.x + 5, ey = carte.y + carte.hauteur - 7;
   p.push({ t: "rect", x: ex - 3, y: ey - 6.5, l: Math.max(ech.longueurMm + 14, 58), h: 11, remplissage: "#ffffff", trait: "#d1d5db", epaisseur: 0.2 });
   const parts = ech.graduations.length - 1;
@@ -519,13 +563,13 @@ export function composerPage(e: EntreePage): PlanPage {
       p.push({ t: "texte", x, y: ey - 1.2, texte: i === parts ? `${formaterNombre(g, g % 1 ? 1 : 0)} km` : formaterNombre(g, g % 1 ? 1 : 0), taillePt: 6.5, couleur: NAVY, align: "center" });
     }
   });
-  p.push({ t: "texte", x: ex, y: ey + 3.8, texte: "Échelle approximative (projection équirectangulaire, WGS 84)", taillePt: 5, couleur: GRIS_TEXTE });
+  p.push({ t: "texte", x: ex, y: ey + 3.8, texte: vue ? "Échelle approximative (projection Web Mercator, au centre de la carte)" : "Échelle approximative (projection équirectangulaire, WGS 84)", taillePt: 5, couleur: GRIS_TEXTE });
 
   // Cadre de carte
   p.push({ t: "rect", x: carte.x, y: carte.y, l: carte.largeur, h: carte.hauteur, trait: NAVY, epaisseur: 0.4 });
 
   // Panneau : legende puis perimetre
-  const legende = e.coloration === "situation" ? legendeSituations(dessinees) : [];
+  const legende = !vue && e.coloration === "situation" ? legendeSituations(dessinees) : [];
   p.push({ t: "rect", x: panneau.x, y: panneau.y, l: panneau.largeur, h: panneau.hauteur, trait: "#d1d5db", epaisseur: 0.25 });
   const px = panneau.x + 4;
   let py = panneau.y + 6;
@@ -533,15 +577,19 @@ export function composerPage(e: EntreePage): PlanPage {
   const largeurCol = (panneau.largeur - 8) / colonnes;
   p.push({ t: "texte", x: px, y: py, texte: "Légende", taillePt: 10, gras: true, couleur: NAVY });
   py += 5;
-  const entrees: { libelle: string; couleur: string; epaisseur: number; tirets?: number[]; lisere?: boolean }[] = [];
-  if (e.coloration === "route") {
+  const entrees: { libelle: string; couleur: string; epaisseur: number; tirets?: number[]; lisere?: boolean; point?: boolean }[] = [];
+  if (vue) {
+    for (const l of vue.legende) entrees.push({ libelle: l.libelle, couleur: l.couleur, epaisseur: l.forme === "point" ? 0 : EPAISSEUR_SECTION, tirets: l.tirets, point: l.forme === "point" });
+  } else if (e.coloration === "route") {
     if (dessinees.length) entrees.push({ libelle: `Route nationale (${dessinees.length} sections)`, couleur: COULEUR_ROUTE, epaisseur: EPAISSEUR_SECTION, lisere: true });
   } else {
     for (const l of legende) entrees.push({ libelle: `${l.libelle} (${l.sections})`, couleur: l.couleur, epaisseur: EPAISSEUR_SECTION, tirets: l.tirets, lisere: true });
   }
-  if (!entrees.length) entrees.push({ libelle: "Aucune section dessinée", couleur: "#ffffff", epaisseur: 0 });
-  entrees.push({ libelle: "Route nationale du réseau classé (fond)", couleur: COULEUR_FOND, epaisseur: EPAISSEUR_FOND.RN });
-  entrees.push({ libelle: "Autre route classée (fond)", couleur: COULEUR_FOND, epaisseur: EPAISSEUR_FOND.RR });
+  if (!entrees.length) entrees.push({ libelle: vue ? "Aucune couche affichée" : "Aucune section dessinée", couleur: "#ffffff", epaisseur: 0 });
+  if (!vue) {
+    entrees.push({ libelle: "Route nationale du réseau classé (fond)", couleur: COULEUR_FOND, epaisseur: EPAISSEUR_FOND.RN });
+    entrees.push({ libelle: "Autre route classée (fond)", couleur: COULEUR_FOND, epaisseur: EPAISSEUR_FOND.RR });
+  }
   const maxCarLeg = Math.floor((largeurCol - 14) / largeurCar(7.5));
   const lignesParCol = Math.ceil(entrees.length / colonnes);
   // Un libelle trop long passe sur deux lignes plutot que d'etre tronque (le nombre de sections ne doit jamais disparaitre).
@@ -551,7 +599,9 @@ export function composerPage(e: EntreePage): PlanPage {
   entrees.forEach((en, i) => {
     const col = Math.floor(i / lignesParCol), rang = i % lignesParCol;
     const x = px + col * largeurCol, y = yLeg + rang * hauteurRang;
-    if (en.epaisseur > 0) {
+    if (en.point) {
+      p.push({ t: "cercle", x: x + 5, y: y - 1.1, r: 1.5, remplissage: en.couleur, trait: "#ffffff", epaisseur: 0.3 });
+    } else if (en.epaisseur > 0) {
       if (en.lisere) p.push({ t: "ligne", points: [[x, y - 1.1], [x + 10, y - 1.1]], couleur: "#ffffff", epaisseur: en.epaisseur + 0.5 });
       p.push({ t: "ligne", points: [[x, y - 1.1], [x + 10, y - 1.1]], couleur: en.couleur, epaisseur: en.epaisseur, tirets: en.tirets });
     }
@@ -571,19 +621,23 @@ export function composerPage(e: EntreePage): PlanPage {
   }
 
   // Pied de page
-  const sources = texteSources(e.dateReference);
+  const sources = vue ? "Sources : Référentiel BDRI (couches affichées à l'écran au moment de l'export)." : texteSources(e.dateReference);
+  const fond = vue ? `Fond de carte : ${vue.attribution}` : TEXTE_FOND;
+  const note = vue
+    ? "Document généré par la Console BDRI ; carte telle qu'affichée à l'écran au moment de l'export."
+    : "Document généré par la Console BDRI ; la situation des travaux est celle du fichier source à sa date de référence.";
   const pagination = "1/1";
   const yPied = H - M - hautPied + 5;
   p.push({ t: "rect", x: M, y: yPied - 4, l: W - 2 * M, h: 0.3, remplissage: "#d1d5db" });
   p.push({ t: "texte", x: M, y: yPied, texte: sources, taillePt: 7, couleur: "#111827" });
-  p.push({ t: "texte", x: M, y: yPied + 4, texte: TEXTE_FOND, taillePt: 6.5, couleur: GRIS_TEXTE });
-  p.push({ t: "texte", x: M, y: yPied + 8, texte: "Document généré par la Console BDRI ; la situation des travaux est celle du fichier source à sa date de référence.", taillePt: 6.5, couleur: GRIS_TEXTE });
+  p.push({ t: "texte", x: M, y: yPied + 4, texte: fond, taillePt: 6.5, couleur: GRIS_TEXTE });
+  p.push({ t: "texte", x: M, y: yPied + 8, texte: note, taillePt: 6.5, couleur: GRIS_TEXTE });
   p.push({ t: "texte", x: W - M, y: yPied + 8, texte: pagination, taillePt: 8, couleur: NAVY, align: "right" });
 
   return {
-    largeurMm: W, hauteurMm: H, primitives: p.map(nettoyerPrimitive), legende, echelle: ech, emprise: proj.visible,
+    largeurMm: W, hauteurMm: H, primitives: p.map(nettoyerPrimitive), legende, echelle: ech, emprise: visible,
     sectionsDessinees: dessinees.length, sectionsSansGeometrie: sansGeometrie,
-    pied: { sources: nettoyerTexte(sources), fond: nettoyerTexte(TEXTE_FOND), pagination },
+    pied: { sources: nettoyerTexte(sources), fond: nettoyerTexte(fond), pagination },
   };
 }
 
@@ -647,7 +701,13 @@ export function rendrePdf(plan: PlanPage, meta: { titre: string; format: FormatP
         break;
       }
       case "image":
-        doc.addImage(q.dataUrl, "PNG", q.x, q.y, q.l, q.h);
+        doc.addImage(q.dataUrl, q.dataUrl.startsWith("data:image/jpeg") ? "JPEG" : "PNG", q.x, q.y, q.l, q.h);
+        break;
+      case "cercle":
+        doc.setLineDashPattern([], 0);
+        doc.setFillColor(...rgb(q.remplissage));
+        if (q.trait) { doc.setDrawColor(...rgb(q.trait)); doc.setLineWidth(q.epaisseur ?? 0.2); }
+        doc.circle(q.x, q.y, q.r, q.trait ? "FD" : "F");
         break;
       case "clipDebut":
         doc.saveGraphicsState();
@@ -727,6 +787,14 @@ export async function rendreApercu(plan: PlanPage, pxParMm: number): Promise<str
         if (img) ctx.drawImage(img, q.x, q.y, q.l, q.h);
         break;
       }
+      case "cercle":
+        ctx.beginPath();
+        ctx.setLineDash([]);
+        ctx.arc(q.x, q.y, q.r, 0, Math.PI * 2);
+        ctx.fillStyle = q.remplissage;
+        ctx.fill();
+        if (q.trait) { ctx.strokeStyle = q.trait; ctx.lineWidth = q.epaisseur ?? 0.2; ctx.stroke(); }
+        break;
       case "clipDebut":
         ctx.save();
         ctx.beginPath();

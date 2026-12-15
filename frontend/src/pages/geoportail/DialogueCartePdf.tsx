@@ -7,7 +7,7 @@ import { lireSections, type FiltresReseau } from "../../lib/reseauNational";
 import {
   FORMATS, MODELES, RESOLUTIONS, chargerLogo, composerPage, empriseDepuisVue, lignesDeGeometrie, modele, nomFichierCarte,
   rendreApercu, rendrePdf, resoudreCarte,
-  type CleModele, type FormatPage, type ModeCarte, type PlanPage, type Resolution, type TronconFond,
+  type CleModele, type FormatPage, type ModeCarte, type PlanPage, type Resolution, type TronconFond, type VueEcran,
 } from "../../lib/exportCartePdf";
 import type { Region } from "../../types";
 import type { TronconGeoFeature } from "./types";
@@ -30,15 +30,15 @@ export interface VueCarte {
 }
 
 const MODES: { cle: ModeCarte; libelle: string; aide: string }[] = [
-  { cle: "ACTUELLE", libelle: "Carte actuelle", aide: "Emprise affichée à l'écran et filtres de la couche." },
-  { cle: "NATIONALE", libelle: "Carte nationale", aide: "Guinée entière, avec les filtres de la couche." },
-  { cle: "PERSONNALISEE", libelle: "Personnalisée", aide: "Un modèle de carte, indépendant des filtres affichés." },
+  { cle: "ACTUELLE", libelle: "Carte actuelle", aide: "La carte telle qu'affichée à l'écran (couches cochées, fond, zoom), mise en page avec légende, échelle et Nord." },
+  { cle: "NATIONALE", libelle: "Carte nationale des travaux", aide: "Guinée entière : situation des routes et travaux, avec les filtres de la couche." },
+  { cle: "PERSONNALISEE", libelle: "Personnalisée", aide: "Un modèle de carte des travaux (construction, projets, région…), indépendant des filtres." },
 ];
 
 const CHAMP = "w-full rounded-md border border-gray-200 px-2 py-1.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-gold/60";
 
 export function DialogueCartePdf({
-  ouvert, onFermer, filtresCourants, vueCarte, onFermetureFocus,
+  ouvert, onFermer, filtresCourants, vueCarte, captureVue, onFermetureFocus,
 }: {
   ouvert: boolean;
   onFermer: () => void;
@@ -46,11 +46,13 @@ export function DialogueCartePdf({
   filtresCourants?: FiltresReseau;
   /** Vue courante, lue a la demande (la page la garde dans une reference). */
   vueCarte?: () => VueCarte | null;
+  /** Capture de la carte affichee (mode « carte actuelle »), agrandie `facteur` fois. Null si la capture echoue. */
+  captureVue?: (facteur: number) => Promise<VueEcran | null>;
   /** Rend le focus au declencheur a la fermeture. */
   onFermetureFocus?: () => void;
 }) {
   const id = useId();
-  const [mode, setMode] = useState<ModeCarte>("NATIONALE");
+  const [mode, setMode] = useState<ModeCarte>(captureVue ? "ACTUELLE" : "NATIONALE");
   const [cleModele, setCleModele] = useState<CleModele>("GENERALE");
   const [regionId, setRegionId] = useState<number | "">("");
   const [titreSaisi, setTitreSaisi] = useState<string | null>(null);
@@ -95,8 +97,10 @@ export function DialogueCartePdf({
     // `ouvert` : la vue est relue a chaque ouverture (la carte a pu bouger entre deux, sans rendre la page).
   }, [mode, filtres, vueCarte, cleModele, region, regionsRef, ouvert]);
 
-  const titre = titreSaisi ?? resolue.titre;
-  const sousTitre = sousTitreSaisi ?? resolue.sousTitre;
+  const ecran = mode === "ACTUELLE" && !!captureVue;
+  const titre = titreSaisi ?? (ecran ? "Réseau routier de la Guinée" : resolue.titre);
+  const sousTitre = sousTitreSaisi ?? (ecran ? "Carte du géoportail BDRI" : resolue.sousTitre);
+  const perimetre = ecran ? "Vue affichée à l'écran au moment de l'export : emprise, zoom et couches cochées." : resolue.perimetre;
 
   // Tout changement de parametre rend l'apercu caduc : on ne telecharge que ce que l'on a vu. Une preparation en cours est abandonnee
   // (son resultat est ignore a son arrivee).
@@ -105,7 +109,7 @@ export function DialogueCartePdf({
   // Un nouveau mode ou un nouveau modele propose son propre titre.
   useEffect(() => { setTitreSaisi(null); setSousTitreSaisi(null); }, [mode, cleModele, regionId]);
 
-  const situationsVides = (mode === "ACTUELLE" || mode === "NATIONALE") && filtres.situation !== undefined && filtres.situation.length === 0;
+  const situationsVides = ((mode === "ACTUELLE" && !ecran) || mode === "NATIONALE") && filtres.situation !== undefined && filtres.situation.length === 0;
   const manque = exigeRegion && !region
     ? "Choisissez une région : le modèle « Par région » cadre la carte sur ses sections."
     : situationsVides
@@ -120,6 +124,23 @@ export function DialogueCartePdf({
     setPlan(null);
     setApercu(null);
     try {
+      if (ecran && captureVue) {
+        const [vue, logo] = await Promise.all([captureVue(resolution === "HAUTE" ? 3 : 2), chargerLogo()]);
+        if (!aJour()) return;
+        if (!vue) { setEtat("erreur"); return; }
+        const maintenant = new Date();
+        const p = composerPage({
+          format, resolution, titre, sousTitre, perimetre, dateReference: null, genereLe: maintenant,
+          coloration: "situation", cadrage: { type: "sections" }, sections: [], troncons: [], logo, vueEcran: vue,
+        });
+        const image = await rendreApercu(p, Math.min(RESOLUTIONS[resolution].pxParMm, 3));
+        if (!aJour()) return;
+        setPlan(p);
+        setGenereLe(maintenant);
+        setApercu(image);
+        setEtat("repos");
+        return;
+      }
       const [sections, fond, logo] = await Promise.all([
         lireSections(resolue.filtres, true),
         troncons.data ? Promise.resolve(troncons.data) : troncons.refetch().then((r) => r.data ?? []),
@@ -166,10 +187,10 @@ export function DialogueCartePdf({
       >
         <div className="flex items-start justify-between gap-3">
           <div>
-            <DialogTitle className="text-base font-semibold text-navy">Carte PDF du réseau routier national</DialogTitle>
+            <DialogTitle className="text-base font-semibold text-navy">Carte PDF mise en page</DialogTitle>
             <DialogDescription className="mt-1 text-xs text-gray-600">
-              Mise en page vectorielle (titre, légende, échelle, sources). Le fond est le réseau classé du référentiel BDRI, sans fond de
-              tuiles. Les situations viennent du fichier source et ne sont pas vérifiées sur le terrain.
+              Logo, titre, date, légende, échelle, Nord, sources et pagination. « Carte actuelle » reprend la carte affichée ; les cartes
+              des travaux sont dessinées en vectoriel sur le réseau classé, avec les situations du fichier source (non vérifiées sur le terrain).
             </DialogDescription>
           </div>
           <button type="button" onClick={onFermer} aria-label="Fermer" className="shrink-0 rounded-md p-1.5 text-gray-500 hover:bg-gray-100 hover:text-navy focus:outline-none focus-visible:ring-2 focus-visible:ring-navy/30">
@@ -236,7 +257,7 @@ export function DialogueCartePdf({
               </div>
             </div>
 
-            <p className="text-[11px] leading-snug text-gray-600">{resolue.perimetre}</p>
+            <p className="text-[11px] leading-snug text-gray-600">{perimetre}</p>
             {manque && <p role="alert" className="rounded-md bg-amber-50 px-2 py-1.5 text-[11px] text-amber-900">{manque}</p>}
 
             <div className="flex flex-wrap gap-2">
@@ -257,7 +278,9 @@ export function DialogueCartePdf({
 
           <div className="flex min-h-[14rem] flex-col items-center justify-center rounded-lg border border-gray-200 bg-gray-50 p-2" aria-live="polite">
             {etat === "erreur" ? (
-              <p role="alert" className="text-sm text-red-700">La carte n'a pas pu être préparée (sections ou fond indisponibles). Réessayez.</p>
+              <p role="alert" className="text-sm text-red-700">
+                {ecran ? "La carte affichée n'a pas pu être capturée. Attendez la fin du chargement de la carte puis réessayez." : "La carte n'a pas pu être préparée (sections ou fond indisponibles). Réessayez."}
+              </p>
             ) : etat === "preparation" ? (
               <p className="text-sm text-gray-600">Préparation de la page…</p>
             ) : plan ? (
@@ -265,11 +288,15 @@ export function DialogueCartePdf({
                 {apercu
                   ? <img src={apercu} alt={`Aperçu de la page : ${titre}`} className="max-h-[60vh] w-auto border border-gray-300 bg-white shadow-sm" />
                   : <p className="text-sm text-gray-600">Aperçu indisponible dans ce navigateur ; le PDF peut être téléchargé.</p>}
+                {ecran ? (
+                  <p role="status" className="mt-2 text-center text-[11px] text-gray-600">Carte affichée, mise en page.</p>
+                ) : (
                 <p role="status" className="mt-2 text-center text-[11px] text-gray-600">
                   {plan.sectionsDessinees} section{plan.sectionsDessinees > 1 ? "s" : ""} dessinée{plan.sectionsDessinees > 1 ? "s" : ""}
                   {plan.sectionsSansGeometrie > 0 && `, ${plan.sectionsSansGeometrie} sans tracé (non dessinée${plan.sectionsSansGeometrie > 1 ? "s" : ""})`}.
                   {plan.sectionsDessinees === 0 && " Aucune section ne répond à ce choix : la page ne montre que le fond."}
                 </p>
+                )}
               </>
             ) : (
               <p className="text-center text-sm text-gray-500">Choisissez les réglages puis « Aperçu ». Le téléchargement suit l'aperçu.</p>

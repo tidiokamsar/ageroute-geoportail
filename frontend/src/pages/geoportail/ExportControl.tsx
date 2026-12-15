@@ -1,23 +1,24 @@
 import { useEffect, useId, useRef, useState } from "react";
 import html2canvas from "html2canvas";
-import { jsPDF } from "jspdf";
+import type { EntreeLegendeVue, VueEcran } from "../../lib/exportCartePdf";
 import { telechargerExport, type FiltresReseau } from "../../lib/reseauNational";
 import { toast } from "../../lib/toast";
 import { DialogueCartePdf, type VueCarte } from "./DialogueCartePdf";
 
 /**
- * Centre d'export de la carte (mandat du 14/12/2026, lot 6 a 8). Le bouton « Exporter » ouvre un panneau en deux groupes :
+ * Centre d'export de la carte (mandat du 14/12/2026, lots 6 a 8). Le bouton « Exporter » ouvre un panneau en deux groupes :
  *
- *   1. Capture de la vue actuelle : image PNG ou PDF de ce que montre l'ecran (comportement d'origine). Un fichier exporte circule
- *      hors de l'application : `avantCapture` laisse la page masquer ce qui ne doit pas y figurer (les constats de terrain non
- *      valides), `apresCapture` le restaure, que la capture reussisse ou non.
- *   2. Reseau routier national : carte PDF mise en page (dialogue), inventaire Excel, CSV et GeoJSON produits par le serveur avec
- *      les filtres de la couche « Situation des routes et travaux » (`filtresReseau`, situations cochees comprises).
+ *   1. La carte : PDF mis en page (dialogue : carte actuelle telle qu'affichee, carte nationale des travaux ou modele), image PNG ou
+ *      JPEG de la carte seule. Les captures ne prennent que la carte (ni le volet ni les boutons). Un fichier exporte circule hors de
+ *      l'application : `avantCapture` laisse la page masquer ce qui ne doit pas y figurer (les constats de terrain non valides),
+ *      `apresCapture` le restaure, que la capture reussisse ou non.
+ *   2. Donnees du reseau routier national : inventaire Excel, CSV et GeoJSON produits par le serveur avec les filtres de la couche
+ *      « Situation des routes et travaux » (`filtresReseau`, situations cochees comprises).
  *
  * Panneau deroulant, pas un menu ARIA : ses entrees restent des boutons. Clavier : Bas ouvre et place le focus sur la premiere
  * entree, Haut et Bas se deplacent, Echap ferme et rend le focus au bouton, un clic au dehors ferme.
  */
-export function ExportControl({ targetRef, avantCapture, apresCapture, filtresReseau, vueCarte }: {
+export function ExportControl({ targetRef, avantCapture, apresCapture, filtresReseau, vueCarte, legendeVue }: {
   targetRef: React.RefObject<HTMLElement>;
   avantCapture?: () => void | Promise<void>;
   apresCapture?: () => void;
@@ -25,6 +26,8 @@ export function ExportControl({ targetRef, avantCapture, apresCapture, filtresRe
   filtresReseau?: FiltresReseau;
   /** Vue courante de la carte, lue a la demande, pour le mode « carte actuelle » de la carte PDF. */
   vueCarte?: () => VueCarte | null;
+  /** Legende de ce que montre la carte (couches cochees), pour la carte PDF « actuelle ». */
+  legendeVue?: () => EntreeLegendeVue[];
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -44,12 +47,14 @@ export function ExportControl({ targetRef, avantCapture, apresCapture, filtresRe
   const entrees = () => Array.from(panneau.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
   const fermer = (rendreFocus = true) => { setOpen(false); if (rendreFocus) declencheur.current?.focus(); };
 
-  async function capture(): Promise<HTMLCanvasElement | null> {
-    if (!targetRef.current) return null;
+  /** La carte seule (conteneur Leaflet sans ses boutons), agrandie `facteur` fois pour la nettete. */
+  async function capture(facteur = 2): Promise<HTMLCanvasElement | null> {
+    const carte = targetRef.current?.querySelector<HTMLElement>(".leaflet-container") ?? targetRef.current;
+    if (!carte) return null;
     setBusy(true);
     try {
       await avantCapture?.();
-      return await html2canvas(targetRef.current, { useCORS: true, logging: false });
+      return await capturerCarte(carte, facteur);
     } catch {
       return null;
     } finally {
@@ -58,23 +63,31 @@ export function ExportControl({ targetRef, avantCapture, apresCapture, filtresRe
     }
   }
 
-  async function exportPng() {
-    const canvas = await capture();
-    if (!canvas) return;
+  async function exportImage(type: "png" | "jpeg") {
+    const canvas = await capture(2);
+    if (!canvas) { toast.error("La carte n'a pas pu être capturée. Attendez la fin du chargement puis réessayez."); return; }
     const a = document.createElement("a");
-    a.href = canvas.toDataURL("image/png");
-    a.download = `geoportail-bdri-${Date.now()}.png`;
+    a.href = type === "png" ? canvas.toDataURL("image/png") : canvas.toDataURL("image/jpeg", 0.92);
+    a.download = `carte-bdri-${new Date().toISOString().slice(0, 10)}.${type === "png" ? "png" : "jpg"}`;
     a.click();
     setOpen(false);
   }
 
-  async function exportPdf() {
-    const canvas = await capture();
-    if (!canvas) return;
-    const pdf = new jsPDF({ orientation: "landscape", unit: "pt", format: [canvas.width, canvas.height] });
-    pdf.addImage(canvas.toDataURL("image/png"), "PNG", 0, 0, canvas.width, canvas.height);
-    pdf.save(`geoportail-bdri-${Date.now()}.pdf`);
-    setOpen(false);
+  /** Pour la carte PDF « actuelle » : image de la carte, vue (zoom, latitude) et legende des couches affichees. */
+  async function captureVue(facteur: number): Promise<VueEcran | null> {
+    const v = vueCarte?.();
+    const conteneur = targetRef.current?.querySelector<HTMLElement>(".leaflet-container");
+    if (!v || !conteneur) return null;
+    const canvas = await capture(facteur);
+    if (!canvas) return null;
+    const attribution = (conteneur.querySelector(".leaflet-control-attribution")?.textContent ?? "").replace(/^\s*Leaflet\s*\|\s*/, "").trim();
+    return {
+      dataUrl: canvas.toDataURL("image/jpeg", 0.9),
+      largeurPx: conteneur.clientWidth, hauteurPx: conteneur.clientHeight,
+      zoom: v.zoom, latCentre: v.centre[0],
+      legende: legendeVue?.() ?? [],
+      attribution: attribution || "OpenStreetMap",
+    };
   }
 
   async function exportServeur(format: "xlsx" | "csv" | "geojson") {
@@ -126,13 +139,16 @@ export function ExportControl({ targetRef, avantCapture, apresCapture, filtresRe
           className="absolute right-0 z-30 mt-1 w-64 overflow-hidden rounded-lg border border-gray-100 bg-white pb-1 shadow-lg"
         >
           <div role="group" aria-labelledby={`${idPanneau}-capture`}>
-            <p id={`${idPanneau}-capture`} className={TITRE_GROUPE}>Capture de la vue actuelle</p>
-            <button type="button" onClick={exportPng} className={ENTREE}>Image PNG</button>
-            <button type="button" onClick={exportPdf} className={ENTREE}>Document PDF</button>
+            <p id={`${idPanneau}-capture`} className={TITRE_GROUPE}>La carte</p>
+            <button type="button" onClick={() => { setOpen(false); setDialogue(true); }} className={ENTREE}>
+              Carte PDF mise en page…
+              <span className="block text-[11px] text-gray-500">Titre, légende, échelle, Nord ; A4 ou A3</span>
+            </button>
+            <button type="button" onClick={() => { void exportImage("png"); }} className={ENTREE}>Image de la carte (PNG)</button>
+            <button type="button" onClick={() => { void exportImage("jpeg"); }} className={ENTREE}>Image de la carte (JPEG)</button>
           </div>
           <div role="group" aria-labelledby={`${idPanneau}-reseau`} className="border-t border-gray-100">
-            <p id={`${idPanneau}-reseau`} className={TITRE_GROUPE}>Réseau routier national</p>
-            <button type="button" onClick={() => { setOpen(false); setDialogue(true); }} className={ENTREE}>Carte PDF…</button>
+            <p id={`${idPanneau}-reseau`} className={TITRE_GROUPE}>Données du réseau routier national</p>
             <button type="button" disabled={aucuneSituation} onClick={() => { void exportServeur("xlsx"); }} className={ENTREE}>Inventaire Excel</button>
             <button type="button" disabled={aucuneSituation} onClick={() => { void exportServeur("csv"); }} className={ENTREE}>CSV</button>
             <button type="button" disabled={aucuneSituation} onClick={() => { void exportServeur("geojson"); }} className={ENTREE}>GeoJSON</button>
@@ -147,8 +163,60 @@ export function ExportControl({ targetRef, avantCapture, apresCapture, filtresRe
         onFermer={() => setDialogue(false)}
         filtresCourants={filtresReseau}
         vueCarte={vueCarte}
+        captureVue={captureVue}
         onFermetureFocus={() => declencheur.current?.focus()}
       />
     </div>
   );
+}
+
+const PANNEAUX_DESSUS = ["leaflet-marker-pane", "leaflet-shadow-pane", "leaflet-tooltip-pane", "leaflet-popup-pane"];
+const aClasse = (el: Element, classes: string[]) => classes.some((c) => el.classList?.contains(c));
+
+/**
+ * Image de la carte telle qu'affichee, en trois couches superposees dans l'ordre de Leaflet :
+ *   1. le fond (tuiles) par html2canvas ;
+ *   2. les traces vectoriels (SVG de Leaflet) dessines ici a leur position exacte a l'ecran : html2canvas les decalait (Leaflet les
+ *      place par `translate3d`, qu'il ne suit pas pour un SVG) ;
+ *   3. les marqueurs, regroupements et etiquettes, par html2canvas sur fond transparent.
+ * Les boutons de la carte (zoom, attribution) n'y figurent pas.
+ */
+export async function capturerCarte(carte: HTMLElement, facteur: number): Promise<HTMLCanvasElement> {
+  const controles = (el: Element) => el.classList?.contains("leaflet-control-container") ?? false;
+  const traces = (el: Element) => el.tagName?.toLowerCase() === "svg" && !!el.closest(".leaflet-pane");
+  const fond = await html2canvas(carte, {
+    useCORS: true, logging: false, scale: facteur, backgroundColor: "#ffffff",
+    ignoreElements: (el) => controles(el) || traces(el) || aClasse(el, PANNEAUX_DESSUS),
+  });
+  const ctx = fond.getContext("2d");
+  if (!ctx) return fond;
+  // html2canvas laisse son echelle sur le contexte : on dessine ici en pixels de l'image.
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const base = carte.getBoundingClientRect();
+  for (const svg of Array.from(carte.querySelectorAll<SVGSVGElement>(".leaflet-pane svg"))) {
+    const r = svg.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) continue;
+    const copie = svg.cloneNode(true) as SVGSVGElement;
+    copie.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    copie.setAttribute("width", String(r.width));
+    copie.setAttribute("height", String(r.height));
+    copie.removeAttribute("style");
+    const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(copie)], { type: "image/svg+xml" }));
+    try {
+      const img = await new Promise<HTMLImageElement>((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = url; });
+      ctx.drawImage(img, (r.left - base.left) * facteur, (r.top - base.top) * facteur, r.width * facteur, r.height * facteur);
+    } catch {
+      /* un calque illisible manque a l'image, le reste est garde */
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  if (carte.querySelector(PANNEAUX_DESSUS.map((c) => `.${c} > *`).join(","))) {
+    const dessus = await html2canvas(carte, {
+      useCORS: true, logging: false, scale: facteur, backgroundColor: null,
+      ignoreElements: (el) => controles(el) || traces(el) || el.classList?.contains("leaflet-tile-pane"),
+    });
+    ctx.drawImage(dessus, 0, 0);
+  }
+  return fond;
 }

@@ -65,7 +65,8 @@ import { PropositionsLocales } from "../components/terrain/PropositionsLocales";
 import { PanneauRefusDroits } from "../components/session/PanneauRefusDroits";
 import { VoletReleveTerrain } from "./geoportail/VoletReleveTerrain";
 import { useSuperposition } from "../lib/terrainHooks";
-import { ETAT_INITIAL_COUCHE_RESEAU, type EtatCoucheReseau, type SectionReseau } from "../lib/reseauNational";
+import { ETAT_INITIAL_COUCHE_RESEAU, STYLE_SITUATION, type EtatCoucheReseau, type SectionReseau } from "../lib/reseauNational";
+import { tiretsMm, type EntreeLegendeVue } from "../lib/exportCartePdf";
 import { ReseauNationalLayer, sectionsAffichees, useSectionsReseau } from "./geoportail/ReseauNationalLayer";
 import { RubriqueReseauNational } from "./geoportail/RubriqueReseauNational";
 import { FicheSectionReseau } from "./geoportail/FicheSectionReseau";
@@ -875,6 +876,21 @@ export function GeoportailPage() {
     return t ? libelleTroncon(t.code, t.nom) : undefined;
   }, [troncons]);
   const sectionsReseauAffichees = useMemo(() => sectionsAffichees(sectionsReseau.data, coucheReseau), [sectionsReseau.data, coucheReseau]);
+  // Legende de la carte PDF « actuelle » : ce que montrent les couches cochees, dans l'ordre de la carte.
+  const legendeVue = (): EntreeLegendeVue[] => {
+    const l: EntreeLegendeVue[] = [];
+    const situations = new Set(sectionsReseauAffichees.map((x) => x.situation));
+    for (const sit of coucheReseau.situations) {
+      if (situations.has(sit)) l.push({ libelle: STYLE_SITUATION[sit].libelle, couleur: STYLE_SITUATION[sit].couleur, forme: "ligne", tirets: tiretsMm(STYLE_SITUATION[sit].tirets) });
+    }
+    if (layers.troncons) for (const [etat, libelle] of Object.entries(ETAT_LABELS)) l.push({ libelle: `Tronçon : ${libelle}`, couleur: ETAT_COLORS[etat as EtatPatrimoine], forme: "ligne" });
+    if (layers.ouvrages) l.push({ libelle: "Ouvrages d'art", couleur: "#1a2942", forme: "point" });
+    if (layers.postes) l.push({ libelle: "Péages et pesages", couleur: "#1a2942", forme: "point" });
+    if (layers.pointsNoirs) l.push({ libelle: "Points noirs", couleur: "#dc2626", forme: "point" });
+    if (layers.chantiers) l.push({ libelle: "Registre antérieur des chantiers", couleur: "#b45309", forme: "point" });
+    if (layers.ouvrages || layers.postes || layers.pointsNoirs) l.push({ libelle: "Cercle numéroté : regroupement de points", couleur: "#f5c542", forme: "point" });
+    return l;
+  };
   // Une seule cible : celle que le serveur accepte (un releve d'ouvrage met a jour l'ouvrage, jamais le troncon).
   const tronconDuReleve = releveSelectionne?.tronconId ? tronconsParId.get(releveSelectionne.tronconId) : undefined;
   const ouvrageDuReleve = releveSelectionne?.ouvrageId ? ouvragesParId.get(releveSelectionne.ouvrageId) : undefined;
@@ -1116,6 +1132,7 @@ export function GeoportailPage() {
         avantExport={masquerPourExport}
         apresExport={restaurerApresExport}
         filtresReseau={{ ...coucheReseau.filtres, situation: coucheReseau.situations }}
+        legendeVue={legendeVue}
         vueCarte={() => { const c = exportRef.current?.querySelector<HTMLElement>(".leaflet-container"); return { centre: viewRef.current.center, zoom: viewRef.current.zoom, largeurPx: c?.clientWidth || 1024, hauteurPx: c?.clientHeight || 768 }; }}
       />
       </div>

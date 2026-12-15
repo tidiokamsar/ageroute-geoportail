@@ -66,7 +66,7 @@ afterEach(cleanup);
 describe("Dialogue Carte PDF", () => {
   it("est un dialogue nommé dont les réglages sont des champs nommés", async () => {
     monter();
-    const d = await screen.findByRole("dialog", { name: "Carte PDF du réseau routier national" });
+    const d = await screen.findByRole("dialog", { name: "Carte PDF mise en page" });
     expect(d).toBeInTheDocument();
     for (const n of ["Carte actuelle", "Carte nationale", "Personnalisée"]) expect(screen.getByRole("radio", { name: new RegExp(n) })).toBeInTheDocument();
     for (const n of ["Titre", "Sous-titre", "Format", "Résolution"]) expect(screen.getByLabelText(n)).toBeInTheDocument();

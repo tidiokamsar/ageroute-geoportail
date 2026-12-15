@@ -57,10 +57,11 @@ describe("Centre d'export", () => {
     expect(bouton).toHaveAttribute("aria-expanded", "false");
     await u.click(bouton);
     expect(bouton).toHaveAttribute("aria-expanded", "true");
-    const capture = screen.getByRole("group", { name: "Capture de la vue actuelle" });
-    expect(within(capture).getAllByRole("button").map((b) => b.textContent)).toEqual(["Image PNG", "Document PDF"]);
-    const reseau = screen.getByRole("group", { name: "Réseau routier national" });
-    expect(within(reseau).getAllByRole("button").map((b) => b.textContent)).toEqual(["Carte PDF…", "Inventaire Excel", "CSV", "GeoJSON"]);
+    // La capture brute de l'ecran (volet compris, sans mise en page) n'existe plus : la carte sort mise en page ou en image seule.
+    const carte = screen.getByRole("group", { name: "La carte" });
+    expect(within(carte).getAllByRole("button").map((b) => b.firstChild?.textContent?.trim())).toEqual(["Carte PDF mise en page…", "Image de la carte (PNG)", "Image de la carte (JPEG)"]);
+    const reseau = screen.getByRole("group", { name: "Données du réseau routier national" });
+    expect(within(reseau).getAllByRole("button").map((b) => b.textContent)).toEqual(["Inventaire Excel", "CSV", "GeoJSON"]);
   });
 
   it.each([
@@ -105,8 +106,8 @@ describe("Centre d'export", () => {
     const u = userEvent.setup();
     monter();
     await u.click(screen.getByRole("button", { name: /Exporter/ }));
-    await u.click(screen.getByRole("button", { name: "Carte PDF…" }));
-    expect(await screen.findByRole("dialog", { name: "Carte PDF du réseau routier national" })).toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: /Carte PDF mise en page/ }));
+    expect(await screen.findByRole("dialog", { name: "Carte PDF mise en page" })).toBeInTheDocument();
   });
 
   it("clavier : Bas ouvre sur la première entrée, Échap ferme et rend le focus au bouton", async () => {
@@ -115,11 +116,11 @@ describe("Centre d'export", () => {
     const bouton = screen.getByRole("button", { name: /Exporter/ });
     bouton.focus();
     await u.keyboard("{ArrowDown}");
-    expect(screen.getByRole("button", { name: "Image PNG" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: /Carte PDF mise en page/ })).toHaveFocus();
     await u.keyboard("{ArrowDown}");
-    expect(screen.getByRole("button", { name: "Document PDF" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Image de la carte (PNG)" })).toHaveFocus();
     await u.keyboard("{Escape}");
-    expect(screen.queryByRole("group", { name: "Capture de la vue actuelle" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "La carte" })).toBeNull();
     expect(bouton).toHaveFocus();
   });
 });

@@ -48,23 +48,37 @@ test("le menu d'export propose la carte PDF et l'inventaire Excel ; l'Excel se t
   expect(fs.statSync(fichier).size).toBeGreaterThan(5_000);
 });
 
-test("la carte PDF : apercu puis telechargement d'un PDF", async ({ ouvrirProfil, run }) => {
+test("la carte PDF : carte actuelle (ecran mis en page), puis carte nationale des travaux ; image JPEG", async ({ ouvrirProfil, run }) => {
   const { page } = await ouvrirProfil();
   await page.setViewportSize({ width: 1650, height: 950 });
   await seConnecter(page, run.comptes.admin);
   await page.goto("/geoportail");
+  await expect.poll(async () => page.locator("path.leaflet-interactive").count(), { timeout: 60_000 }).toBeGreaterThan(10);
   await page.getByRole("button", { name: /^Exporter/ }).click();
-  await page.getByRole("menuitem", { name: /Carte PDF/ }).or(page.getByRole("button", { name: /Carte PDF/ })).first().click();
+  await page.getByRole("button", { name: /Carte PDF mise en page/ }).click();
   const dialogue = page.getByRole("dialog");
   await expect(dialogue).toBeVisible();
-  await dialogue.getByRole("button", { name: /Aperçu/ }).click();
-  await expect(dialogue.getByRole("img")).toBeVisible({ timeout: 60_000 });
-  await page.screenshot({ path: path.join(CAPTURES, "04-apercu-pdf.png") });
-  const [telechargement] = await Promise.all([
+  await expect(dialogue.getByRole("radio", { name: /Carte actuelle/ })).toBeChecked();
+  for (const [nom, capture] of [["actuelle", "04-apercu-carte-actuelle.png"], ["nationale", "05-apercu-carte-nationale.png"]] as const) {
+    if (nom === "nationale") await dialogue.getByRole("radio", { name: /Carte nationale/ }).check();
+    await dialogue.getByRole("button", { name: /Aperçu/ }).click();
+    await expect(dialogue.getByRole("img")).toBeVisible({ timeout: 90_000 });
+    await page.screenshot({ path: path.join(CAPTURES, capture) });
+    const [telechargement] = await Promise.all([
+      page.waitForEvent("download", { timeout: 60_000 }),
+      dialogue.getByRole("button", { name: /Télécharger le PDF/ }).click(),
+    ]);
+    const fichier = path.join(CAPTURES, `carte-${nom}.pdf`);
+    await telechargement.saveAs(fichier);
+    expect(fs.readFileSync(fichier).subarray(0, 5).toString()).toBe("%PDF-");
+  }
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: /^Exporter/ }).click();
+  const [image] = await Promise.all([
     page.waitForEvent("download", { timeout: 60_000 }),
-    dialogue.getByRole("button", { name: /Télécharger le PDF/ }).click(),
+    page.getByRole("button", { name: "Image de la carte (JPEG)" }).click(),
   ]);
-  const fichier = path.join(CAPTURES, telechargement.suggestedFilename());
-  await telechargement.saveAs(fichier);
-  expect(fs.readFileSync(fichier).subarray(0, 5).toString()).toBe("%PDF-");
+  const fichierImage = path.join(CAPTURES, image.suggestedFilename());
+  await image.saveAs(fichierImage);
+  expect(fs.statSync(fichierImage).size).toBeGreaterThan(20_000);
 });

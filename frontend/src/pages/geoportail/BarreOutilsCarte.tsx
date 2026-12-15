@@ -37,6 +37,8 @@ export interface PropsBarreOutils {
   filtresReseau?: FiltresReseau;
   /** Vue courante de la carte (mode « carte actuelle » de la carte PDF). */
   vueCarte?: () => VueCarte | null;
+  /** Legende des couches affichees, pour la carte PDF « actuelle » : voir `ExportControl`. */
+  legendeVue?: () => import("../../lib/exportCartePdf").EntreeLegendeVue[];
 }
 
 const BOUTON = "flex h-9 items-center justify-center gap-1.5 px-2.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-gold/60";
@@ -83,7 +85,7 @@ export function BarreOutilsCarte(p: PropsBarreOutils) {
           <Share2 className="h-4 w-4" aria-hidden="true" />
           {p.copie && <span className="text-xs">Copié</span>}
         </button>
-        <div className="border-l border-gray-200"><ExportControl targetRef={p.cibleExport} avantCapture={p.avantExport} apresCapture={p.apresExport} filtresReseau={p.filtresReseau} vueCarte={p.vueCarte} /></div>
+        <div className="border-l border-gray-200"><ExportControl targetRef={p.cibleExport} avantCapture={p.avantExport} apresCapture={p.apresExport} filtresReseau={p.filtresReseau} vueCarte={p.vueCarte} legendeVue={p.legendeVue} /></div>
         <button
           type="button"
           onClick={p.onBasculerPleinEcran}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  EMPRISE_GUINEE, KM_PAR_DEGRE, composerPage, creerProjection, echelleGraphique, empriseDepuisVue, legendeSituations, nomFichierCarte,
+  EMPRISE_GUINEE, KM_PAR_DEGRE, metresParPixel, composerPage, creerProjection, echelleGraphique, empriseDepuisVue, legendeSituations, nomFichierCarte,
   rendrePdf, resoudreCarte, type EntreePage,
 } from "./exportCartePdf";
 import type { SectionReseau } from "./reseauNational";
@@ -134,5 +134,42 @@ describe("Rendu PDF (jsPDF réel)", () => {
     const sortie = doc.output();
     expect(sortie.startsWith("%PDF-")).toBe(true);
     expect(sortie.length).toBeGreaterThan(1000);
+  });
+});
+
+describe("carte actuelle : la carte affichee, mise en page", () => {
+  const vue = {
+    dataUrl: "data:image/jpeg;base64,AAAA", largeurPx: 1000, hauteurPx: 600, zoom: 7, latCentre: 10,
+    legende: [
+      { libelle: "Tronçon : Bon état général", couleur: "#15803d", forme: "ligne" as const },
+      { libelle: "Ouvrages d'art", couleur: "#1a2942", forme: "point" as const },
+    ],
+    attribution: "© Esri, © OpenStreetMap",
+  };
+  const plan = composerPage({ ...entree([]), vueEcran: vue });
+  const textes = plan.primitives.flatMap((q) => (q.t === "texte" ? [q.texte] : []));
+
+  it("pose l'image de la carte, sans deformation, et garde titre, Nord, echelle et pagination", () => {
+    const img = plan.primitives.filter((q) => q.t === "image" && q.dataUrl === vue.dataUrl);
+    expect(img).toHaveLength(1);
+    const i = img[0] as { l: number; h: number };
+    expect(i.l / i.h).toBeCloseTo(1000 / 600, 5);
+    expect(textes).toContain("N");
+    expect(textes).toContain("1/1");
+    expect(textes.some((t) => t.includes("Web Mercator"))).toBe(true);
+  });
+
+  it("legende des couches affichees (lignes et points), sans les entrees du fond vectoriel", () => {
+    expect(textes).toContain("Tronçon : Bon état général");
+    expect(textes).toContain("Ouvrages d'art");
+    expect(plan.primitives.some((q) => q.t === "cercle")).toBe(true);
+    expect(textes.some((t) => t.includes("(fond)"))).toBe(false);
+  });
+
+  it("cite le fond de tuiles et l'echelle suit le zoom de l'ecran", () => {
+    expect(plan.pied.fond).toContain("Esri");
+    const i = plan.primitives.find((q) => q.t === "image" && q.dataUrl === vue.dataUrl) as { l: number };
+    const attendu = (i.l / 1000) / (metresParPixel(7, 10) / 1000);
+    expect(plan.echelle.longueurMm / plan.echelle.km).toBeCloseTo(attendu, 5);
   });
 });
