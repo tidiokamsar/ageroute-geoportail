@@ -44,6 +44,7 @@ import { projetsVoirieV2Router } from "./projets-voirie.routes";
 import { terrainV2Router } from "./terrain.routes";
 import { parametresCollecteV2Router } from "./parametres-collecte.routes";
 import { roadprogressV2Router } from "./roadprogress.routes";
+import { roadprogressCarteV2Router } from "./roadprogress-carte.routes";
 import { requireAuth } from "../middleware/auth.middleware";
 import { reseauNationalV2Router } from "./reseau-national.routes";
 
@@ -155,6 +156,8 @@ apiV2Router.use("/parametres-collecte", parametresCollecteV2Router);
 // RoadProgress Visualizer (Lot 1) : agregateur de lecture des modules sources -- aucune cle
 // de module propre, chaque objet servi porte le controle d'acces de son module d'origine.
 apiV2Router.use("/roadprogress", roadprogressV2Router);
+// Lot 2 : carte et fiches, lecture seule (docs/roadprogress/CONTRAT-LOT-02.md).
+apiV2Router.use("/roadprogress", roadprogressCarteV2Router);
 
 /**
  * Inventaire de la surface v2, pour qu'un client sache ce qui existe reellement.

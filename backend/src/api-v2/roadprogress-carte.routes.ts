@@ -1,0 +1,151 @@
+import { Router, type Request } from "express";
+import { z } from "zod";
+import { requireAuth } from "../middleware/auth.middleware";
+import { requireModuleAccess } from "../middleware/module-access.middleware";
+import { regionsVisibles } from "../territoire/territoire.lecture";
+import { moduleAutorise, modulesAutorisesDe } from "../lib/access";
+import { BORNES, STATUTS_VALIDATION, type FiltreActivites } from "../roadprogress/carte.regles";
+import { carteProjet, carteProjets, catalogueActivites, ficheSection, ouvragesProjet } from "../roadprogress/carte.service";
+
+/**
+ * `/api/v2/roadprogress` : routes de LECTURE de la carte et des fiches (Lot 2, docs/roadprogress/CONTRAT-LOT-02.md).
+ *
+ * Fichier separe de `roadprogress.routes.ts` (Lot 1) et monte sur le meme prefixe : aucune ecriture ici, aucune donnee propre.
+ *
+ * DROITS, RECALCULES A CHAQUE REQUETE (contrat, section 5)
+ *   - sections, activites, emprises de chantier : module `chantiers`, la regle de lecture de `chantier-sections.routes.ts` ;
+ *   - projet et section : perimetre regional du compte, 404 uniforme hors perimetre ;
+ *   - provenance « inventaire du reseau national » : module `troncons`, la regle de `reseau-national.routes.ts` ; null sinon ;
+ *   - catalogue des activites : tout compte authentifie (referentiel sans donnee sensible).
+ * Aucun champ financier n'est lu (voir `roadprogress/carte.service.ts`).
+ */
+export const roadprogressCarteV2Router = Router();
+
+const liste = <T extends readonly [string, ...string[]]>(valeurs: T) =>
+  z.union([z.string(), z.array(z.string())]).optional()
+    .transform((v) => (v === undefined ? undefined : (Array.isArray(v) ? v : v.split(",")).map((x) => x.trim()).filter(Boolean)))
+    .pipe(z.array(z.enum(valeurs)).max(20).optional());
+
+const codesActivite = z.union([z.string(), z.array(z.string())]).optional()
+  .transform((v) => (v === undefined ? undefined : (Array.isArray(v) ? v : v.split(",")).map((x) => x.trim()).filter(Boolean)))
+  .pipe(z.array(z.string().regex(/^[A-Z0-9_]{1,64}$/)).max(20).optional());
+
+const date = z.string().datetime({ offset: true }).or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).optional();
+
+const filtreActivitesSchema = z.object({
+  activite: codesActivite,
+  statutValidation: liste(STATUTS_VALIDATION),
+  du: date,
+  au: date,
+});
+
+function lireFiltre(f: z.infer<typeof filtreActivitesSchema>): FiltreActivites | { erreur: string } {
+  const du = f.du ? new Date(f.du) : undefined;
+  // Une date seule (AAAA-MM-JJ) comme borne de fin couvre toute la journee.
+  const au = f.au ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(f.au) ? `${f.au}T23:59:59.999Z` : f.au) : undefined;
+  if (du && au && au < du) return { erreur: "La fin de la période précède son début." };
+  return { codes: f.activite, statuts: f.statutValidation, du, au };
+}
+
+async function voitInventaire(req: Request) {
+  return moduleAutorise(await modulesAutorisesDe(req.user!), "troncons");
+}
+
+/**
+ * @openapi
+ * /api/v2/roadprogress/catalogue-activites:
+ *   get:
+ *     summary: Catalogue des activites de travaux (legende et filtres)
+ *     tags: [Roadprogress v2]
+ */
+roadprogressCarteV2Router.get("/catalogue-activites", requireAuth, async (_req, res, next) => {
+  try {
+    res.json({ activites: await catalogueActivites() });
+  } catch (err) { next(err); }
+});
+
+/**
+ * @openapi
+ * /api/v2/roadprogress/carte/projets:
+ *   get:
+ *     summary: Chantiers a dessiner, avec leur emprise derivee et le resume de leurs activites par etat
+ *     description: >
+ *       Emprise = geometrie du chantier si posee, sinon reunion des geometries de ses sections en vigueur. Un chantier sans
+ *       emprise n'est jamais place : il est servi avec geometrie nulle et compte dans nonLocalises. Borne a 500.
+ *     tags: [Roadprogress v2]
+ */
+roadprogressCarteV2Router.get("/carte/projets", requireAuth, requireModuleAccess("chantiers"), async (req, res, next) => {
+  try {
+    const q = filtreActivitesSchema.extend({
+      regionId: z.coerce.number().int().positive().optional(),
+      statut: liste(["PLANIFIE", "EN_COURS", "SUSPENDU", "TERMINE"] as const),
+      zoom: z.coerce.number().min(1).max(22).optional(),
+      limite: z.coerce.number().int().min(1).max(BORNES.projetsMax).optional(),
+    }).strict().parse(req.query);
+    const filtre = lireFiltre(q);
+    if ("erreur" in filtre) return res.status(422).json({ message: filtre.erreur });
+    const r = await carteProjets({
+      regions: await regionsVisibles(req.user!),
+      regionId: q.regionId,
+      statuts: q.statut,
+      filtre,
+      zoom: q.zoom,
+      limite: q.limite,
+    });
+    return res.json({
+      ...r,
+      note: "Un chantier sans emprise (ni géométrie propre, ni section localisable) n'est pas placé sur la carte : il est listé à part.",
+    });
+  } catch (err) { return next(err); }
+});
+
+/**
+ * @openapi
+ * /api/v2/roadprogress/carte/projets/{id}:
+ *   get:
+ *     summary: Carte d'un projet, ses sections (geometrie derivee, methode) et leurs activites par etat
+ *     tags: [Roadprogress v2]
+ */
+roadprogressCarteV2Router.get("/carte/projets/:id", requireAuth, requireModuleAccess("chantiers"), async (req, res, next) => {
+  try {
+    const id = z.string().min(1).max(64).parse(req.params.id);
+    const q = filtreActivitesSchema.extend({ zoom: z.coerce.number().min(1).max(22).optional() }).strict().parse(req.query);
+    const filtre = lireFiltre(q);
+    if ("erreur" in filtre) return res.status(422).json({ message: filtre.erreur });
+    const r = await carteProjet({ id, regions: await regionsVisibles(req.user!), filtre, voitInventaire: await voitInventaire(req), zoom: q.zoom });
+    if (!r) return res.status(404).json({ message: "Projet introuvable" });
+    return res.json(r);
+  } catch (err) { return next(err); }
+});
+
+/**
+ * @openapi
+ * /api/v2/roadprogress/carte/projets/{id}/ouvrages:
+ *   get:
+ *     summary: Ouvrages rattaches aux troncons du projet (regle servie avec la reponse)
+ *     tags: [Roadprogress v2]
+ */
+roadprogressCarteV2Router.get("/carte/projets/:id/ouvrages", requireAuth, requireModuleAccess("chantiers"), async (req, res, next) => {
+  try {
+    const id = z.string().min(1).max(64).parse(req.params.id);
+    const r = await ouvragesProjet({ id, regions: await regionsVisibles(req.user!) });
+    if (!r) return res.status(404).json({ message: "Projet introuvable" });
+    return res.json(r);
+  } catch (err) { return next(err); }
+});
+
+/**
+ * @openapi
+ * /api/v2/roadprogress/sections/{id}:
+ *   get:
+ *     summary: Fiche de consultation d'une section de travaux (lecture seule)
+ *     tags: [Roadprogress v2]
+ */
+roadprogressCarteV2Router.get("/sections/:id", requireAuth, requireModuleAccess("chantiers"), async (req, res, next) => {
+  try {
+    const id = z.string().min(1).max(64).parse(req.params.id);
+    const r = await ficheSection({ id, regions: await regionsVisibles(req.user!), voitInventaire: await voitInventaire(req) });
+    if (!r) return res.status(404).json({ message: "Section introuvable" });
+    return res.json(r);
+  } catch (err) { return next(err); }
+});
