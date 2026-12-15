@@ -86,7 +86,13 @@ describe("Droits d'affichage (le serveur reste la référence)", () => {
   // CONTRAT MODIFIE (D-C1-6, 01/12/2026) : le LECTEUR lit SES relevés et propose ; il ne tranche pas (assertion suivante, inchangée).
   it.each([["ADMIN", true], ["GESTIONNAIRE", true], ["INSPECTEUR", true], ["LECTEUR", true], ["VISITEUR", false]])("%s : lit les relevés et propose = %s", (role, attendu) => {
     expect(peutVoirReleves(avec(role))).toBe(attendu);
-    expect(peutProposerMiseAJour(avec(role))).toBe(attendu);
+    // Le LECTEUR ne propose que depuis SON releve : l'auteur est passe ; les autres roles ne dependent pas de l'auteur.
+    expect(peutProposerMiseAJour({ ...avec(role), id: "moi" }, "moi")).toBe(attendu);
+  });
+  it("D-C1-6 (contrat 14.7, mineur 4) : un LECTEUR ne propose pas depuis le releve d'un autre, ni sans auteur connu", () => {
+    expect(peutProposerMiseAJour({ ...avec("LECTEUR"), id: "moi" }, "collegue")).toBe(false);
+    expect(peutProposerMiseAJour({ ...avec("LECTEUR"), id: "moi" }, null)).toBe(false);
+    expect(peutProposerMiseAJour({ ...avec("INSPECTEUR"), id: "moi" }, "collegue")).toBe(true);
   });
   it.each([["ADMIN", true], ["GESTIONNAIRE", true], ["INSPECTEUR", false], ["LECTEUR", false]])("%s : tranche = %s", (role, attendu) => {
     expect(peutValiderMiseAJour(avec(role))).toBe(attendu);

@@ -354,7 +354,7 @@ export function etendueAcceptable(b: Bbox): boolean {
 // Droits d'affichage (le serveur reste la référence ; ces règles évitent de proposer un bouton qui sera refusé)
 // ---------------------------------------------------------------------------------------------------------
 
-type Compte = { role?: string; modulesAutorises?: string[] } | null | undefined;
+type Compte = { id?: string; role?: string; modulesAutorises?: string[] } | null | undefined;
 /**
  * DÉCISION D-C1-6 DE L'UTILISATEUR (01/12/2026) : le LECTEUR lit ses relevés et propose une correction depuis eux, comme un INSPECTEUR
  * (le serveur restreint la portée aux siens et à ceux de ses missions). Trancher reste ADMIN et GESTIONNAIRE (`peutValiderMiseAJour`).
@@ -372,8 +372,12 @@ export function peutVoirSuperposition(c: Compte): boolean {
 }
 
 /** Proposer une mise à jour : ADMIN, GESTIONNAIRE, INSPECTEUR et LECTEUR (D-C1-6) avec le module, depuis un relevé qu'il voit. */
-export function peutProposerMiseAJour(c: Compte): boolean {
-  return peutVoirReleves(c);
+export function peutProposerMiseAJour(c: Compte, auteurDuReleveId?: string | null): boolean {
+  if (!peutVoirReleves(c)) return false;
+  // D-C1-6 (contrat de capture 14.7, mineur 4) : un LECTEUR ne propose que depuis SON releve ; le serveur refuse le reste.
+  // Sans auteur connu, l'ecran ne le promet pas au LECTEUR.
+  if (c?.role === "LECTEUR") return !!auteurDuReleveId && auteurDuReleveId === c.id;
+  return true;
 }
 
 /** Trancher une proposition : ADMIN et GESTIONNAIRE seulement. */

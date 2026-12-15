@@ -48,7 +48,7 @@ export function VoletReleveTerrain({
   const [proposition, setProposition] = useState(false);
   const resume = enResume(releve);
   const rattache = releve.rattachement === "CONFIRME" && (!!releve.tronconId || !!releve.ouvrageId);
-  const peutProposer = peutProposerMiseAJour(user) && rattache && cibles.length > 0 && releve.validation !== "REJETE" && releve.validation !== "A_CORRIGER";
+  const peutProposer = peutProposerMiseAJour(user, releve.auteur?.id) && rattache && cibles.length > 0 && releve.validation !== "REJETE" && releve.validation !== "A_CORRIGER";
 
   const fichiers = useFichiersPhotos(releve.nature, releve.id, toutesLesPhotos);
   // Ce que ce relevé a déjà proposé : on le dit avant que la personne ne retente (le serveur refuserait un doublon).

@@ -71,7 +71,7 @@ function EtatCoteACote({ officiel, constat, libelle, champ = "etat", mention }: 
 const relevePrenable = (validation: string | null) => validation !== "REJETE" && validation !== "A_CORRIGER";
 
 function RubriqueActifs({ tronconId, type, peutProposer, onPhoto, onProposer }: {
-  tronconId: string; type: TypeActif; peutProposer: boolean;
+  tronconId: string; type: TypeActif; peutProposer: (auteurId?: string | null) => boolean;
   onPhoto: (f: string) => void; onProposer: (a: ActifReleve) => void;
 }) {
   const [ouvert, setOuvert] = useState(false);
@@ -97,7 +97,7 @@ function RubriqueActifs({ tronconId, type, peutProposer, onPhoto, onProposer }: 
             {a.dernierReleve ? (
               <>
                 <div className="mt-1"><LignesReleve r={a.dernierReleve} onPhoto={onPhoto} /></div>
-                {type === "OUVRAGE" && peutProposer && relevePrenable(a.dernierReleve.validation) && (
+                {type === "OUVRAGE" && peutProposer(a.dernierReleve.auteur?.id) && relevePrenable(a.dernierReleve.validation) && (
                   <Button variant="outline" size="sm" className="mt-1" onClick={() => onProposer(a)}>Proposer une mise à jour de l'ouvrage</Button>
                 )}
               </>
@@ -144,7 +144,7 @@ export function BlocDernierReleve({ tronconId, libelleTroncon }: { tronconId: st
   const [photo, setPhoto] = useState<string | null>(null);
   const [proposition, setProposition] = useState<{ releve: ReleveResume; cible: CibleProposable } | null>(null);
   if (!autorise) return null;
-  const peutProposer = peutProposerMiseAJour(user);
+  const peutProposer = (auteurId?: string | null) => peutProposerMiseAJour(user, auteurId);
   const horsLigne = typeof navigator !== "undefined" && navigator.onLine === false;
 
   function proposerPourTroncon(r: ReleveResume) {
@@ -187,7 +187,7 @@ export function BlocDernierReleve({ tronconId, libelleTroncon }: { tronconId: st
             {q.data.dernierReleve ? (
               <>
                 <LignesReleve r={q.data.dernierReleve} onPhoto={setPhoto} />
-                {peutProposer && relevePrenable(q.data.dernierReleve.validation) && (
+                {peutProposer(q.data.dernierReleve.auteur?.id) && relevePrenable(q.data.dernierReleve.validation) && (
                   <Button variant="outline" size="sm" className="mt-2" onClick={() => proposerPourTroncon(q.data!.dernierReleve!)}>Proposer une mise à jour du tronçon</Button>
                 )}
               </>
