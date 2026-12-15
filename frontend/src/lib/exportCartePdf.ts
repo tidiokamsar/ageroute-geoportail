@@ -544,17 +544,20 @@ export function composerPage(e: EntreePage): PlanPage {
   entrees.push({ libelle: "Autre route classée (fond)", couleur: COULEUR_FOND, epaisseur: EPAISSEUR_FOND.RR });
   const maxCarLeg = Math.floor((largeurCol - 14) / largeurCar(7.5));
   const lignesParCol = Math.ceil(entrees.length / colonnes);
+  // Un libelle trop long passe sur deux lignes plutot que d'etre tronque (le nombre de sections ne doit jamais disparaitre).
+  const libelles = entrees.map((en) => couperTexte(en.libelle, maxCarLeg).slice(0, 2));
+  const hauteurRang = libelles.some((l) => l.length > 1) ? 7.6 : 5.2;
   const yLeg = py;
   entrees.forEach((en, i) => {
     const col = Math.floor(i / lignesParCol), rang = i % lignesParCol;
-    const x = px + col * largeurCol, y = yLeg + rang * 5.2;
+    const x = px + col * largeurCol, y = yLeg + rang * hauteurRang;
     if (en.epaisseur > 0) {
       if (en.lisere) p.push({ t: "ligne", points: [[x, y - 1.1], [x + 10, y - 1.1]], couleur: "#ffffff", epaisseur: en.epaisseur + 0.5 });
       p.push({ t: "ligne", points: [[x, y - 1.1], [x + 10, y - 1.1]], couleur: en.couleur, epaisseur: en.epaisseur, tirets: en.tirets });
     }
-    p.push({ t: "texte", x: x + 13, y, texte: tronquer(en.libelle, maxCarLeg), taillePt: 7.5, couleur: "#111827" });
+    libelles[i].forEach((ligne, k) => p.push({ t: "texte", x: x + 13, y: y + k * 3.1, texte: ligne, taillePt: 7.5, couleur: "#111827" }));
   });
-  py = yLeg + lignesParCol * 5.2 + 3;
+  py = yLeg + lignesParCol * hauteurRang + 3;
   if (sansGeometrie > 0) {
     p.push({ t: "texte", x: px, y: py, texte: `${sansGeometrie} section${sansGeometrie > 1 ? "s" : ""} sans géométrie, non dessinée${sansGeometrie > 1 ? "s" : ""}.`, taillePt: 7, couleur: "#b45309" });
     py += 5;

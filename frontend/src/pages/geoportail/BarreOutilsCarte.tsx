@@ -40,7 +40,8 @@ export interface PropsBarreOutils {
 }
 
 const BOUTON = "flex h-9 items-center justify-center gap-1.5 px-2.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-gold/60";
-const GROUPE = "flex items-center overflow-hidden rounded-lg border border-gray-200 bg-white shadow-md";
+/** Groupe qui porte un menu deroulant (Exporter) : sans `overflow-hidden`, qui rognait le menu sous la carte (clic recu par la carte). */
+const GROUPE_AVEC_MENU = "flex items-center rounded-lg border border-gray-200 bg-white shadow-md";
 
 export function BarreOutilsCarte(p: PropsBarreOutils) {
   const mesureActive = p.modeMesure !== "off" || p.itineraireOuvert;
@@ -77,7 +78,7 @@ export function BarreOutilsCarte(p: PropsBarreOutils) {
         <Smartphone className="h-4 w-4" aria-hidden="true" />
       </button>
 
-      <div className={GROUPE}>
+      <div className={GROUPE_AVEC_MENU}>
         <button type="button" onClick={p.onPartager} aria-label={p.copie ? "Lien copié" : "Partager la vue"} title="Partager la vue (copie un lien)" className={BOUTON}>
           <Share2 className="h-4 w-4" aria-hidden="true" />
           {p.copie && <span className="text-xs">Copié</span>}
