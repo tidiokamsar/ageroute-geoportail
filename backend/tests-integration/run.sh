@@ -89,6 +89,8 @@ lancer "troncons-corridor.integration.mts"
 lancer "reseau-national.integration.mts"
 # Pack geographique et rattachement « troncon en direct » (lot G1) : clone `essai_pack_troncons` ; applique lui-meme les migrations 20261105100000 a 20261106100000 au clone si `replay` ne les porte pas.
 lancer "pack-troncons.integration.mts"
+# Carte RoadProgress (Lot 2) : geometrie derivee des sections, emprises, perimetre, filtres, ouvrages d'un projet : clone `essai_roadprogress_carte`.
+lancer "roadprogress-carte.integration.mts"
 
 printf '\n%s\n' "Resultat des bancs d'integration"
 printf '%s\n' "${lignes[@]}"
