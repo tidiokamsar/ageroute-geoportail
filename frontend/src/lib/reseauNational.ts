@@ -110,3 +110,55 @@ export async function telechargerExport(format: "xlsx" | "csv" | "geojson", f: F
 
 /** Linéaire fiable : seulement pour une correspondance exacte ou forte. */
 export const lineaireFiable = (s: Pick<SectionReseau, "correspondance">) => s.correspondance === "EXACTE" || s.correspondance === "FORTE";
+
+/** Mention obligatoire a cote de toute situation affichee : la situation vient du fichier source, pas d'un constat. */
+export const MENTION_NON_VERIFIE = "d'après le fichier source, non vérifié sur le terrain";
+
+/** Correspondance dont le trace n'est pas sur : la section est dessinee attenuee et sa fiche le dit. */
+export const correspondanceIncertaine = (c: Correspondance) => c === "PARTIELLE" || c === "A_VERIFIER";
+
+/**
+ * Etat de la couche « Situation des routes et travaux » (carte, rubrique laterale, et a disposition de l'export) : couche affichee,
+ * situations cochees (filtrees cote client, sans recharger les geometries), filtres envoyes au serveur.
+ */
+export interface EtatCoucheReseau {
+  actif: boolean;
+  situations: Situation[];
+  filtres: Omit<FiltresReseau, "situation">;
+}
+
+/** Par defaut : couche affichee, toutes les situations sauf « sans information » (sinon tout le reseau serait gris). */
+export const ETAT_INITIAL_COUCHE_RESEAU: EtatCoucheReseau = {
+  actif: true,
+  situations: SITUATIONS.filter((s) => s !== "SANS_INFORMATION"),
+  filtres: {},
+};
+
+/** « 1 », « rn 1 », « RN01 » donnent « RN1 » (le serveur compare a l'egalite) ; une saisie sans chiffre est ignoree. */
+export function normaliserRoute(saisie: string): string | undefined {
+  const m = saisie.trim().toUpperCase().replace(/\s+/g, "").match(/^(?:RN)?0*(\d{1,3})$/);
+  return m ? `RN${Number(m[1])}` : undefined;
+}
+
+/**
+ * Style Leaflet d'une section : couleur de la situation, tirets pour « a verifier » et « situation particuliere », trait plus epais
+ * que les troncons classes (4). Une correspondance partielle ou a verifier est attenuee : la situation reste lisible, le trace est
+ * signale comme incertain (deux axes distincts, la fiche les nomme separement).
+ */
+export function styleSection(s: Pick<SectionReseau, "situation" | "correspondance">): { color: string; weight: number; opacity: number; dashArray?: string } {
+  const st = STYLE_SITUATION[s.situation] ?? STYLE_SITUATION.SANS_INFORMATION;
+  return {
+    color: st.couleur,
+    weight: 7,
+    opacity: correspondanceIncertaine(s.correspondance) ? 0.45 : 0.9,
+    ...(st.tirets ? { dashArray: st.tirets } : {}),
+  };
+}
+
+/** Positions Leaflet ([lat, lon]) d'une MultiLineString GeoJSON ([lon, lat]) ; vide si la section n'a pas de trace. */
+export function positionsSection(s: Pick<SectionReseau, "geometrie">): [number, number][][] {
+  if (!s.geometrie || s.geometrie.type !== "MultiLineString" || !Array.isArray(s.geometrie.coordinates)) return [];
+  return s.geometrie.coordinates
+    .map((ligne) => ligne.filter((p) => p.length >= 2).map(([lon, lat]) => [lat, lon] as [number, number]))
+    .filter((l) => l.length >= 2);
+}

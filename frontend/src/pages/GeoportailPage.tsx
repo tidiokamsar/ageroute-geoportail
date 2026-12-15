@@ -65,6 +65,10 @@ import { PropositionsLocales } from "../components/terrain/PropositionsLocales";
 import { PanneauRefusDroits } from "../components/session/PanneauRefusDroits";
 import { VoletReleveTerrain } from "./geoportail/VoletReleveTerrain";
 import { useSuperposition } from "../lib/terrainHooks";
+import { ETAT_INITIAL_COUCHE_RESEAU, type EtatCoucheReseau, type SectionReseau } from "../lib/reseauNational";
+import { ReseauNationalLayer, sectionsAffichees, useSectionsReseau } from "./geoportail/ReseauNationalLayer";
+import { RubriqueReseauNational } from "./geoportail/RubriqueReseauNational";
+import { FicheSectionReseau } from "./geoportail/FicheSectionReseau";
 import {
   FENETRE_PAR_DEFAUT, ciblesProposables, erreurTerrain, phrasesSuperposition, peutVoirReleves, peutVoirSuperposition, type ElementSuperposition, type Epingle, type FenetreJours,
 } from "../lib/terrain";
@@ -296,6 +300,11 @@ export function GeoportailPage() {
   const [etatReleves, setEtatReleves] = useState<EtatCoucheReleves>(ETAT_INITIAL_RELEVES);
   const [relanceReleves, setRelanceReleves] = useState(0);
   const [releveSelectionne, setReleveSelectionne] = useState<Epingle | null>(null);
+  // Couche « Situation des routes et travaux » (reseau routier national, mandat du 14/12/2026) : couche de travaux par defaut,
+  // independante des categories routieres. L'etat est ici pour que l'export puisse le lire sans toucher a la couche.
+  const [coucheReseau, setCoucheReseau] = useState<EtatCoucheReseau>(ETAT_INITIAL_COUCHE_RESEAU);
+  const [sectionChoisie, setSectionChoisie] = useState<SectionReseau | null>(null);
+  const sectionsReseau = useSectionsReseau(coucheReseau);
   // Export PNG/PDF en cours : AUCUN constat non valide n'entre dans le fichier, qui circule hors de l'application (revue F2, M2).
   const [captureEnCours, setCaptureEnCours] = useState(false);
   const masquerPourExport = useCallback(async () => {
@@ -857,6 +866,15 @@ export function GeoportailPage() {
   // Un seul volet a la fois : choisir un releve ferme la fiche d'un element, et inversement.
   const selectionnerReleve = useCallback((e: Epingle) => { setSelectedFeature(null); setReleveSelectionne(e); setFlyTarget([e.lat, e.lon]); }, []);
   useEffect(() => { if (selectedFeature) setReleveSelectionne(null); }, [selectedFeature]);
+  // Fiche d'une section du reseau national : meme regle, un seul volet ouvert.
+  const choisirSection = useCallback((s: SectionReseau) => { setSelectedFeature(null); setReleveSelectionne(null); setSectionChoisie(s); }, []);
+  useEffect(() => { if (selectedFeature || releveSelectionne) setSectionChoisie(null); }, [selectedFeature, releveSelectionne]);
+  const fermerSection = useCallback(() => setSectionChoisie(null), []);
+  const codeTroncon = useCallback((id: string) => {
+    const t = troncons?.find((x) => x.id === id);
+    return t ? libelleTroncon(t.code, t.nom) : undefined;
+  }, [troncons]);
+  const sectionsReseauAffichees = useMemo(() => sectionsAffichees(sectionsReseau.data, coucheReseau), [sectionsReseau.data, coucheReseau]);
   // Une seule cible : celle que le serveur accepte (un releve d'ouvrage met a jour l'ouvrage, jamais le troncon).
   const tronconDuReleve = releveSelectionne?.tronconId ? tronconsParId.get(releveSelectionne.tronconId) : undefined;
   const ouvrageDuReleve = releveSelectionne?.ouvrageId ? ouvragesParId.get(releveSelectionne.ouvrageId) : undefined;
@@ -1503,8 +1521,21 @@ export function GeoportailPage() {
             </div>
           </PanelSection>
 
+          <PanelSection icon={<Construction className="h-4 w-4" />} title="Situation des routes et travaux">
+            <RubriqueReseauNational
+              etat={coucheReseau}
+              onChange={setCoucheReseau}
+              regions={regions}
+              sections={sectionsReseau.data}
+              chargement={coucheReseau.actif && sectionsReseau.isLoading}
+              erreur={sectionsReseau.isError}
+            />
+          </PanelSection>
+
+          {/* Registre des chantiers importe avant le referentiel national (decision 3 du mandat du 14/12/2026) : conserve et
+              consultable, desactive par defaut ; la couche ci-dessus est la couche de travaux de reference. */}
           <PanelSection icon={<Construction className="h-4 w-4" />} title="Travaux">
-            <LayerRow checked={layers.chantiers} onChange={() => toggleLayer("chantiers")} label="Tous les chantiers" bold />
+            <LayerRow checked={layers.chantiers} onChange={() => toggleLayer("chantiers")} label="Registre antérieur des chantiers" bold />
             {layers.chantiers && (
               <div className="ml-5 space-y-1 border-l border-gray-100 pl-2">
                 {CHANTIER_STATUT_KEYS.map((k) => (
@@ -1724,6 +1755,11 @@ export function GeoportailPage() {
                 );
               })}
 
+          {/* Situation des routes et travaux : au-dessus des troncons (pane dedie), masquee en mode « un seul element ». */}
+          {coucheReseau.actif && !focus && (
+            <ReseauNationalLayer sections={sectionsReseauAffichees} selectionId={sectionChoisie?.id} onSelect={choisirSection} />
+          )}
+
           {showAlertes && !focus &&
             alertOuvrages.map((o) => (
               <CircleMarker
@@ -1907,6 +1943,10 @@ export function GeoportailPage() {
                   : null
           }
         />
+      )}
+
+      {sectionChoisie && !captureEnCours && (
+        <FicheSectionReseau key={sectionChoisie.id} section={sectionChoisie} onClose={fermerSection} libelleTroncon={codeTroncon} />
       )}
 
       {releveSelectionne && !captureEnCours && (
