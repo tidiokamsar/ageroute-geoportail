@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { SITUATIONS_CHANTIER, archiverRegistreAnterieur, synchroniserChantiers, type BilanChantiers } from "./chantiers.sync";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { logAuditTransactionnelle } from "../utils/audit";
@@ -105,13 +106,19 @@ export interface BilanImport {
   parSituation: Record<string, number>;
   remplaceImportId: string | null;
   sections: ResultatSection[];
+  /** Chantiers crees, mis a jour, archives ou inchanges par l'import (null en simulation). */
+  chantiers: BilanChantiers | null;
+  /** Sections en travaux, chacune un chantier apres l'import. */
+  chantiersAttendus: number;
+  /** Chantiers de l'ancien registre archives par cet import (null si non demande). */
+  registreArchive: number | null;
 }
 
 /**
  * Importe (ou simule) le referentiel : rapproche, puis, en une transaction, desactive l'import actif et enregistre le nouveau.
  * Rien n'est supprime : l'ancien import reste lisible (historique). L'ecriture est auditee.
  */
-export async function importer(opts: { donnees?: DonneesSource; userId: string | null; simuler?: boolean; ip?: string }): Promise<BilanImport> {
+export async function importer(opts: { donnees?: DonneesSource; userId: string | null; simuler?: boolean; ip?: string; archiverRegistre?: boolean }): Promise<BilanImport> {
   const donnees = opts.donnees ?? DONNEES_LIVREES;
   for (const s of donnees.sections) {
     if (!(SITUATIONS as readonly string[]).includes(s.situation)) throw new Error(`Situation inconnue « ${s.situation} » (ligne ${s.ligneSource})`);
@@ -122,7 +129,13 @@ export async function importer(opts: { donnees?: DonneesSource; userId: string |
   const parSituation = compter([...SITUATIONS]);
   for (const r of resultats) { parCorrespondance[r.correspondance] += 1; parSituation[r.situation] += 1; }
   const bilanBase = { nbSections: resultats.length, parCorrespondance, parSituation, sections: resultats };
-  if (opts.simuler) return { importId: null, simulation: true, remplaceImportId: null, ...bilanBase };
+  const sourceParCleSim = new Map(donnees.sections.map((s) => [`${s.route}#${s.rang}`, s]));
+  const pourChantiers = resultats.map((r) => {
+    const s = sourceParCleSim.get(`${r.route}#${r.rang}`)!;
+    return { route: s.route, rang: s.rang, origine: s.origine, extremite: s.extremite, situation: s.situation, mention: s.mention, tronconIds: r.tronconIds };
+  });
+  const chantiersAttendus = pourChantiers.filter((s) => (SITUATIONS_CHANTIER as readonly string[]).includes(s.situation) && s.tronconIds.length > 0).length;
+  if (opts.simuler) return { importId: null, simulation: true, remplaceImportId: null, ...bilanBase, chantiers: null, chantiersAttendus, registreArchive: null };
 
   const empreinte = empreinteDe(donnees);
   return prisma.$transaction(async (tx) => {
@@ -155,8 +168,11 @@ export async function importer(opts: { donnees?: DonneesSource; userId: string |
       before: actif ? { importActifRemplace: actif.id } : null,
       after: { source: donnees.source, dateReference: donnees.dateReference, empreinte, nbSections: resultats.length, nbLiens: liens.length, parCorrespondance, parSituation },
     });
-    return { importId: imp.id, simulation: false, remplaceImportId: actif?.id ?? null, ...bilanBase };
-  }, { timeout: 120_000 });
+    // Les chantiers suivent le referentiel : une section en travaux = un chantier (voir chantiers.sync.ts).
+    const chantiers = await synchroniserChantiers(tx, { sections: pourChantiers, dateReference: donnees.dateReference, userId: opts.userId, ip: opts.ip });
+    const registreArchive = opts.archiverRegistre ? await archiverRegistreAnterieur(tx, { userId: opts.userId, ip: opts.ip }) : null;
+    return { importId: imp.id, simulation: false, remplaceImportId: actif?.id ?? null, ...bilanBase, chantiers, chantiersAttendus, registreArchive };
+  }, { timeout: 300_000 });
 }
 
 export interface FiltresSections {
@@ -269,4 +285,71 @@ export async function historiqueImports() {
     orderBy: { createdAt: "desc" }, take: 50,
     select: { id: true, source: true, dateReference: true, nbSections: true, actif: true, createdAt: true, remplaceImportId: true, importePar: { select: { nomComplet: true } } },
   });
+}
+
+/**
+ * Chantiers recalcules depuis l'import ACTIF, sans nouvel import (premiere mise en place du 15/12/2026, ou apres une correction).
+ * `archiverRegistre` archive en plus l'ancien registre des chantiers. Simulation : rien n'est ecrit (transaction annulee).
+ */
+export async function synchroniserChantiersImportActif(opts: { userId: string | null; archiverRegistre?: boolean; simuler?: boolean; ip?: string }) {
+  const actif = await prisma.reseauNationalImport.findFirst({ where: { actif: true }, select: { id: true, dateReference: true } });
+  if (!actif) throw new Error("Aucun import actif du reseau national.");
+  const sections = await prisma.reseauNationalSection.findMany({
+    where: { importId: actif.id },
+    select: { route: true, rang: true, origine: true, extremite: true, situation: true, mention: true, troncons: { select: { tronconId: true } } },
+  });
+  const pourChantiers = sections.map((s) => ({ ...s, tronconIds: s.troncons.map((t) => t.tronconId) }));
+  const dateReference = actif.dateReference.toISOString().slice(0, 10);
+  const ANNULER = "simulation-annulee";
+  let resultat: { chantiers: BilanChantiers; registreArchive: number | null } | null = null;
+  try {
+    await prisma.$transaction(async (tx) => {
+      const chantiers = await synchroniserChantiers(tx, { sections: pourChantiers, dateReference, userId: opts.userId, ip: opts.ip });
+      const registreArchive = opts.archiverRegistre ? await archiverRegistreAnterieur(tx, { userId: opts.userId, ip: opts.ip }) : null;
+      resultat = { chantiers, registreArchive };
+      if (opts.simuler) throw new Error(ANNULER);
+    }, { timeout: 300_000 });
+  } catch (e) {
+    if (!(opts.simuler && e instanceof Error && e.message === ANNULER)) throw e;
+  }
+  return { importId: actif.id, simulation: !!opts.simuler, ...resultat! };
+}
+
+/** Champs d'une section modifiables depuis sa fiche (ADMIN, GESTIONNAIRE). */
+export interface ModificationSection { situation?: Situation; mention?: string | null; situationMotif?: string | null }
+
+/**
+ * Modifie une section de l'import ACTIF depuis sa fiche : situation, mention, motif. Auditee, et les chantiers suivent dans la meme
+ * transaction (une section qui passe en travaux cree son chantier, une section qui n'en porte plus archive le sien). Un nouvel import
+ * du fichier remplace ces modifications par le contenu du fichier.
+ */
+export async function modifierSection(id: string, champs: ModificationSection, opts: { userId: string; ip?: string }): Promise<SectionLue | null> {
+  const ok = await prisma.$transaction(async (tx) => {
+    const avant = await tx.reseauNationalSection.findFirst({ where: { id, import: { actif: true } } });
+    if (!avant) return false;
+    const apres = await tx.reseauNationalSection.update({
+      where: { id },
+      data: {
+        ...(champs.situation !== undefined ? { situation: champs.situation } : {}),
+        ...(champs.mention !== undefined ? { mention: champs.mention } : {}),
+        ...(champs.situationMotif !== undefined ? { situationMotif: champs.situationMotif } : {}),
+      },
+    });
+    await logAuditTransactionnelle(tx, {
+      userId: opts.userId, action: "UPDATE", entityType: "ReseauNationalSection", entityId: id, ipAddress: opts.ip,
+      before: { situation: avant.situation, mention: avant.mention, situationMotif: avant.situationMotif },
+      after: { situation: apres.situation, mention: apres.mention, situationMotif: apres.situationMotif },
+    });
+    const imp = await tx.reseauNationalImport.findUnique({ where: { id: avant.importId }, select: { dateReference: true } });
+    const sections = await tx.reseauNationalSection.findMany({
+      where: { importId: avant.importId },
+      select: { route: true, rang: true, origine: true, extremite: true, situation: true, mention: true, troncons: { select: { tronconId: true } } },
+    });
+    await synchroniserChantiers(tx, {
+      sections: sections.map((s) => ({ ...s, tronconIds: s.troncons.map((t) => t.tronconId) })),
+      dateReference: imp!.dateReference.toISOString().slice(0, 10), userId: opts.userId, ip: opts.ip,
+    });
+    return true;
+  }, { timeout: 120_000 });
+  return ok ? sectionParId(id) : null;
 }

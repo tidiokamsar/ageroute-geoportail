@@ -1,12 +1,29 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { SectionReseau } from "../../lib/reseauNational";
-import { FicheSectionReseau } from "./FicheSectionReseau";
+
+const h = vi.hoisted(() => ({ role: "LECTEUR", modifications: [] as unknown[] }));
+vi.mock("../../lib/auth", () => ({ useAuth: () => ({ user: { id: "u", role: h.role } }) }));
+vi.mock("../../lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("../../lib/reseauNational", async (orig) => ({
+  ...(await orig<typeof import("../../lib/reseauNational")>()),
+  modifierSection: vi.fn(async (id: string, champs: Record<string, unknown>) => {
+    h.modifications.push({ id, ...champs });
+    return { ...base, ...champs, mention: (champs.mention as string) || null, situationMotif: (champs.situationMotif as string) || null };
+  }),
+}));
+
+import { FicheSectionReseau as FicheBrute } from "./FicheSectionReseau";
+
+function FicheSectionReseau(p: React.ComponentProps<typeof FicheBrute>) {
+  return <QueryClientProvider client={new QueryClient()}><FicheBrute {...p} /></QueryClientProvider>;
+}
 
 /**
  * Fiche d'une section du reseau national : ce que ces tests defendent.
- *   - la situation est toujours accompagnee de « d'après le fichier source, non vérifié sur le terrain » ;
+ *   - la situation est modifiable par un ADMIN ou un GESTIONNAIRE (situation, description, observation), pas par un LECTEUR ;
  *   - la longueur geographique n'est donnee que pour une correspondance exacte ou forte, « non fiable » sinon ;
  *   - un rapprochement partiel ou a verifier est signale ;
  *   - dialogue nomme, Echap ferme.
@@ -27,12 +44,30 @@ const longueur = () => {
 afterEach(cleanup);
 
 describe("Fiche d'une section", () => {
-  it("dialogue nommé ; la situation porte la mention « non vérifié sur le terrain »", () => {
+  it("dialogue nommé ; la situation s'affiche sans avertissement « non vérifié » (demande du 15/12/2026)", () => {
+    h.role = "LECTEUR";
     render(<FicheSectionReseau section={base} onClose={vi.fn()} />);
     const d = screen.getByRole("dialog", { name: "Section du réseau national : RN1, section 3" });
     const situation = within(d).getByRole("region", { name: "Situation" });
     expect(situation).toHaveTextContent("Construction en cours");
-    expect(within(situation).getByRole("note")).toHaveTextContent("Situation d'après le fichier source, non vérifié sur le terrain.");
+    expect(situation).not.toHaveTextContent("non vérifié");
+    expect(within(situation).queryByRole("button", { name: /Modifier/ })).toBeNull();
+  });
+
+  it("un GESTIONNAIRE modifie la situation, la description et l'observation", async () => {
+    h.role = "GESTIONNAIRE";
+    h.modifications.length = 0;
+    const u = userEvent.setup();
+    render(<FicheSectionReseau section={base} onClose={vi.fn()} />);
+    await u.click(screen.getByRole("button", { name: /Modifier/ }));
+    await u.selectOptions(screen.getByRole("combobox", { name: "Situation" }), "RECONSTRUCTION_EN_COURS");
+    await u.clear(screen.getByLabelText("Description des travaux"));
+    await u.type(screen.getByLabelText("Description des travaux"), "Reprise de la chaussée");
+    await u.type(screen.getByLabelText("Observation"), "Constat du 15/12");
+    await u.click(screen.getByRole("button", { name: "Enregistrer" }));
+    expect(h.modifications).toEqual([{ id: "s-1", situation: "RECONSTRUCTION_EN_COURS", mention: "Reprise de la chaussée", situationMotif: "Mention « en cours »Constat du 15/12" }]);
+    expect(await screen.findByText("Reconstruction en cours")).toBeInTheDocument();
+    h.role = "LECTEUR";
   });
 
   it.each(["EXACTE", "FORTE"] as const)("correspondance %s : la longueur géographique est donnée", (correspondance) => {

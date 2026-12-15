@@ -4,7 +4,7 @@ import { requireAuth } from "../middleware/auth.middleware";
 import { requireModuleAccess } from "../middleware/module-access.middleware";
 import { requireRole } from "../middleware/rbac.middleware";
 import { SITUATIONS, CORRESPONDANCES } from "../reseau-national/rapprochement";
-import { historiqueImports, importer, sectionParId, sectionsActives, synthese, type FiltresSections } from "../reseau-national/reseau-national.service";
+import { historiqueImports, importer, modifierSection, sectionParId, sectionsActives, synthese, type FiltresSections } from "../reseau-national/reseau-national.service";
 import { classeurExcel, csvSections, geojsonSections } from "../reseau-national/exports";
 
 /**
@@ -50,6 +50,18 @@ reseauNationalV2Router.get("/sections/:id", async (req, res, next) => {
   try {
     const id = z.string().uuid().parse(req.params.id);
     const s = await sectionParId(id);
+    if (!s) { res.status(404).json({ message: "Section introuvable dans le référentiel actif." }); return; }
+    res.json({ section: s });
+  } catch (e) { next(e); }
+});
+
+/** Modification d'une section depuis sa fiche (situation, mention, motif) : ADMIN ou GESTIONNAIRE, auditee, chantiers mis a jour. */
+reseauNationalV2Router.patch("/sections/:id", requireRole("ADMIN", "GESTIONNAIRE"), async (req, res, next) => {
+  try {
+    const id = z.string().uuid().parse(req.params.id);
+    const texte = z.string().trim().max(500).transform((v) => (v === "" ? null : v)).nullable();
+    const champs = z.object({ situation: z.enum(SITUATIONS).optional(), mention: texte.optional(), situationMotif: texte.optional() }).strict().parse(req.body);
+    const s = await modifierSection(id, champs, { userId: req.user!.id, ip: req.ip });
     if (!s) { res.status(404).json({ message: "Section introuvable dans le référentiel actif." }); return; }
     res.json({ section: s });
   } catch (e) { next(e); }

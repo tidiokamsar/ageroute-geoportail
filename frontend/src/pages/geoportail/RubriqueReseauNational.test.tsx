@@ -9,7 +9,6 @@ import { ETAT_INITIAL_COUCHE_RESEAU, SITUATIONS, type EtatCoucheReseau, type Sec
  *   - une case par situation, cochee selon l'etat, avec le nombre de sections de l'import actif ;
  *   - si des filtres sont poses, le nombre qui y repond ;
  *   - la recherche par numero de route est normalisee (« 1 » donne RN1) ; une saisie sans chiffre est signalee et ignoree ;
- *   - la mention « d'après le fichier source, non vérifié sur le terrain » est dite.
  */
 
 const SYNTHESE: SyntheseReseau = {
@@ -55,7 +54,7 @@ describe("Cases des situations", () => {
     const cases = within(liste).getAllByRole("checkbox");
     expect(cases).toHaveLength(SITUATIONS.length);
     expect(within(liste).getByRole("checkbox", { name: /Construction en cours/ })).toBeChecked();
-    expect(within(liste).getByRole("checkbox", { name: /Sans information/ })).not.toBeChecked();
+    expect(within(liste).getByRole("checkbox", { name: /Aucuns travaux signalés/ })).not.toBeChecked();
     await waitFor(() => expect(within(liste).getByRole("checkbox", { name: /Construction en cours · 12/ })).toBeInTheDocument());
     expect(within(liste).getByRole("checkbox", { name: /En projet · 7/ })).toBeInTheDocument();
   });
@@ -77,10 +76,6 @@ describe("Cases des situations", () => {
     expect(screen.getByRole("status")).toHaveTextContent("3 sections affichées, dont 3 sans tracé");
   });
 
-  it("la mention « non vérifié sur le terrain » accompagne les situations", () => {
-    monter();
-    expect(screen.getByText(/d'après le fichier source, non vérifié sur le terrain/)).toBeInTheDocument();
-  });
 });
 
 describe("Recherche par route", () => {

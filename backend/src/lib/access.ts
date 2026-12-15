@@ -70,6 +70,7 @@ export async function compteRattache(user: CompteAuthentifie): Promise<boolean> 
 export const MODULE_PAR_ENTITE: Record<string, ModuleKey | null> = {
   Troncon: "troncons",
   ReseauNationalImport: "troncons",
+  ReseauNationalSection: "troncons",
   Ouvrage: "ouvrages",
   PointNoir: "points-noirs",
   Poste: "postes",

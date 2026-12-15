@@ -749,6 +749,8 @@ model Chantier {
   Observation        Observation[]
 
   statutValidation StatutValidation?
+  /// Section du referentiel du reseau national (route#rang) dont ce chantier est issu ; nul sinon. Index unique partiel en base.
+  referenceReseauNational String?
 
   @@index([regionId])
   @@index([deletedAt])

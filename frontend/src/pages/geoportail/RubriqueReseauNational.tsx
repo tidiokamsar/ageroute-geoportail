@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Checkbox } from "../../components/ui/checkbox";
 import {
-  MENTION_NON_VERIFIE, SITUATIONS, STYLE_SITUATION, lireSynthese, normaliserRoute,
+  SITUATIONS, STYLE_SITUATION, lireSynthese, normaliserRoute,
   type EtatCoucheReseau, type SectionReseau, type Situation,
 } from "../../lib/reseauNational";
 import type { Region } from "../../types";
@@ -126,7 +126,7 @@ export function RubriqueReseauNational({
             </ul>
           </fieldset>
           <p className="text-[11px] leading-snug text-gray-500">
-            Situations {MENTION_NON_VERIFIE}. Trait atténué : tracé rapproché de façon partielle ou à vérifier.
+            Trait atténué : tracé rapproché de façon partielle ou à vérifier.
           </p>
 
           <div className="space-y-1.5">

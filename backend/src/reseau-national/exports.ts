@@ -16,7 +16,7 @@ export const LIBELLE_SITUATION: Record<string, string> = {
   ACHEVE_CONFIRME: "Achevé et confirmé",
   SITUATION_PARTICULIERE: "Situation particulière",
   A_VERIFIER: "À vérifier",
-  SANS_INFORMATION: "Sans information",
+  SANS_INFORMATION: "Aucuns travaux signalés",
 };
 export const LIBELLE_CORRESPONDANCE: Record<string, string> = {
   EXACTE: "Exacte", FORTE: "Forte", PARTIELLE: "Partielle", A_VERIFIER: "À vérifier", SANS_CORRESPONDANCE: "Sans correspondance",
