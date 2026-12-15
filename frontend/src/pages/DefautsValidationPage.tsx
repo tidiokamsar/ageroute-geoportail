@@ -1,4 +1,5 @@
 import { estSuperAdmin } from "../lib/superAdmin";
+import { ETAT_LABELS } from "./geoportail/types";
 import { phraseRattachementDirect } from "../lib/rattachementDirect";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -162,6 +163,8 @@ export function DefautsValidationPage() {
   const [selection, setSelection] = useState<{ type: "Defaut" | "Observation"; id: string } | null>(null);
   const { user } = useAuth();
   const [commentaires, setCommentaires] = useState<Record<string, string>>({});
+  // Nouvel etat officiel a appliquer avec la validation d'un releve (facultatif), par observation.
+  const [etatsAppliques, setEtatsAppliques] = useState<Record<string, string>>({});
   const [appariement, setAppariement] = useState<AppariementSuggestion | null>(null);
   const { data: defautsData, isPending: chargementDefauts, error: erreurDefauts, refetch: rechargerDefauts } = useQuery(requeteDefautsAValider<Defaut>());
   const { data: observationsData, isPending: chargementObservations, error: erreurObservations, refetch: rechargerObservations } = useQuery(requeteObservationsAValider<Observation>());
@@ -185,15 +188,21 @@ export function DefautsValidationPage() {
     onError: (error) => toast.error(parseApiError(error).message),
   });
   const decisionObservation = useMutation({
-    mutationFn: async ({ id, decision, commentaire }: { id: string; decision: DecisionObservation; commentaire: string }) =>
-      api.post(`/v2/observations/${id}/validate`, { decision, ...(commentaire ? { motif: commentaire } : {}) }),
-    onSuccess: async (_reponse, { decision }) => {
+    mutationFn: async ({ id, decision, commentaire, etatTroncon }: { id: string; decision: DecisionObservation; commentaire: string; etatTroncon?: string }) =>
+      (await api.post<{ misesAJour?: { cible: string; valeur: string; ok: boolean; message?: string }[] }>(`/v2/observations/${id}/validate`, {
+        decision, ...(commentaire ? { motif: commentaire } : {}), ...(decision === "VALIDEE" && etatTroncon ? { etatTroncon } : {}),
+      })).data,
+    onSuccess: async (reponse, { decision }) => {
+      for (const m of reponse?.misesAJour ?? []) {
+        if (m.ok) toast.success("État officiel du tronçon mis à jour : il apparaît sur la carte (administration et publique).");
+        else toast.error(`Relevé validé, mais l'état du tronçon n'a pas été changé : ${m.message ?? "refusé"}`);
+      }
       // La revue se ferme : l'observation a quitte la file, ses boutons (rattachement, decision) n'ont plus d'objet
       // (constat du 14/12/2026 : le panneau restait ouvert et « Confirmer ce tronçon » recevait 409).
       setSelection(null);
       setAppariement(null);
       toast.success(decision === "VALIDEE"
-        ? "Relevé validé et historisé. Il reste sur la carte ; pour changer l'état officiel du tronçon, proposez une mise à jour depuis la carte (validée ensuite par une autre personne)."
+        ? "Relevé validé et historisé : il quitte la carte des relevés et reste consultable dans l'historique du tronçon."
         : "Relevé rejeté et historisé : il ne compte plus comme relevé.");
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["rai-v2", "observations", "validation"] }),
@@ -275,7 +284,7 @@ export function DefautsValidationPage() {
       toast.error("Indiquez le motif du rejet.");
       return;
     }
-    decisionObservation.mutate({ id: selection.id, decision, commentaire: commentaire.trim() });
+    decisionObservation.mutate({ id: selection.id, decision, commentaire: commentaire.trim(), etatTroncon: etatsAppliques[selection.id] || undefined });
   };
 
   return (
@@ -418,6 +427,19 @@ export function DefautsValidationPage() {
                 <label className="block text-xs font-medium text-gray-700" htmlFor="commentaire-observation">Motif du rejet (obligatoire pour rejeter)
                   <textarea id="commentaire-observation" value={commentaire} onChange={(event) => setCommentaires((old) => ({ ...old, [selection.id]: event.target.value }))} rows={3} maxLength={2000} className="mt-1 w-full rounded-md border border-gray-300 p-2 text-sm focus:border-navy focus:outline-none focus:ring-2 focus:ring-navy/20" />
                 </label>
+                {(detail as Observation | undefined)?.tronconId && (
+                  <label className="block text-xs font-medium text-gray-700" htmlFor="etat-troncon-observation">
+                    Nouvel état officiel du tronçon, appliqué avec la validation (facultatif)
+                    <select
+                      id="etat-troncon-observation" value={etatsAppliques[selection.id] ?? ""}
+                      onChange={(event) => setEtatsAppliques((old) => ({ ...old, [selection.id]: event.target.value }))}
+                      className="mt-1 w-full rounded-md border border-gray-300 p-2 text-sm"
+                    >
+                      <option value="">Ne pas changer l'état du tronçon</option>
+                      {(["BON", "MOYEN", "MAUVAIS", "CRITIQUE"] as const).map((e) => <option key={e} value={e}>{ETAT_LABELS[e]}</option>)}
+                    </select>
+                  </label>
+                )}
                 {observationPropre && (
                   <p role="note" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950">
                     Vous avez produit cette observation : elle doit être validée ou rejetée par une autre personne habilitée (seul un administrateur peut trancher ce qu&apos;il a produit).

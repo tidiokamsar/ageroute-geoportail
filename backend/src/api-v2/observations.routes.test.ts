@@ -46,6 +46,7 @@ vi.mock("../lib/prisma", () => ({
     // Paragraphe 35 : « un validateur est designe pour chaque domaine ». La route de
     // validation lit ces designations ; un mock sans ce delegue fait rendre 500.
     delegationValidation: { findMany: vi.fn(async () => h.delegations) },
+    user: { findUnique: vi.fn(async ({ where }: { where: { id: string } }) => ({ id: where.id, role: "INSPECTEUR" })) },
     observation: {
       findMany: vi.fn(async () => []),
       findFirst: vi.fn(async () => h.observation),
@@ -77,6 +78,15 @@ vi.mock("../lib/prisma", () => ({
       },
     })),
   },
+}));
+const mj = vi.hoisted(() => ({ propositions: [] as unknown[], decisions: [] as unknown[], refus: null as string | null }));
+vi.mock("../terrain/mises-a-jour.service", () => ({
+  proposer: vi.fn(async (_tx: unknown, entree: { proposition: unknown }, auteur: unknown) => {
+    mj.propositions.push({ ...(entree.proposition as object), auteur });
+    if (mj.refus) throw new Error(mj.refus);
+    return { miseAJour: { id: "maj-1" }, cree: true };
+  }),
+  trancher: vi.fn(async (demande: unknown, decideur: unknown) => { mj.decisions.push({ demande, decideur }); return { miseAJour: { id: "maj-1" } }; }),
 }));
 vi.mock("../lib/qualite", () => ({
   enregistrerQualite: vi.fn(async (data: Record<string, unknown>) => { h.qualites.push(data); }),
@@ -249,5 +259,38 @@ describe("Observations — délégation de validation (§35)", () => {
     const r = await request(app).post("/api/v2/observations/obs-1/validate").send({ decision: "VALIDEE" });
     expect(r.status).toBe(403);
     expect(r.body.motif).toBe("AUTO_VALIDATION");
+  });
+});
+
+describe("valider un releve ET mettre a jour l'etat officiel en un geste (15/12/2026)", () => {
+  it("propose au nom de l'agent, tranche au nom du validateur, et le dit dans la reponse", async () => {
+    mj.propositions.length = 0; mj.decisions.length = 0; mj.refus = null;
+    h.observation = { ...h.observation, tronconId: "t-1" };
+    const r = await request(app).post("/api/v2/observations/obs-1/validate").send({ decision: "VALIDEE", etatTroncon: "MAUVAIS" });
+    expect(r.status).toBe(200);
+    expect(mj.propositions).toEqual([expect.objectContaining({
+      cible: { type: "TRONCON", id: "t-1" }, champ: "etat", valeur: "MAUVAIS", releve: { type: "OBSERVATION", id: "obs-1" }, auteur: { id: "agent-1", role: "INSPECTEUR" },
+    })]);
+    expect(mj.decisions).toEqual([expect.objectContaining({ demande: expect.objectContaining({ id: "maj-1", decision: "VALIDE" }), decideur: { id: "gestionnaire-1", role: "GESTIONNAIRE" } })]);
+    expect(r.body.misesAJour).toEqual([{ cible: "TRONCON", valeur: "MAUVAIS", ok: true }]);
+  });
+
+  it("un refus du circuit de mise a jour n'annule pas la validation du releve : il est rendu", async () => {
+    mj.propositions.length = 0; mj.decisions.length = 0; mj.refus = "Constat plus ancien que l'officiel.";
+    h.observation = { ...h.observation, tronconId: "t-1" };
+    const r = await request(app).post("/api/v2/observations/obs-1/validate").send({ decision: "VALIDEE", etatTroncon: "BON" });
+    expect(r.status).toBe(200);
+    expect(r.body.statut).toBe("VALIDEE");
+    expect(r.body.misesAJour).toEqual([{ cible: "TRONCON", valeur: "BON", ok: false, message: "Constat plus ancien que l'officiel." }]);
+    expect(mj.decisions).toHaveLength(0);
+    mj.refus = null;
+  });
+
+  it("sans etat donne, rien n'est propose", async () => {
+    mj.propositions.length = 0;
+    const r = await request(app).post("/api/v2/observations/obs-1/validate").send({ decision: "VALIDEE" });
+    expect(r.status).toBe(200);
+    expect(mj.propositions).toHaveLength(0);
+    expect(r.body.misesAJour).toBeUndefined();
   });
 });

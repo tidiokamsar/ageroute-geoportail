@@ -23,6 +23,7 @@ const h = vi.hoisted(() => ({
   lignes: [] as { positions: [number, number][] }[],
 }));
 
+vi.mock("react-router-dom", async (orig) => ({ ...(await orig<typeof import("react-router-dom")>()), useNavigate: () => vi.fn() }));
 vi.mock("react-leaflet", () => ({
   useMapEvents: (hd: Record<string, () => void>) => {
     h.handlers = hd;

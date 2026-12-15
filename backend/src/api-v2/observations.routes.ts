@@ -14,6 +14,8 @@ import { autoriteDeValidation, marqueAutoValidationAdmin } from "../governance/s
 import { regionObservation, territoireConfirmationObservation, territoireObservation } from "../territoire/territoire.v2";
 import { et, filtreRegionObservation, regionsVisibles } from "../territoire/territoire.lecture";
 import { requireRole } from "../middleware/rbac.middleware";
+import { proposer as proposerMiseAJour, trancher as trancherMiseAJour } from "../terrain/mises-a-jour.service";
+import { randomUUID } from "node:crypto";
 import { apparier, type Appariement } from "../geo/appariement";
 import { uploadPhoto } from "../middleware/upload-photo.middleware";
 import { uploadAudio, typeAudioNu, signatureAudioValide } from "../middleware/upload-audio.middleware";
@@ -151,9 +153,13 @@ observationsV2Router.get("/:id", requireAuth, requireModuleAccess("inspections")
  */
 observationsV2Router.post("/:id/validate", requireAuth, requireModuleAccess("inspections"), territoireObservation, async (req, res, next) => {
   try {
+    const ETAT = z.enum(["BON", "MOYEN", "MAUVAIS", "CRITIQUE"]);
     const c = z.object({
       decision: z.enum(["VALIDEE", "REJETEE"]),
       motif: z.string().max(2000).optional(),
+      // Nouvel etat officiel du troncon ou de l'ouvrage rattache, applique avec la validation (demande du 15/12/2026). Facultatif.
+      etatTroncon: ETAT.optional(),
+      etatOuvrage: ETAT.optional(),
     }).strict().parse(req.body);
 
     const user = req.user!;
@@ -284,7 +290,35 @@ observationsV2Router.post("/:id/validate", requireAuth, requireModuleAccess("ins
         : `Observation rejetée. Motif : ${c.motif}`,
     });
 
-    return res.json(apres);
+    /**
+     * VALIDER ET METTRE A JOUR EN UN GESTE (demande du 15/12/2026). Si le validateur donne le nouvel etat du troncon (ou de
+     * l'ouvrage) rattache, la mise a jour passe par le circuit existant, sans le court-circuiter : proposee au nom de l'agent qui a
+     * fait le constat (le releve est le sien), puis tranchee par le validateur (`trancher` : module, delegation, fraicheur, audit,
+     * qualite). Un refus de ce circuit (constat plus ancien que l'officiel, droits) n'annule pas la validation du releve : il est
+     * rendu dans `misesAJour`, avec son explication.
+     */
+    const misesAJour: { cible: "TRONCON" | "OUVRAGE"; valeur: string; ok: boolean; message?: string }[] = [];
+    if (c.decision === "VALIDEE") {
+      const cibles: { type: "TRONCON" | "OUVRAGE"; id: string; valeur: string }[] = [];
+      if (c.etatTroncon && apres.tronconId) cibles.push({ type: "TRONCON", id: apres.tronconId, valeur: c.etatTroncon });
+      if (c.etatOuvrage && apres.ouvrageId) cibles.push({ type: "OUVRAGE", id: apres.ouvrageId, valeur: c.etatOuvrage });
+      const agent = cibles.length ? await prisma.user.findUnique({ where: { id: apres.agentId }, select: { id: true, role: true } }) : null;
+      for (const cible of cibles) {
+        try {
+          if (!agent) throw new Error("Auteur du relevé introuvable.");
+          const prop = await prisma.$transaction((tx) => proposerMiseAJour(tx, {
+            id: randomUUID(), clientOperationId: randomUUID(),
+            proposition: { cible: { type: cible.type, id: cible.id }, champ: "etat", valeur: cible.valeur, releve: { type: "OBSERVATION", id: apres.id }, commentaire: "Proposé à la validation du relevé." },
+          }, { id: agent.id, role: agent.role }, { ip: req.ip }));
+          await trancherMiseAJour({ id: prop.miseAJour.id, decision: "VALIDE", commentaire: c.motif ?? null }, { id: user.id, role: user.role }, { ip: req.ip });
+          misesAJour.push({ cible: cible.type, valeur: cible.valeur, ok: true });
+        } catch (e) {
+          misesAJour.push({ cible: cible.type, valeur: cible.valeur, ok: false, message: e instanceof Error ? e.message : "Mise à jour refusée." });
+        }
+      }
+    }
+
+    return res.json(misesAJour.length ? { ...apres, misesAJour } : apres);
   } catch (err) {
     return next(err);
   }
