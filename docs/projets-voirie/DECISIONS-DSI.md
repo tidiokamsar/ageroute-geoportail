@@ -91,3 +91,20 @@ Lecture : **A** = à trancher avant la préproduction de la vague 3 ; **B** = av
 | Kissidougou | Le pilote avance sur le fichier de 36 axes tel que livré. L'écart avec les 31 axes du plan d'origine reste documenté et ouvert. Une future version CAO (DXF ou LandXML) entre par le circuit des versions : nouveau jeu en quarantaine, revue explicite des suppressions (409 `SUPPRESSIONS_A_REVOIR`), autorisation, retour arrière possible | Utilisateur |
 | Données du pilote | Le plan d'axes et le réseau du concessionnaire ne sont jamais dans le dépôt, les tests ni les rapports ; ils sont déposés en production par un ADMIN, par l'interface, après le déploiement (`PROCEDURE-KISSIDOUGOU.md`) | Architecte |
 
+## 9. Décision du 15/12/2026 : ADMIN super-utilisateur
+
+Décision de l'utilisateur, citée telle quelle : « En tant qu'ADMIN on doit avoir tous les droits et valider tout. La règle s'applique aux autres comptes, pas à ADMIN. ADMIN est le super-utilisateur : il valide tout, modifie tout, fait tout ce qui est possible dans tous les modules et a accès à tout. »
+
+Elle révise, **pour le seul rôle ADMIN**, les lignes suivantes, qui restent en vigueur telles quelles pour GESTIONNAIRE, INSPECTEUR et LECTEUR. Les lignes d'origine ne sont pas réécrites.
+
+| Ligne révisée | Avant | À compter du 15/12/2026 | Décidé par |
+|---|---|---|---|
+| §1 « Classe de précision et corridor de comparaison » | barème par classe seulement dans une règle approuvée par un ADMIN autre que son auteur | un ADMIN qui approuve sa propre règle rend aussi son barème applicable ; la règle est marquée `autoValidationAdmin` en base et dans l'audit. Les auto-approbations antérieures (non marquées) restent sans barème | Utilisateur |
+| §1 « Approbation de sa propre règle de rapprochement » | interdite, même avec dérogation | permise à un ADMIN, sans dérogation, tracée (`autoValidationAdmin: true`) | Utilisateur |
+| §1 « Dérogation d'export » | accordée par un ADMIN à une autre personne | un ADMIN peut se l'accorder à lui-même (marquée `autoValidationAdmin`) ; nominative, à usage unique, consommée après l'envoi complet : inchangé | Utilisateur |
+| §2 « Documents : le déposant ne valide jamais sa pièce, sans dérogation » | sans dérogation, pour tous | un ADMIN valide la pièce qu'il a déposée (marquée `autoValidationAdmin`) ; le GESTIONNAIRE déposant reste refusé | Utilisateur |
+| §2 « Référentiels et configuration » (question A) | approbation immédiate, historisée | inchangé (déjà sans second ADMIN) | Utilisateur |
+| Matrice du workflow (`profils.noyau.ts`, `DROITS_SOCLE`) | décision de conflit, clôture, règle de conflit, récolement, tâche : dérogation motivée exigée de l'auteur | un ADMIN auteur passe sans dérogation ; la colonne de dérogation reçoit un texte fixe qui le dit (« Auto-validation par un administrateur… ») et l'audit porte `autoValidationAdmin: true` | Utilisateur |
+
+Ce qui reste interdit même à l'ADMIN (règles impératives d'`AGENTS.md`, non levées par l'utilisateur) : écriture non auditée, suppression physique, changement de schéma hors migration versionnée, modification des données existantes par ce changement, données incohérentes (transition d'état impossible, version concurrente, valeur invalide, justification minimale). Détail et inventaire : `docs/securite/CONTROLE-ACCES.md` section 4.3 et `docs/reports/ADMIN-SUPER-UTILISATEUR-RAPPORT.md`.
+
