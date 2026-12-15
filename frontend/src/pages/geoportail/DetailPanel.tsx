@@ -22,6 +22,7 @@ import type { SelectedFeature, TronconGeoFeature } from "./types";
 import type { EtatPatrimoine, StatutChantier, Ouvrage, PointNoir, Poste, Chantier, Inspection, Document } from "../../types";
 import { formaterPk, formaterPlagePk } from "../../lib/pk";
 import { echapDansAutreDialogue } from "./echap";
+import { FormulaireOuvrage } from "./FormulaireOuvrage";
 import { BlocDernierReleve } from "../../components/terrain/BlocDernierReleve";
 import { libelleTroncon } from "../../lib/libelleTroncon";
 import { PastilleConstate } from "../../components/terrain/commun";
@@ -385,6 +386,10 @@ export function DetailPanel({
     feature.kind === "troncon" ? feature.data.id : undefined,
     feature.kind === "ouvrage" ? feature.data.id : undefined,
   );
+
+  // Modification d'un ouvrage depuis sa fiche (formulaire complet, 15/12/2026). Revient a la lecture quand l'ouvrage change.
+  const [editionOuvrage, setEditionOuvrage] = useState(false);
+  useEffect(() => { setEditionOuvrage(false); }, [feature.kind === "ouvrage" ? feature.data.id : null]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function saveTronconEtat() {
     if (feature.kind !== "troncon" || !etatDraft) return;
@@ -1198,6 +1203,11 @@ export function DetailPanel({
           <button onClick={printFiche} title="Imprimer" className="flex items-center gap-1 text-white/70 hover:text-white text-[11px] px-2 py-1 rounded hover:bg-white/10">
             <Printer className="h-3 w-3" /> Imprimer
           </button>
+          {canEdit && feature.kind === "ouvrage" && !editionOuvrage && (
+            <button onClick={() => setEditionOuvrage(true)} className="flex items-center gap-1 text-[#f5a623] hover:text-white text-[11px] px-2 py-1 rounded hover:bg-white/10 font-medium">
+              <Pencil className="h-3 w-3" /> Modifier
+            </button>
+          )}
           {canEdit && feature.kind === "troncon" && !isEditing && (
             <button onClick={startEdit} className="flex items-center gap-1 text-[#f5a623] hover:text-white text-[11px] px-2 py-1 rounded hover:bg-white/10 font-medium">
               <Pencil className="h-3 w-3" /> Modifier
@@ -1246,13 +1256,15 @@ export function DetailPanel({
 
       {/* ── Tab bar (hidden in edit mode) ── */}
       {!isEditing && feature.kind === "troncon" && <TabBar tabs={TRONCON_TABS} active={tronconTab} onChange={setTronconTab} />}
-      {!isEditing && feature.kind === "ouvrage" && <TabBar tabs={OUVRAGE_TABS} active={ouvrageTab} onChange={setOuvrageTab} />}
+      {!isEditing && !editionOuvrage && feature.kind === "ouvrage" && <TabBar tabs={OUVRAGE_TABS} active={ouvrageTab} onChange={setOuvrageTab} />}
 
       {/* ── Content ── */}
       <div className="flex-1 overflow-y-auto p-4">
         {isEditing && renderEditForm()}
         {!isEditing && feature.kind === "troncon" && renderTronconContent()}
-        {!isEditing && feature.kind === "ouvrage" && renderOuvrageContent()}
+        {!isEditing && feature.kind === "ouvrage" && (editionOuvrage
+          ? <FormulaireOuvrage id={feature.data.id} onTermine={() => setEditionOuvrage(false)} />
+          : renderOuvrageContent())}
 
         {feature.kind === "pointNoir" && (
           <div>
