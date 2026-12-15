@@ -57,7 +57,7 @@ Enrichir le réseau routier existant avec le fichier « RESEAU ROUTIER NATIONAL.
 Spec `e2e/specs/50-reseau-national.spec.ts` sur la base de développement (réseau classé réel, import actif) : 3/3.
 - La couche colore les sections sur leur géométrie réelle (captures dans `D:\ageroute\donnees-travaux\captures`).
 - L'inventaire Excel se télécharge (9 feuilles).
-- La carte PDF : aperçu puis téléchargement ; exemple : `docs/reseau-national/exemple-carte-nationale-20261215.pdf`.
+- La carte PDF : aperçu puis téléchargement ; exemple généré hors dépôt : `D:\\ageroute\\donnees-travaux\\captures`.
 
 ## Reste, et pourquoi
 
