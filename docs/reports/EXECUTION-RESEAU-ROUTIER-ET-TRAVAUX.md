@@ -31,7 +31,7 @@ Enrichir le réseau routier existant avec le fichier « RESEAU ROUTIER NATIONAL.
 | Lot | État |
 |---|---|
 | 0 Audit | fait |
-| 1 Remplacement travaux | décision 3 ; à appliquer côté carte (lot 4) |
+| 1 Remplacement travaux | fait (décision 3) : couche « Situation des routes et travaux » de référence ; « Registre antérieur des chantiers » conservé, désactivé par défaut ; aucune donnée supprimée |
 | 2 Normalisation | fait (88 sections, 7 536,5 km) |
 | 3 Rapprochement | fait : 79 exactes, 5 fortes, 3 partielles, 1 à vérifier, 0 sans |
 | 4 Couche carte + fiche | fait : couche « Situation des routes et travaux » (géométrie réelle, couleurs par situation, tracé incertain atténué), fiche de section (`5899bcb`) ; tests de la fiche (`0ba5189`) |
@@ -48,10 +48,19 @@ Enrichir le réseau routier existant avec le fichier « RESEAU ROUTIER NATIONAL.
 - `5899bcb` couche, rubrique de filtres, fiche de section, module de mise en page PDF.
 - `0ba5189` centre d'export, dialogue « Carte PDF », tests de l'interface.
 - `d3974c6` tests préexistants : trois périmés par D-C1-6 adaptés ; un écart réel signalé (voir ci-dessous).
+- `21e1304` droits : un LECTEUR ne se voit proposer « Proposer une mise à jour » que sur SON relevé (écart signalé par l'agent, corrigé).
+- `058b048` rapports des lots 0 et 3.
+- dernier commit : menu Exporter rogné sous la carte (défaut déjà présent en production) corrigé ; légende PDF à la ligne ; spec e2e 50.
 
-## Écart signalé, non corrigé (hors mandat)
+## Vérification dans un vrai navigateur (15/12/2026)
 
-`VoletReleveTerrain.test.tsx`, « un LECTEUR voit le relevé d'un autre agent mais n'a AUCUN bouton de mise à jour » reste en échec :
-le volet propose « Proposer une mise à jour » au LECTEUR sur le relevé d'un collègue de sa mission, alors que le contrat
-(`docs/terrain/CONTRAT-CAPTURE-TERRAIN.md` 14.7, mineur 4) et le serveur (`backend/src/terrain/mises-a-jour.service.ts`) le lui
-refusent. Le code des droits (`peutProposerMiseAJour`, `VoletReleveTerrain.tsx`) n'a pas été modifié : correction à décider.
+Spec `e2e/specs/50-reseau-national.spec.ts` sur la base de développement (réseau classé réel, import actif) : 3/3.
+- La couche colore les sections sur leur géométrie réelle (captures dans `D:\ageroute\donnees-travaux\captures`).
+- L'inventaire Excel se télécharge (9 feuilles).
+- La carte PDF : aperçu puis téléchargement ; exemple : `docs/reseau-national/exemple-carte-nationale-20261215.pdf`.
+
+## Reste, et pourquoi
+
+- Shapefile : non fait (GeoJSON et CSV couvrent l'échange SIG ; un Shapefile exigerait une bibliothèque d'écriture ou GDAL, désactivé).
+- PNG et JPEG haute résolution de la carte : non faits (la capture PNG existante de la vue reste disponible).
+- Production : rien n'est déployé. Il faut une livraison (1 migration, `20261215100000`), puis l'import par un ADMIN (`POST /api/v2/reseau-national/imports`, simulable avec `?simuler=1`), sur autorisation.
