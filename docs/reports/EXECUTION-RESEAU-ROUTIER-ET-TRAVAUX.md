@@ -64,3 +64,7 @@ Spec `e2e/specs/50-reseau-national.spec.ts` sur la base de développement (rése
 - Shapefile : non fait (GeoJSON et CSV couvrent l'échange SIG ; un Shapefile exigerait une bibliothèque d'écriture ou GDAL, désactivé).
 - PNG et JPEG haute résolution de la carte : non faits (la capture PNG existante de la vue reste disponible).
 - Production : rien n'est déployé. Il faut une livraison (1 migration, `20261215100000`), puis l'import par un ADMIN (`POST /api/v2/reseau-national/imports`, simulable avec `?simuler=1`), sur autorisation.
+
+## Déploiement (15/12/2026)
+
+Commit `2a068be` déployé en production à 05 h 39 : 111 migrations appliquées (dont `20261215100000_reseau_national_sections`), compteurs identiques, 0 échec d'audit, `/api/v2/reseau-national/synthese` répond 401 sans session. Le référentiel n'est PAS importé (0 import) : la couche reste vide tant qu'un ADMIN ne l'a pas importé.
