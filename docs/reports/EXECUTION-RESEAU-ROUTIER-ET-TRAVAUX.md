@@ -34,13 +34,24 @@ Enrichir le réseau routier existant avec le fichier « RESEAU ROUTIER NATIONAL.
 | 1 Remplacement travaux | décision 3 ; à appliquer côté carte (lot 4) |
 | 2 Normalisation | fait (88 sections, 7 536,5 km) |
 | 3 Rapprochement | fait : 79 exactes, 5 fortes, 3 partielles, 1 à vérifier, 0 sans |
-| 4 Couche carte + fiche | en cours (agent) |
-| 5 Filtres | en cours (agent) |
-| 6 Export PDF | en cours (agent) |
-| 7 Export Excel | serveur fait (9 feuilles) ; bouton à brancher (agent) |
-| 8 Exports SIG | serveur fait (GeoJSON, CSV) ; Shapefile non fait |
-| 9 Tests | rapprochement 7/7 ; import réel en développement vérifié ; reste interface, navigateur |
+| 4 Couche carte + fiche | fait : couche « Situation des routes et travaux » (géométrie réelle, couleurs par situation, tracé incertain atténué), fiche de section (`5899bcb`) ; tests de la fiche (`0ba5189`) |
+| 5 Filtres | fait : situations, route, origine ou extrémité, revêtement, région (`5899bcb`) ; tests de la rubrique (`0ba5189`) |
+| 6 Export PDF | fait : centre d'export et dialogue « Carte PDF » (modèles, modes, région, format, résolution, aperçu puis téléchargement), mise en page vectorielle sans fond de tuiles (`0ba5189`) ; voir `docs/reseau-national/EXPORTS.md` |
+| 7 Export Excel | fait : serveur (9 feuilles) et entrée « Inventaire Excel » avec les filtres de la couche (`0ba5189`) |
+| 8 Exports SIG | fait : GeoJSON et CSV, serveur et entrées du menu (`0ba5189`) ; Shapefile non fait |
+| 9 Tests | rapprochement 7/7 ; import réel en développement vérifié ; interface : 48 tests Vitest nouveaux (menu, dialogue, rubrique, fiche, fonctions pures, rendu jsPDF) ; `tsc --noEmit` 0 erreur ; reste : contrôle dans un vrai navigateur (aperçu, PDF imprimé) |
 
 ## Commits
 
 - `0614d33` serveur : migration, rapprochement, import, API, exports xlsx/csv/geojson, contrat client.
+- `6a42c42` tests serveur (banc PostGIS 18/18, routes 14/14).
+- `5899bcb` couche, rubrique de filtres, fiche de section, module de mise en page PDF.
+- `0ba5189` centre d'export, dialogue « Carte PDF », tests de l'interface.
+- `d3974c6` tests préexistants : trois périmés par D-C1-6 adaptés ; un écart réel signalé (voir ci-dessous).
+
+## Écart signalé, non corrigé (hors mandat)
+
+`VoletReleveTerrain.test.tsx`, « un LECTEUR voit le relevé d'un autre agent mais n'a AUCUN bouton de mise à jour » reste en échec :
+le volet propose « Proposer une mise à jour » au LECTEUR sur le relevé d'un collègue de sa mission, alors que le contrat
+(`docs/terrain/CONTRAT-CAPTURE-TERRAIN.md` 14.7, mineur 4) et le serveur (`backend/src/terrain/mises-a-jour.service.ts`) le lui
+refusent. Le code des droits (`peutProposerMiseAJour`, `VoletReleveTerrain.tsx`) n'a pas été modifié : correction à décider.
