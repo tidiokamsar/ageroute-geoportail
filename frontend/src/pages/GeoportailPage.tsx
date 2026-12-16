@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ACCROCHAGE_CORRIDOR_MAX_MODIFIABLE_M, chargerChemin, cleChemin, corridorSecuritairePourModification, tracesCheminGeoJson } from "../lib/cheminVilles";
+import { ACCROCHAGE_CORRIDOR_MAX_MODIFIABLE_M, chargerChemin, cleChemin, corridorSecuritairePourModification, tracesCheminGeoJson, tronconsUniquesDuChemin } from "../lib/cheminVilles";
 import { MapContainer, TileLayer, CircleMarker, Marker, Polyline, GeoJSON, Tooltip, ZoomControl, useMap, useMapEvents } from "react-leaflet";
 // Feuille de style de Leaflet servie par l'application elle-meme (precachee par le service worker) : plus de CDN tiers, la carte garde sa mise en forme hors ligne.
 import "leaflet/dist/leaflet.css";
@@ -537,6 +537,8 @@ export function GeoportailPage() {
     staleTime: 60_000,
   });
   const idsChemin = useMemo(() => (cheminVille.data ? new Set(cheminVille.data.troncons.map((t) => t.id)) : null), [cheminVille.data]);
+  const tronconsDuChemin = useMemo(() => tronconsUniquesDuChemin(cheminVille.data?.troncons ?? []), [cheminVille.data]);
+  const tronconsCheminById = useMemo(() => new Map(tronconsDuChemin.map((t) => [t.id, t])), [tronconsDuChemin]);
   const routeExacte = Boolean(villeFiltre?.b && idsChemin);
   const accrochagesSurs = cheminVille.data
     ? cheminVille.data.depart.accrochageM <= ACCROCHAGE_CORRIDOR_MAX_MODIFIABLE_M && cheminVille.data.arrivee.accrochageM <= ACCROCHAGE_CORRIDOR_MAX_MODIFIABLE_M
@@ -848,7 +850,9 @@ export function GeoportailPage() {
     // Le calcul fournit les abscisses réellement parcourues sur les premier et dernier tronçons.
     // Dessiner toute leur géométrie ajoutait des branches hors trajet et donnait une fausse emprise.
     if (routeExacte && cheminVille.data) {
-      return tracesCheminGeoJson(cheminVille.data.troncons.filter((t) => tronconsById.has(t.id)));
+      // Le graphe contient aussi les voies locales promues, absentes de la couche
+      // générale optimisée. La réponse du calcul porte leur géométrie exacte.
+      return tracesCheminGeoJson(cheminVille.data.troncons);
     }
     const features: Feature<Geometry, { id: string }>[] = [];
     for (const t of tronconsAffiches) {
@@ -859,7 +863,7 @@ export function GeoportailPage() {
       }
     }
     return { type: "FeatureCollection" as const, features };
-  }, [tronconsAffiches, tronconsById, routeExacte, cheminVille.data]);
+  }, [tronconsAffiches, routeExacte, cheminVille.data]);
 
   const repartitionParEtat = useMemo(() => {
     const totals = new Map<EtatPatrimoine, number>();
@@ -1076,7 +1080,7 @@ export function GeoportailPage() {
             className="flex items-center gap-1.5 rounded-full bg-navy px-3 py-1 text-xs font-medium text-white shadow-md"
           >
             <MapPin className="h-3 w-3" />
-            {villeFiltre.a.nom}{villeFiltre.b ? ` ↔ ${villeFiltre.b.nom}` : " (20 km)"} — {filteredTroncons.length} tronçon(s)
+            {villeFiltre.a.nom}{villeFiltre.b ? ` ↔ ${villeFiltre.b.nom}` : " (20 km)"} — {routeExacte ? tronconsDuChemin.length : filteredTroncons.length} tronçon(s)
             {villeFiltre.b && (routeExacte ? " · réseau BDRI" : cheminVille.isLoading ? " · calcul…" : " · approximatif")}
             <X className="h-3 w-3" />
           </button>
@@ -1096,6 +1100,9 @@ export function GeoportailPage() {
               {cheminVille.data.troncons.some((t) => t.partiel) && " Les tronçons de bord sont affichés seulement sur la portion parcourue; une décision d’état porte toujours sur le tronçon entier."}
             </p>
             <p className="mt-1">Le trajet suit les tronçons BDRI disponibles. Les routes visibles sur le fond OpenStreetMap ne complètent pas automatiquement le référentiel.</p>
+            {tronconsDuChemin.some((t) => t.sourceReference?.startsWith("voirie_locale:")) && (
+              <p className="mt-1">Le trajet inclut {tronconsDuChemin.filter((t) => t.sourceReference?.startsWith("voirie_locale:")).length} tronçon(s) de voirie locale; ils sont inclus dans la carte et dans le changement d’état du corridor.</p>
+            )}
             {cheminVille.data.avertissements.length > 0 && (
               <ul className="mt-1 list-disc pl-4">{cheminVille.data.avertissements.map((a) => <li key={a}>{a}</li>)}</ul>
             )}
@@ -1106,10 +1113,10 @@ export function GeoportailPage() {
             Pour une ville seule, les troncons affiches sont la bande de 20 km autour d'elle, routes
             voisines comprises : y appliquer un etat reviendrait a modifier des routes qui n'ont
             rien a voir avec la decision. */}
-        {villeFiltre?.b && corridorModifiable && canWrite(user?.role) && filteredTroncons.length > 0 && (
+        {villeFiltre?.b && corridorModifiable && canWrite(user?.role) && tronconsDuChemin.length > 0 && tronconsDuChemin.length <= 500 && (
           <ChangerEtatCorridor
-            ids={filteredTroncons.map((t) => t.id)}
-            etatsActuels={filteredTroncons.map((t) => t.etat)}
+            ids={tronconsDuChemin.map((t) => t.id)}
+            etatsActuels={tronconsDuChemin.map((t) => t.etat)}
             libelle={`${villeFiltre.a.nom} ↔ ${villeFiltre.b.nom}`}
             onApplique={() => { void refetchTroncons(); }}
           />
@@ -1735,11 +1742,21 @@ export function GeoportailPage() {
               data={tronconsFeatureCollection}
               style={(feature) => {
                 const t = feature?.properties?.id ? tronconsById.get(feature.properties.id) : undefined;
+                const chemin = feature?.properties?.id ? tronconsCheminById.get(feature.properties.id) : undefined;
                 // Trait pointille pour un etat seulement declare : voir affichageTroncon.ts.
-                return styleTroncon(t, curseur.actif);
+                if (t) return styleTroncon(t, curseur.actif);
+                if (!chemin) return styleTroncon(undefined, curseur.actif);
+                return { color: curseur.actif ? "#9aa0aa" : (ETAT_COLORS[chemin.etat as EtatPatrimoine] ?? "#1a2942"), weight: 4, opacity: 0.9 };
               }}
               onEachFeature={(feature, layer: Layer) => {
                 const t = tronconsById.get(feature.properties?.id);
+                const chemin = tronconsCheminById.get(feature.properties?.id);
+                if (!t && !chemin) return;
+                if (!t && chemin) {
+                  layer.bindTooltip(`${libelleTroncon(chemin.code, chemin.nom)} · ${ETAT_LABELS[chemin.etat as EtatPatrimoine] ?? chemin.etat}`, { sticky: true });
+                  layer.on("click", () => { void ouvrirTronconPromu(chemin.id); });
+                  return;
+                }
                 if (!t) return;
                 layer.bindTooltip(
                   t.etatDeclare ? `${libelleTroncon(t.code, t.nom)} (état déclaré)` : libelleTroncon(t.code, t.nom),

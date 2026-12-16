@@ -11,6 +11,7 @@ export interface TronconDuChemin {
   code: string;
   nom: string;
   classe: string;
+  sourceReference: string | null;
   etat: string;
   region: string;
   longueurM: number;
@@ -65,6 +66,11 @@ export function tracesCheminGeoJson(
         : [];
     }),
   };
+}
+
+/** Déduplique les tronçons parcourus; le graphe peut traverser deux fois un même tronçon. */
+export function tronconsUniquesDuChemin<T extends Pick<TronconDuChemin, "id">>(troncons: readonly T[]): T[] {
+  return [...new Map(troncons.map((t) => [t.id, t])).values()];
 }
 
 /** Un accrochage éloigné rend l'itinéraire indicatif ; il ne doit pas piloter une modification en masse. */

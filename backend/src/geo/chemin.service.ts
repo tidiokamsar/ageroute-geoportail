@@ -54,6 +54,8 @@ export interface TronconDuChemin {
   code: string;
   nom: string;
   classe: string;
+  /** Origine des voies locales promues dans le réseau routable, le cas échéant. */
+  sourceReference: string | null;
   etat: string;
   region: string;
   longueurM: number;
@@ -178,8 +180,8 @@ export async function cheminEntrePoints(
     if ("refus" in r) { dernierRefus = r.motif; continue; }
 
     const ids = [...new Set(r.segments.map((s) => s.tronconId))];
-    const lignes = await depot.$queryRaw<{ id: string; code: string; nom: string; classe: string; etat: string; region: string; longueurM: number }[]>`
-      SELECT t."id", t."code", t."nom", t."classe"::text AS "classe", t."etat"::text AS "etat", r."nom" AS "region",
+    const lignes = await depot.$queryRaw<{ id: string; code: string; nom: string; classe: string; sourceReference: string | null; etat: string; region: string; longueurM: number }[]>`
+      SELECT t."id", t."code", t."nom", t."classe"::text AS "classe", t."sourceReference", t."etat"::text AS "etat", r."nom" AS "region",
              ST_Length(t."geom"::geography) AS "longueurM"
         FROM "troncons" t JOIN "regions" r ON r."id" = t."regionId"
        WHERE t."id" = ANY(${ids}::text[])`;
@@ -191,7 +193,7 @@ export async function cheminEntrePoints(
       const traceChargee = charge.traces.get(s.tronconId);
       if (!traceChargee) throw new Error(`Le tracé du tronçon ${s.tronconId} est absent du graphe chargé.`);
       return {
-        ordre: i + 1, id: l.id, code: l.code, nom: l.nom, classe: l.classe, etat: l.etat, region: l.region,
+        ordre: i + 1, id: l.id, code: l.code, nom: l.nom, classe: l.classe, sourceReference: l.sourceReference, etat: l.etat, region: l.region,
         longueurM, parcourM, partiel: parcourM < longueurM - 1, sens: s.aM >= s.deM ? "+" : "-",
         trace: couperTrace(traceChargee.coordonnees, traceChargee.longueurM, s.deM, s.aM),
       };

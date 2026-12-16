@@ -37,9 +37,9 @@ vi.mock("../lib/api", () => ({
         data: {
           longueurM: 112_300, droiteM: 98_000,
           troncons: [
-            { ordre: 1, id: "t1", code: "GN N0071", nom: "Sangarédi - Boké Nord", classe: "RN", etat: "MAUVAIS", region: "Boké", longueurM: 20_000, parcourM: 6_000, partiel: true, sens: "+" },
-            { ordre: 2, id: "t2", code: "GN N0072", nom: "Boké Nord - Télimélé", classe: "RN", etat: "MOYEN", region: "Kindia", longueurM: 90_000, parcourM: 90_000, partiel: false, sens: "+" },
-            { ordre: 3, id: "t3", code: "GN N0073", nom: "Télimélé entrée", classe: "RN", etat: "BON", region: "Kindia", longueurM: 30_000, parcourM: 16_300, partiel: true, sens: "+" },
+            { ordre: 1, id: "t1", code: "GN N0071", nom: "Sangarédi - Boké Nord", classe: "RN", sourceReference: null, etat: "MAUVAIS", region: "Boké", longueurM: 20_000, parcourM: 6_000, partiel: true, sens: "+" },
+            { ordre: 2, id: "t2", code: "GN N0072", nom: "Boké Nord - Télimélé", classe: "RN", sourceReference: null, etat: "MOYEN", region: "Kindia", longueurM: 90_000, parcourM: 90_000, partiel: false, sens: "+" },
+            { ordre: 3, id: "t3", code: "GN N0073", nom: "Télimélé entrée", classe: "RN", sourceReference: null, etat: "BON", region: "Kindia", longueurM: 30_000, parcourM: 16_300, partiel: true, sens: "+" },
           ],
           depart: { accrochageM: 120, tronconId: "t1" }, arrivee: { accrochageM: 80, tronconId: "t3" },
           parametres: { rayonAccrochageM: 10_000, toleranceFusionM: 15, nbTronconsCharges: 412 },

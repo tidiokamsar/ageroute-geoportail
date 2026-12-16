@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACCROCHAGE_CORRIDOR_MAX_MODIFIABLE_M, accrochagesCorridorSurs, corridorSecuritairePourModification, localitesSurTrace, tracesCheminGeoJson, type CheminEntreVilles, type TronconDuChemin } from "./cheminVilles";
+import { ACCROCHAGE_CORRIDOR_MAX_MODIFIABLE_M, accrochagesCorridorSurs, corridorSecuritairePourModification, localitesSurTrace, tracesCheminGeoJson, tronconsUniquesDuChemin, type CheminEntreVilles, type TronconDuChemin } from "./cheminVilles";
 import type { Ville } from "./villes";
 
 const ville = (nom: string, lat: number, lon: number): Ville => ({
@@ -54,6 +54,11 @@ describe("localités ordonnées le long de la géométrie du chemin", () => {
 });
 
 describe("géométrie et garde du corridor", () => {
+  it("déduplique les tronçons parcourus avant comptage et édition", () => {
+    expect(tronconsUniquesDuChemin([{ id: "a", ordre: 1 }, { id: "a", ordre: 2 }, { id: "b", ordre: 3 }]))
+      .toEqual([{ id: "a", ordre: 2 }, { id: "b", ordre: 3 }]);
+  });
+
   it("n'exporte que les portions réellement parcourues et ignore les traces invalides", () => {
     const g = tracesCheminGeoJson([
       { id: "t1", trace: [[-14.6, 10.6], [-14.5, 10.5]] },
