@@ -54,7 +54,8 @@ ARCHIVE_LOCALE="${3:-}"
 # 20261215110000_chantiers_reference_reseau_national (colonne facultative, index unique partiel, descente gardee). Son horodatage
 # precede la derniere appliquee (20261216100000) : `prisma migrate deploy` l'applique quand meme, seule en attente.
 # Apres le deploiement : `npx tsx scripts/importer-reseau-national.ts --chantiers [--appliquer] [--archiver-registre] --auteur <id>`.
-# Livraison du 15/12/2026, quatrieme : releves (validation avec nouvel etat du troncon, releves tranches hors de la carte, clic
+# Livraison du 16/12/2026 (cinquieme) : navigation au clavier, fond OpenStreetMap, edition des postes et points noirs. Aucune migration, production a 114.
+# Precedente : releves (validation avec nouvel etat du troncon, releves tranches hors de la carte, clic
 # sur une trace) et fiche des ouvrages modifiable. Frontend et backend, AUCUNE migration. Production relevee apres 0ea3446 : 114
 # appliquees, toutes presentes ici. En attente = 0.
 ATTENDUES_EN_ATTENTE=0
