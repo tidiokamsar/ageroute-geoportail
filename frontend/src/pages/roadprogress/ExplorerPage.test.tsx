@@ -1,0 +1,180 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { violationsAccessibilite } from "../../test/accessibilite";
+
+/**
+ * Ecran Explorer de RoadProgress (Lot 2). Leaflet ne rend pas sous jsdom : `react-leaflet` est remplace par le double de l'Aide a la decision
+ * (decision/carte/leaflet.testutil.tsx), qui garde QUELLES lignes et QUELS marqueurs sont demandes, avec quel style. Donnees SYNTHETIQUES.
+ * Ce que ces tests defendent : la carte dessine ce qui est servi (rien pour une section sans geometrie), les etats se lisent sans la couleur,
+ * l'etat vit dans l'adresse, les filtres partent au serveur, aucune mention financiere, zero violation axe-core.
+ */
+
+vi.mock("react-leaflet", async () => (await import("../../components/decision/carte/leaflet.testutil")).moduleReactLeaflet());
+
+const h = vi.hoisted(() => ({ appels: [] as { url: string; params?: Record<string, string> }[], reponses: {} as Record<string, unknown>, statut: {} as Record<string, number> }));
+vi.mock("../../lib/api", () => ({
+  api: {
+    get: vi.fn(async (url: string, cfg?: { params?: Record<string, string> }) => {
+      h.appels.push({ url, params: cfg?.params });
+      if (h.statut[url]) throw Object.assign(new Error("refus"), { response: { status: h.statut[url] } });
+      return { data: h.reponses[url] };
+    }),
+  },
+}));
+
+import { ExplorerPage } from "./ExplorerPage";
+
+const LIGNE = { type: "LineString", coordinates: [[-13.6, 9.64], [-13.59, 9.64]] };
+const etats = (v = 0, a = 0, c = 0, r = 0) => ({ VALIDE: v, A_VALIDER: a, A_CORRIGER: c, REJETE: r });
+const activite = (id: string, sectionId: string | null, statut: string, debut: string | null) => ({
+  id, sectionId, code: "TERRASSEMENT", libelle: "Terrassement", ordre: 3, debutLe: debut, finLe: null, source: "Rapport de mission",
+  notes: null, statutValidation: statut, auteur: "Agent synthétique", documenteeLe: "2026-12-01T00:00:00Z",
+});
+const section = (id: string, extra: Record<string, unknown> = {}) => ({
+  id, chantierId: "c1", troncon: { id: "t1", code: "RN1-02", nom: "Coyah - Kindia" }, portionId: null, portionRemplacee: null, debutM: 200, finM: 800,
+  methode: "INTERVALLE", methodeLibelle: "Intervalle en mètres depuis l'origine du tracé", geometrie: LIGNE, repere: { type: "Point", coordinates: [-13.595, 9.64] },
+  longueurM: 600, longueurTraceM: 1097, bornesAuDelaDuTrace: false, sansGeometrie: null, commentaire: null, creeLe: "2026-12-15T00:00:00Z",
+  retireLe: null, motifRetrait: null, activites: [], etats: etats(), activitesDocumentees: 0, ...extra,
+});
+
+function donnees() {
+  h.reponses = {
+    "/v2/roadprogress/catalogue-activites": { activites: [{ code: "TERRASSEMENT", libelle: "Terrassement", description: null, ordre: 3, actif: true }] },
+    "/regions": [{ id: 3, nom: "Kindia" }],
+    "/v2/roadprogress/carte/projets": {
+      projets: [
+        { id: "c1", intitule: "Reconstruction de la RN1 Coyah - Kindia (section 2)", statut: "EN_COURS", regionId: 3, region: "Kindia", referenceReseauNational: "RN1#2", pkDebut: 10, pkFin: 25, methodeEmprise: "SECTIONS", geometrie: LIGNE, sectionsEnVigueur: 2, etatsActivites: etats(1, 1) },
+        { id: "c2", intitule: "Chantier sans emprise", statut: "PLANIFIE", regionId: 3, region: "Kindia", referenceReseauNational: null, pkDebut: null, pkFin: null, methodeEmprise: null, geometrie: null, sectionsEnVigueur: 0, etatsActivites: etats() },
+      ],
+      total: 2, nonLocalises: 1, tronque: false, limite: 300, note: "",
+    },
+    "/v2/roadprogress/carte/projets/c1": {
+      projet: { id: "c1", intitule: "Reconstruction de la RN1 Coyah - Kindia (section 2)", regionId: 3, tronconId: "t1", pkDebut: 10, pkFin: 25, avancementSaisi: 40, statut: "EN_COURS", statutLocalisation: "NONE", statutValidation: null, dateDebutPrevue: null, dateFinPrevue: null, dateDebutReelle: "2026-02-01T00:00:00Z", dateFinReelle: null, referenceReseauNational: "RN1#2", region: { id: 3, nom: "Kindia" } },
+      provenance: { systeme: "Inventaire du réseau routier national (module Chantiers)", inventaire: { reference: "RN1#2", sectionId: "x", situation: "RECONSTRUCTION_EN_COURS", situationMotif: null, mention: "Travaux en cours", dateReference: "2026-12-01T00:00:00Z", source: "RESEAU ROUTIER NATIONAL.xls" } },
+      emprise: null,
+      sections: [
+        section("s1", { activites: [activite("a1", "s1", "VALIDE", "2026-03-05T00:00:00Z"), activite("a2", "s1", "A_VALIDER", null)], etats: etats(1, 1), activitesDocumentees: 2 }),
+        section("s2", { troncon: { id: "t2", code: "RN1-03", nom: "Sans tracé" }, methode: "TRONCON_ENTIER", methodeLibelle: "Tronçon entier", debutM: null, finM: null, geometrie: null, repere: null, longueurM: null, sansGeometrie: "Localisation non disponible : le tronçon n'a pas de tracé." }),
+      ],
+      activitesHorsSection: [activite("a3", null, "A_CORRIGER", "2026-04-01T00:00:00Z")],
+      comptes: { sections: 2, sectionsSansGeometrie: 1, activitesDocumentees: 3, activitesRetenues: 3, activitesNonDateesEcartees: 0 },
+      tronque: { sections: false, activites: false },
+    },
+    "/v2/roadprogress/carte/projets/c1/ouvrages": {
+      methode: "Ouvrages du référentiel rattachés au tronçon principal du chantier ou au tronçon d'une de ses sections en vigueur. Ce rattachement ne dit pas que l'ouvrage est dans l'emprise des travaux.",
+      ouvrages: [{ id: "o1", nom: "Pont de Kolente", type: "PONT", etat: "BON", pk: 12.4, code: "OA-1", tronconId: "t1", tronconCode: "RN1-02", lat: 9.64, lon: -13.59, ligne: null, repris: false, derniereInspectionDate: null, localise: true }],
+      tronque: false,
+    },
+    "/v2/roadprogress/sections/s1": {
+      section: section("s1"), chantier: { id: "c1", intitule: "Reconstruction de la RN1 Coyah - Kindia (section 2)", statut: "EN_COURS", region: "Kindia", referenceReseauNational: "RN1#2" },
+      portion: null, activites: [activite("a1", "s1", "VALIDE", "2026-03-05T00:00:00Z"), activite("a2", "s1", "A_VALIDER", null)], etats: etats(1, 1), inventaire: null,
+    },
+  };
+}
+
+let adresse = "";
+function Espion() { const l = useLocation(); adresse = l.pathname + l.search; return null; }
+
+function rendre(url: string) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <MemoryRouter initialEntries={[url]}>
+      <QueryClientProvider client={qc}>
+        <Routes><Route path="/chantiers/evolution" element={<><ExplorerPage /><Espion /></>} /></Routes>
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => { h.appels = []; h.statut = {}; donnees(); });
+
+describe("vue nationale", () => {
+  it("dessine les chantiers localises, liste aussi le non localise sans le placer", async () => {
+    rendre("/chantiers/evolution");
+    const liste = await screen.findByRole("list", { name: "Chantiers" });
+    expect(within(liste).getAllByRole("button")).toHaveLength(2);
+    expect(within(liste).getByText(/non localisé/)).toBeInTheDocument();
+    expect(screen.getAllByTestId("ligne")).toHaveLength(1);
+    expect(screen.getByText(/1 non localisé/)).toBeInTheDocument();
+  });
+
+  it("les filtres partent au serveur et vivent dans l'adresse", async () => {
+    rendre("/chantiers/evolution");
+    await screen.findByRole("list", { name: "Chantiers" });
+    await userEvent.click(screen.getByRole("checkbox", { name: /Validée/ }));
+    await waitFor(() => expect(adresse).toContain("etat=VALIDE"));
+    await waitFor(() => expect(h.appels.some((a) => a.url === "/v2/roadprogress/carte/projets" && a.params?.statutValidation === "VALIDE")).toBe(true));
+  });
+
+  it("un refus de droit est dit, jamais rendu comme une carte vide", async () => {
+    h.statut["/v2/roadprogress/carte/projets"] = 403;
+    rendre("/chantiers/evolution");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/module Chantiers/);
+  });
+});
+
+describe("vue d'un projet", () => {
+  it("sections dessinees si localisees, repere par etats sans couleur seule, fiche avec provenance et avancement qualifie", async () => {
+    rendre("/chantiers/evolution?projet=c1");
+    expect(await screen.findByRole("heading", { name: /Reconstruction de la RN1/ })).toBeInTheDocument();
+    // s2 n'a pas de geometrie : une seule ligne de section, un seul repere de section.
+    await waitFor(() => expect(screen.getAllByTestId("ligne")).toHaveLength(1));
+    const reperes = screen.getAllByTestId("marqueur").filter((m) => m.dataset.classe === "rp-repere-section");
+    expect(reperes).toHaveLength(1);
+    expect(within(reperes[0]).getByRole("img")).toHaveAccessibleName("Section : 1 déclarée, à valider, 1 validée");
+    expect(screen.getByText(/saisi à la main dans le module Chantiers/)).toBeInTheDocument();
+    expect(screen.getByText(/RN1#2 : Reconstruction en cours/)).toBeInTheDocument();
+    expect(screen.getByText(/Localisation non disponible : le tronçon n'a pas de tracé/)).toBeInTheDocument();
+    expect(within(screen.getByRole("complementary", { name: "Fiche" })).getByText(/Renvoyée en correction/)).toBeInTheDocument();
+    expect(screen.getByText(/ne dit pas que l'ouvrage est dans l'emprise/)).toBeInTheDocument();
+    // La fiche ne montre aucun champ financier (l'en-tete de page, lui, dit qu'aucun montant n'est montre).
+    expect(screen.getByRole("complementary", { name: "Fiche" }).textContent).not.toMatch(/entreprise|bailleur|montant|GNF|contrat/i);
+  });
+
+  it("une section choisie ouvre sa fiche de consultation et l'adresse le garde", async () => {
+    rendre("/chantiers/evolution?projet=c1");
+    await userEvent.click(await screen.findByRole("button", { name: /RN1-02 · de 200 m à 800 m/ }));
+    expect(await screen.findByRole("heading", { name: /Section RN1-02/ })).toBeInTheDocument();
+    expect(adresse).toContain("section=s1");
+    expect(screen.getByText("Dates non renseignées")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /fiche du tronçon/ })).toHaveAttribute("href", "/geoportail?select=troncon&id=t1");
+  });
+
+  it("un ouvrage renvoie a la fiche source du geoportail, sans la refaire", async () => {
+    rendre("/chantiers/evolution?projet=c1");
+    await screen.findByRole("heading", { name: /Reconstruction de la RN1/ });
+    await userEvent.click(await within(screen.getByRole("complementary", { name: "Fiche" })).findByRole("button", { name: /Pont : Pont de Kolente/ }));
+    expect(await screen.findByRole("link", { name: /fiche de l'ouvrage/ })).toHaveAttribute("href", "/geoportail?select=ouvrage&id=o1");
+    expect(screen.getByText(/aucune phase d'ouvrage n'est configurée/)).toBeInTheDocument();
+  });
+
+  it("recherche PK sur les PK declares seulement", async () => {
+    rendre("/chantiers/evolution?projet=c1");
+    await userEvent.type(await screen.findByLabelText("PK en kilomètres"), "12");
+    await userEvent.click(screen.getByRole("button", { name: "Chercher" }));
+    expect(await screen.findByText(/est dans l'intervalle déclaré du chantier/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Pont de Kolente \(PK 12,4\)/ })).toBeInTheDocument();
+  });
+
+  it("projet hors perimetre : message, retour possible", async () => {
+    h.statut["/v2/roadprogress/carte/projets/c1"] = 404;
+    rendre("/chantiers/evolution?projet=c1");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/pas dans votre périmètre/);
+  });
+});
+
+describe("accessibilite (axe-core, WCAG 2.1 A et AA, contraste mesure a part)", () => {
+  it("vue nationale : zero violation", async () => {
+    const { container } = rendre("/chantiers/evolution");
+    await screen.findByRole("list", { name: "Chantiers" });
+    expect(await violationsAccessibilite(container)).toEqual([]);
+  });
+  it("vue projet et fiche de section : zero violation", async () => {
+    const { container } = rendre("/chantiers/evolution?projet=c1&section=s1");
+    await screen.findByRole("heading", { name: /Section RN1-02/ });
+    expect(await violationsAccessibilite(container)).toEqual([]);
+  });
+});

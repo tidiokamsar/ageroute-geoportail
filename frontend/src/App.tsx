@@ -18,6 +18,8 @@ const OuvragesPage = lazy(() => import("./pages/OuvragesPage").then((m) => ({ de
 const PointsNoirsPage = lazy(() => import("./pages/PointsNoirsPage").then((m) => ({ default: m.PointsNoirsPage })));
 const PostesPage = lazy(() => import("./pages/PostesPage").then((m) => ({ default: m.PostesPage })));
 const ChantiersPage = lazy(() => import("./pages/ChantiersPage").then((m) => ({ default: m.ChantiersPage })));
+// RoadProgress Visualizer, mode Explorer (Lot 2) : route AJOUTEE sous /chantiers (garde du module chantiers par le prefixe), aucune adresse ne change.
+const ExplorerPage = lazy(() => import("./pages/roadprogress/ExplorerPage").then((m) => ({ default: m.ExplorerPage })));
 const InspectionsPage = lazy(() => import("./pages/InspectionsPage").then((m) => ({ default: m.InspectionsPage })));
 const DocumentsPage = lazy(() => import("./pages/DocumentsPage").then((m) => ({ default: m.DocumentsPage })));
 const AlertesPage = lazy(() => import("./pages/AlertesPage").then((m) => ({ default: m.AlertesPage })));
@@ -104,6 +106,7 @@ const router = createBrowserRouter(
           <Route path="points-noirs" element={<LazyPage><PointsNoirsPage /></LazyPage>} handle={{ title: titre("/points-noirs") }} />
           <Route path="postes" element={<LazyPage><PostesPage /></LazyPage>} handle={{ title: titre("/postes") }} />
           <Route path="chantiers" element={<LazyPage><ChantiersPage /></LazyPage>} handle={{ title: titre("/chantiers") }} />
+          <Route path="chantiers/evolution" element={<LazyPage><ExplorerPage /></LazyPage>} handle={{ title: titre("/chantiers/evolution") }} />
           <Route path="programmation" element={<LazyPage><ProgrammationPage /></LazyPage>} handle={{ title: titre("/programmation") }} />
           <Route path="marches" element={<LazyPage><MarchesPage /></LazyPage>} handle={{ title: titre("/marches") }} />
           <Route path="inspections" element={<LazyPage><InspectionsPage /></LazyPage>} handle={{ title: titre("/inspections") }} />

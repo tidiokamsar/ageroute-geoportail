@@ -77,7 +77,7 @@ export const ESPACES: readonly Espace[] = [
   {
     id: "travaux", libelle: "Travaux et budget", question: "Que faut-il faire, avec quel argent ?", icone: HardHat, emplacement: "menu",
     onglets: [
-      { to: "/chantiers" }, { to: "/ordres-travaux" }, { to: "/marches" }, { to: "/programmation" }, { to: "/decision" },
+      { to: "/chantiers" }, { to: "/chantiers/evolution" }, { to: "/ordres-travaux" }, { to: "/marches" }, { to: "/programmation" }, { to: "/decision" },
       { to: "/programmation/moteur", roles: AG }, { to: "/projets-voirie" },
     ],
   },
