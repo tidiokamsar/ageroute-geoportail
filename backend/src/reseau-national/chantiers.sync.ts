@@ -12,7 +12,7 @@
  * L'ancien registre (chantiers sans reference, import de juin) n'est pas touche ici : son archivage est un geste a part, explicite
  * (`archiverRegistreAnterieur`).
  */
-import type { Prisma, StatutChantier } from "@prisma/client";
+import { Prisma, type StatutChantier } from "@prisma/client";
 import { logAuditTransactionnelle } from "../utils/audit";
 
 type Tx = Prisma.TransactionClient;
@@ -45,7 +45,47 @@ export interface SectionPourChantier {
   extremite: string | null;
   situation: string;
   mention: string | null;
+  /** Longueur de la section d'apres le fichier (colonne « Distance (Km) »). */
+  distanceKm?: number | null;
   tronconIds: string[];
+}
+
+/**
+ * PK de debut et de fin de chaque section, cumules le long de sa route dans l'ordre des rangs du fichier (les sections d'une route
+ * se suivent depuis son origine). Une section sans distance coupe le cumul : elle et les suivantes de la route restent sans PK.
+ */
+export function pkCumules(sections: readonly Pick<SectionPourChantier, "route" | "rang" | "distanceKm">[]): Map<string, { pkDebut: number; pkFin: number }> {
+  const parRoute = new Map<string, Pick<SectionPourChantier, "route" | "rang" | "distanceKm">[]>();
+  for (const s of sections) parRoute.set(s.route, [...(parRoute.get(s.route) ?? []), s]);
+  const pk = new Map<string, { pkDebut: number; pkFin: number }>();
+  for (const liste of parRoute.values()) {
+    let cumul = 0;
+    for (const s of [...liste].sort((a, b) => a.rang - b.rang)) {
+      if (s.distanceKm == null || !Number.isFinite(s.distanceKm)) break;
+      const fin = Math.round((cumul + s.distanceKm) * 1000) / 1000;
+      pk.set(referenceSection(s), { pkDebut: Math.round(cumul * 1000) / 1000, pkFin: fin });
+      cumul = fin;
+    }
+  }
+  return pk;
+}
+
+/**
+ * Trace du chantier = troncons rapproches de sa section, fusionnes. La colonne est une LineString : si les troncons ne se touchent
+ * pas (fusion en plusieurs morceaux), la plus longue partie est gardee. Localisation alors PRECISE (trace reel, pas le centre de la
+ * region).
+ */
+async function poserTrace(tx: Tx, chantierId: string, tronconIds: string[]): Promise<void> {
+  if (!tronconIds.length) return;
+  await tx.$executeRaw`
+    UPDATE chantiers c SET geom = g.trace, "statutLocalisation" = 'PRECISE'
+    FROM (
+      SELECT CASE WHEN GeometryType(m) = 'LINESTRING' THEN m
+                  ELSE (SELECT d.geom FROM ST_Dump(m) d ORDER BY ST_Length(d.geom) DESC LIMIT 1) END AS trace
+      FROM (SELECT ST_LineMerge(ST_Union(ST_Force2D(t.geom))) AS m FROM troncons t WHERE t.id IN (${Prisma.join(tronconIds)}) AND t.geom IS NOT NULL) x
+      WHERE m IS NOT NULL
+    ) g
+    WHERE c.id = ${chantierId} AND g.trace IS NOT NULL`;
 }
 
 export const referenceSection = (s: Pick<SectionPourChantier, "route" | "rang">) => `${s.route}#${s.rang}`;
@@ -72,6 +112,7 @@ export async function synchroniserChantiers(
   const bilan: BilanChantiers = { crees: 0, misAJour: 0, archives: 0, inchanges: 0 };
   const travaux = opts.sections.filter((s) => (SITUATIONS_CHANTIER as readonly string[]).includes(s.situation) && s.tronconIds.length > 0);
   const references = new Set(travaux.map(referenceSection));
+  const pks = pkCumules(opts.sections);
 
   // Region d'un chantier : celle qui porte le plus de ses troncons.
   const tousTroncons = [...new Set(travaux.flatMap((s) => s.tronconIds))];
@@ -101,12 +142,15 @@ export async function synchroniserChantiers(
       regionId,
       tronconId: s.tronconIds[0],
       observations: observationsChantier(s, opts.dateReference),
+      pkDebut: pks.get(ref)?.pkDebut ?? null,
+      pkFin: pks.get(ref)?.pkFin ?? null,
     };
     const avant = parReference.get(ref);
     if (!avant) {
       const cree = await tx.chantier.create({
         data: { ...donnees, entreprise: ENTREPRISE_NON_RENSEIGNEE, referenceReseauNational: ref },
       });
+      await poserTrace(tx, cree.id, s.tronconIds);
       if (opts.userId) {
         await tx.chantierSection.createMany({
           data: s.tronconIds.map((t) => ({ chantierId: cree.id, tronconId: t, creeParId: opts.userId!, commentaire: `Inventaire du réseau national, ${ref}` })),
@@ -120,13 +164,15 @@ export async function synchroniserChantiers(
       continue;
     }
     const change = avant.deletedAt !== null || avant.intitule !== donnees.intitule || avant.statut !== donnees.statut
-      || avant.regionId !== donnees.regionId || avant.tronconId !== donnees.tronconId || avant.observations !== donnees.observations;
+      || avant.regionId !== donnees.regionId || avant.tronconId !== donnees.tronconId || avant.observations !== donnees.observations
+      || avant.pkDebut !== donnees.pkDebut || avant.pkFin !== donnees.pkFin || avant.statutLocalisation !== "PRECISE";
     const enVigueur = new Set(avant.sections.map((l) => l.tronconId));
     const voulus = new Set(s.tronconIds);
     const aRetirer = avant.sections.filter((l) => !voulus.has(l.tronconId));
     const aAjouter = opts.userId ? s.tronconIds.filter((t) => !enVigueur.has(t)) : [];
     if (!change && aRetirer.length === 0 && aAjouter.length === 0) { bilan.inchanges += 1; continue; }
     const apres = await tx.chantier.update({ where: { id: avant.id }, data: { ...donnees, deletedAt: null } });
+    await poserTrace(tx, avant.id, s.tronconIds);
     if (aRetirer.length) {
       await tx.chantierSection.updateMany({
         where: { id: { in: aRetirer.map((l) => l.id) } },

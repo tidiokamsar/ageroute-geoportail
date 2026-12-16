@@ -22,6 +22,8 @@ import type { SelectedFeature, TronconGeoFeature } from "./types";
 import type { EtatPatrimoine, StatutChantier, Ouvrage, PointNoir, Poste, Chantier, Inspection, Document } from "../../types";
 import { formaterPk, formaterPlagePk } from "../../lib/pk";
 import { echapDansAutreDialogue } from "./echap";
+import { FormulaireOuvrage } from "./FormulaireOuvrage";
+import { FormulaireElementCarte } from "./FormulaireElementCarte";
 import { BlocDernierReleve } from "../../components/terrain/BlocDernierReleve";
 import { libelleTroncon } from "../../lib/libelleTroncon";
 import { PastilleConstate } from "../../components/terrain/commun";
@@ -80,7 +82,7 @@ function exportGeoJSON(data: TronconGeoFeature) {
 
 // ── Sub-components ────────────────────────────────────────────────────────────
 
-function InfoRow({ label, value, mono }: { label: string; value: React.ReactNode; mono?: boolean }) {
+export function InfoRow({ label, value, mono }: { label: string; value: React.ReactNode; mono?: boolean }) {
   if (value == null || value === "" || value === "—") return null;
   return (
     <div className="flex items-start justify-between gap-3 py-2 border-b border-gray-50 last:border-0">
@@ -90,7 +92,7 @@ function InfoRow({ label, value, mono }: { label: string; value: React.ReactNode
   );
 }
 
-function SectionTitle({ icon, title }: { icon: React.ReactNode; title: string }) {
+export function SectionTitle({ icon, title }: { icon: React.ReactNode; title: string }) {
   return (
     <div className="flex items-center gap-2 mb-3 mt-4 first:mt-0">
       <span className="text-navy">{icon}</span>
@@ -230,7 +232,7 @@ const OUVRAGE_TABS: { key: OuvrageTab; icon: React.ReactNode; label: string }[] 
   { key: "historique", icon: <History className="h-3.5 w-3.5" />, label: "Historique" },
 ];
 
-function TabBar<T extends string>({ tabs, active, onChange }: {
+export function TabBar<T extends string>({ tabs, active, onChange }: {
   tabs: { key: T; icon: React.ReactNode; label: string }[];
   active: T;
   onChange: (t: T) => void;
@@ -385,6 +387,14 @@ export function DetailPanel({
     feature.kind === "troncon" ? feature.data.id : undefined,
     feature.kind === "ouvrage" ? feature.data.id : undefined,
   );
+
+  // Modification d'un ouvrage depuis sa fiche (formulaire complet, 15/12/2026). Revient a la lecture quand l'ouvrage change.
+  const [editionOuvrage, setEditionOuvrage] = useState(false);
+  useEffect(() => { setEditionOuvrage(false); }, [feature.kind === "ouvrage" ? feature.data.id : null]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Postes et points noirs : formulaire de modification (le bouton « Modifier » n'etait relie a rien, 16/12/2026).
+  const [editionSimple, setEditionSimple] = useState(false);
+  const idSimple = feature.kind === "poste" || feature.kind === "pointNoir" ? feature.data.id : null;
+  useEffect(() => { setEditionSimple(false); }, [idSimple]);
 
   async function saveTronconEtat() {
     if (feature.kind !== "troncon" || !etatDraft) return;
@@ -1146,7 +1156,9 @@ export function DetailPanel({
     <div
       role="dialog"
       aria-label={`Fiche : ${headerConfig.title || headerConfig.subtitle}`}
-      className="absolute right-0 top-0 h-full w-full md:w-[520px] max-w-full bg-white shadow-2xl z-[900] flex flex-col border-l border-gray-200"
+      // Focalisable par programme (pas a Tab) : la navigation clavier de la carte y met le focus apres Entree sur un element.
+      tabIndex={-1}
+      className="absolute right-0 top-0 h-full w-full md:w-[520px] max-w-full bg-white shadow-2xl z-[900] flex flex-col border-l border-gray-200 outline-none"
     >
       {/* ── Header ── */}
       <div className="relative shrink-0" style={{ background: "linear-gradient(135deg, #1a2942 0%, #2a4666 100%)" }}>
@@ -1198,6 +1210,11 @@ export function DetailPanel({
           <button onClick={printFiche} title="Imprimer" className="flex items-center gap-1 text-white/70 hover:text-white text-[11px] px-2 py-1 rounded hover:bg-white/10">
             <Printer className="h-3 w-3" /> Imprimer
           </button>
+          {canEdit && feature.kind === "ouvrage" && !editionOuvrage && (
+            <button onClick={() => setEditionOuvrage(true)} className="flex items-center gap-1 text-[#f5a623] hover:text-white text-[11px] px-2 py-1 rounded hover:bg-white/10 font-medium">
+              <Pencil className="h-3 w-3" /> Modifier
+            </button>
+          )}
           {canEdit && feature.kind === "troncon" && !isEditing && (
             <button onClick={startEdit} className="flex items-center gap-1 text-[#f5a623] hover:text-white text-[11px] px-2 py-1 rounded hover:bg-white/10 font-medium">
               <Pencil className="h-3 w-3" /> Modifier
@@ -1246,15 +1263,20 @@ export function DetailPanel({
 
       {/* ── Tab bar (hidden in edit mode) ── */}
       {!isEditing && feature.kind === "troncon" && <TabBar tabs={TRONCON_TABS} active={tronconTab} onChange={setTronconTab} />}
-      {!isEditing && feature.kind === "ouvrage" && <TabBar tabs={OUVRAGE_TABS} active={ouvrageTab} onChange={setOuvrageTab} />}
+      {!isEditing && !editionOuvrage && feature.kind === "ouvrage" && <TabBar tabs={OUVRAGE_TABS} active={ouvrageTab} onChange={setOuvrageTab} />}
 
       {/* ── Content ── */}
       <div className="flex-1 overflow-y-auto p-4">
         {isEditing && renderEditForm()}
         {!isEditing && feature.kind === "troncon" && renderTronconContent()}
-        {!isEditing && feature.kind === "ouvrage" && renderOuvrageContent()}
+        {!isEditing && feature.kind === "ouvrage" && (editionOuvrage
+          ? <FormulaireOuvrage id={feature.data.id} onTermine={() => setEditionOuvrage(false)} />
+          : renderOuvrageContent())}
+        {editionSimple && (feature.kind === "poste" || feature.kind === "pointNoir") && (
+          <FormulaireElementCarte genre={feature.kind} id={feature.data.id} onTermine={() => setEditionSimple(false)} />
+        )}
 
-        {feature.kind === "pointNoir" && (
+        {!editionSimple && feature.kind === "pointNoir" && (
           <div>
             <SectionTitle icon={<ShieldAlert className="h-3.5 w-3.5" />} title="Point noir" />
             <InfoRow label="Description" value={feature.data.description} />
@@ -1276,7 +1298,7 @@ export function DetailPanel({
           </div>
         )}
 
-        {feature.kind === "poste" && (
+        {!editionSimple && feature.kind === "poste" && (
           <div>
             <SectionTitle icon={<Building2 className="h-3.5 w-3.5" />} title="Poste" />
             <InfoRow label="Nom" value={feature.data.nom} />
@@ -1359,8 +1381,8 @@ export function DetailPanel({
                 <MapPin className="h-3 w-3" /> Déplacer
               </button>
             )}
-            {canEdit && feature.kind !== "chantier" && feature.kind !== "troncon" && feature.kind !== "ouvrage" && (
-              <button className="flex items-center gap-1.5 text-xs text-navy border border-navy/20 rounded-lg px-3 py-1.5 hover:bg-navy/5">
+            {canEdit && (feature.kind === "poste" || feature.kind === "pointNoir") && !editionSimple && (
+              <button onClick={() => setEditionSimple(true)} className="flex items-center gap-1.5 text-xs text-navy border border-navy/20 rounded-lg px-3 py-1.5 hover:bg-navy/5">
                 <Pencil className="h-3 w-3" /> Modifier
               </button>
             )}

@@ -490,13 +490,16 @@ export function composerPage(e: EntreePage): PlanPage {
   let dessinees: SectionReseau[] = [];
   let sansGeometrie = 0;
   if (vue) {
-    // Image de la carte affichee, centree dans le cadre sans deformation.
+    // Image de la carte affichee, sans deformation, qui REMPLIT le cadre (les bords qui depassent sont coupes, centres) : plus de
+    // bandes vides de part et d'autre (demande du 16/12/2026).
     const ratio = vue.largeurPx / Math.max(1, vue.hauteurPx);
     let l = carte.largeur, h = l / ratio;
-    if (h > carte.hauteur) { h = carte.hauteur; l = h * ratio; }
+    if (h < carte.hauteur) { h = carte.hauteur; l = h * ratio; }
     const ix = carte.x + (carte.largeur - l) / 2, iy = carte.y + (carte.hauteur - h) / 2;
     p.push({ t: "rect", x: carte.x, y: carte.y, l: carte.largeur, h: carte.hauteur, remplissage: "#f3f4f6" });
+    p.push({ t: "clipDebut", x: carte.x, y: carte.y, l: carte.largeur, h: carte.hauteur });
     p.push({ t: "image", dataUrl: vue.dataUrl, x: ix, y: iy, l, h });
+    p.push({ t: "clipFin" });
     const mmParPx = l / vue.largeurPx;
     mmParKm = mmParPx / (metresParPixel(vue.zoom, vue.latCentre) / 1000);
     visible = { ouest: 0, sud: 0, est: 0, nord: 0 };

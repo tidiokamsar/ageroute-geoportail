@@ -1,3 +1,4 @@
+import { MemoryRouter } from "react-router-dom";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import { MapContainer } from "react-leaflet";
@@ -40,7 +41,7 @@ afterAll(() => {
   }
 });
 
-const carte = (enfants: React.ReactNode) => render(<MapContainer center={[9.5, -13.65]} zoom={12} style={{ width: 800, height: 600 }}>{enfants}</MapContainer>);
+const carte = (enfants: React.ReactNode) => render(<MemoryRouter><MapContainer center={[9.5, -13.65]} zoom={12} style={{ width: 800, height: 600 }}>{enfants}</MapContainer></MemoryRouter>);
 const entree = { key: "Enter", code: "Enter", keyCode: 13, which: 13 };
 const espace = { key: " ", code: "Space", keyCode: 32, which: 32 };
 /** Ce qu'un navigateur envoie pour une touche sur un élément focalisé : keydown, puis keypress. */

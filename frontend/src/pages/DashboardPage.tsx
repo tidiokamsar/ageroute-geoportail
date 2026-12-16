@@ -142,7 +142,7 @@ export function DashboardPage() {
           <KpiCard label="Péages / Pesages" value={data.postesCount} icon={<Gauge className="h-5 w-5" />} accent="#7c3aed" />
         </Link>
         <Link to="/chantiers">
-          <KpiCard label="Chantiers en cours" value={data.chantiersEnCours} icon={<HardHat className="h-5 w-5" />} accent="#f5a623" />
+          <KpiCard label="Chantiers en cours" value={data.chantiersEnCours} sub="Planifiés non comptés (voir Chantiers)" icon={<HardHat className="h-5 w-5" />} accent="#f5a623" />
         </Link>
         <Link to="/documents">
           <KpiCard label="Documents" value={data.documentsCount} icon={<FileText className="h-5 w-5" />} accent="#64748b" />

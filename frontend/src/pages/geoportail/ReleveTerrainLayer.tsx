@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Marker, Polyline, Tooltip, useMapEvents } from "react-leaflet";
+import { useNavigate } from "react-router-dom";
 import { chargerCarte, estAnnulation } from "../../lib/terrainApi";
 import {
   ZOOM_MINIMUM_RELEVES, depuisIso, erreurTerrain, etendueAcceptable, jour, jourMois, libelleGravite, type Bbox, type Epingle, type TraceRoulage,
@@ -47,6 +48,7 @@ export function ReleveTerrainLayer({
 }) {
   const [vue, setVue] = useState<{ zoom: number; bbox: Bbox } | null>(null);
   const [etat, setEtat] = useState<EtatCoucheReleves>(ETAT_INITIAL_RELEVES);
+  const naviguer = useNavigate();
 
   const carte = useMapEvents({ moveend: () => majVue(), zoomend: () => majVue() });
   function majVue() {
@@ -90,13 +92,18 @@ export function ReleveTerrainLayer({
         <Polyline
           key={`${t.sessionId}-${i}`}
           positions={positions}
-          pathOptions={{ color: COULEUR_TRACE, weight: 3, opacity: 0.75, lineCap: "butt" }}
+          pathOptions={{ color: COULEUR_TRACE, weight: 4, opacity: 0.75, lineCap: "butt" }}
+          // Un clic ouvre le releve de roulage (ses constats, photos et la marche a suivre pour les integrer) : la trace n'etait
+          // qu'une infobulle (15/12/2026).
+          eventHandlers={{ click: () => naviguer(`/inspections/releve/envoyes/${encodeURIComponent(t.sessionId)}`) }}
         >
           <Tooltip sticky>
             <span className="text-[11px]">
               Trace de roulage du {jourMois(t.debutA)}{t.agent?.nom ? `, ${t.agent.nom}` : ""}
               <br />
               {t.nbPoints.toLocaleString("fr-FR")} points{t.simplifiee ? " (tracé simplifié)" : ""}
+              <br />
+              <em>Cliquer pour ouvrir le relevé</em>
             </span>
           </Tooltip>
         </Polyline>

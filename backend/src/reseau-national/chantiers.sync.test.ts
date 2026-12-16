@@ -26,3 +26,17 @@ describe("chantiers issus du reseau national", () => {
     expect(observationsChantier(s, "2026-12-14")).toContain("« Marché attribué »");
   });
 });
+
+describe("PK cumules le long de la route (colonne « Distance » du fichier)", () => {
+  it("chaque section commence ou finit la precedente ; une distance absente coupe le cumul", async () => {
+    const { pkCumules } = await import("./chantiers.sync");
+    const pk = pkCumules([
+      { route: "RN38", rang: 2, distanceKm: 62.263 }, { route: "RN38", rang: 1, distanceKm: 54.648 },
+      { route: "RN9", rang: 1, distanceKm: null }, { route: "RN9", rang: 2, distanceKm: 10 },
+    ]);
+    expect(pk.get("RN38#1")).toEqual({ pkDebut: 0, pkFin: 54.648 });
+    expect(pk.get("RN38#2")).toEqual({ pkDebut: 54.648, pkFin: 116.911 });
+    expect(pk.has("RN9#1")).toBe(false);
+    expect(pk.has("RN9#2")).toBe(false);
+  });
+});

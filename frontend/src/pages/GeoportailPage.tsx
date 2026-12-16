@@ -23,6 +23,7 @@ import { useAuth, canDelete, canWrite } from "../lib/auth";
 import { Checkbox } from "../components/ui/checkbox";
 import type { DashboardKpis, EtatPatrimoine, Region } from "../types";
 import { DetailPanel } from "./geoportail/DetailPanel";
+import { NavigationClavierCarte } from "../components/carte/NavigationClavierCarte";
 import { CurseurTemporel } from "./geoportail/CurseurTemporel";
 import { PortionsDateLayer, type EtatCouchePortions } from "./geoportail/PortionsDateLayer";
 import { aujourdhui, ecrireCurseur, lireCurseur, SANS_CURSEUR, type Chronologie, type EtatCurseur } from "../lib/curseur";
@@ -244,7 +245,7 @@ export function GeoportailPage() {
   // corridor entre les deux. Seuls ces troncons restent affiches.
   const [villeFiltre, setVilleFiltre] = useState<FiltreVille | null>(null);
   const [etatFilter, setEtatFilter] = useState(params.get("etat") ?? "");
-  const [basemap, setBasemap] = useState<BasemapKey>((params.get("bg") as BasemapKey) || "clair");
+  const [basemap, setBasemap] = useState<BasemapKey>(((params.get("bg") as BasemapKey) in BASEMAPS ? (params.get("bg") as BasemapKey) : null) || "osm");
   const [search, setSearch] = useState("");
   const [flyTarget, setFlyTarget] = useState<[number, number] | null>(null);
   const [selectedFeature, setSelectedFeature] = useState<SelectedFeature | null>(null);
@@ -1661,6 +1662,8 @@ export function GeoportailPage() {
         >
           {/* Le zoom est en bas a gauche : en haut a gauche, la recherche le recouvrait. */}
           <ZoomControl position="bottomleft" />
+          {/* Un seul arret de Tab pour tous les elements de la carte, parcourus aux fleches (Entree ouvre la fiche). */}
+          <NavigationClavierCarte />
           <TileLayer
             attribution={`${bm.attribution} · ${CREDIT_DONNEES}`}
             url={bm.url}

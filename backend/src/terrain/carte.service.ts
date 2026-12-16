@@ -75,13 +75,17 @@ export async function carte(opts: OptionsCarte): Promise<ReponseCarte> {
   const epinglesSql = Prisma.join([
     brancheObservation({
       maintenant: m, limite: lus, ordre: ordre(Prisma.sql`o."observeA"`, Prisma.sql`o."id"`),
+      // Un releve tranche (valide, rejete, converti) quitte la carte des releves : il vit dans l'historique de son troncon ou de son
+      // ouvrage, et ce qu'il a rendu officiel s'affiche par l'etat du patrimoine (demande du 15/12/2026).
       ou: Prisma.sql`o."geom" IS NOT NULL AND o."geom" && ${enveloppe} AND o."observeA" >= ${depuis}::timestamp
+        AND o."statut"::text NOT IN ('VALIDEE', 'REJETEE', 'CONVERTIE')
         ${apres(Prisma.sql`o."observeA"`, Prisma.sql`o."id"`)}
         AND ${visibiliteReleve(portee, Prisma.sql`o."agentId"`, Prisma.sql`o."missionId"`)} AND ${filtreRegionObservationSql(portee)}`,
     }),
     brancheDefaut({
       maintenant: m, limite: lus, ordre: ordre(Prisma.sql`d."constateA"`, Prisma.sql`d."id"`),
       ou: Prisma.sql`d."geom" IS NOT NULL AND d."geom" && ${enveloppe} AND d."constateA" >= ${depuis}::timestamp
+        AND d."statutValidation"::text NOT IN ('VALIDE', 'REJETE')
         ${apres(Prisma.sql`d."constateA"`, Prisma.sql`d."id"`)}
         AND ${visibiliteReleve(portee, Prisma.sql`d."constateParId"`, Prisma.sql`d."missionId"`)} AND ${filtreRegionDefautSql(portee)}`,
     }),

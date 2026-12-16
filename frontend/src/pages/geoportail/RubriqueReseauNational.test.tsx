@@ -54,7 +54,7 @@ describe("Cases des situations", () => {
     const cases = within(liste).getAllByRole("checkbox");
     expect(cases).toHaveLength(SITUATIONS.length);
     expect(within(liste).getByRole("checkbox", { name: /Construction en cours/ })).toBeChecked();
-    expect(within(liste).getByRole("checkbox", { name: /Aucuns travaux signalés/ })).not.toBeChecked();
+    expect(within(liste).getByRole("checkbox", { name: /Pas de travaux signalés/ })).not.toBeChecked();
     await waitFor(() => expect(within(liste).getByRole("checkbox", { name: /Construction en cours · 12/ })).toBeInTheDocument());
     expect(within(liste).getByRole("checkbox", { name: /En projet · 7/ })).toBeInTheDocument();
   });

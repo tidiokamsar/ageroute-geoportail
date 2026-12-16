@@ -14,6 +14,8 @@ import { autoriteDeValidation, marqueAutoValidationAdmin } from "../governance/s
 import { regionObservation, territoireConfirmationObservation, territoireObservation } from "../territoire/territoire.v2";
 import { et, filtreRegionObservation, regionsVisibles } from "../territoire/territoire.lecture";
 import { requireRole } from "../middleware/rbac.middleware";
+import { proposer as proposerMiseAJour, trancher as trancherMiseAJour } from "../terrain/mises-a-jour.service";
+import { randomUUID } from "node:crypto";
 import { apparier, type Appariement } from "../geo/appariement";
 import { uploadPhoto } from "../middleware/upload-photo.middleware";
 import { uploadAudio, typeAudioNu, signatureAudioValide } from "../middleware/upload-audio.middleware";
@@ -151,9 +153,13 @@ observationsV2Router.get("/:id", requireAuth, requireModuleAccess("inspections")
  */
 observationsV2Router.post("/:id/validate", requireAuth, requireModuleAccess("inspections"), territoireObservation, async (req, res, next) => {
   try {
+    const ETAT = z.enum(["BON", "MOYEN", "MAUVAIS", "CRITIQUE"]);
     const c = z.object({
       decision: z.enum(["VALIDEE", "REJETEE"]),
       motif: z.string().max(2000).optional(),
+      // Nouvel etat officiel du troncon ou de l'ouvrage rattache, applique avec la validation (demande du 15/12/2026). Facultatif.
+      etatTroncon: ETAT.optional(),
+      etatOuvrage: ETAT.optional(),
     }).strict().parse(req.body);
 
     const user = req.user!;
@@ -284,7 +290,39 @@ observationsV2Router.post("/:id/validate", requireAuth, requireModuleAccess("ins
         : `Observation rejetée. Motif : ${c.motif}`,
     });
 
-    return res.json(apres);
+    /**
+     * VALIDER ET METTRE A JOUR EN UN GESTE (demande du 15/12/2026). Si le validateur donne le nouvel etat du troncon (ou de
+     * l'ouvrage) rattache, la mise a jour passe par le circuit existant, sans le court-circuiter : PROPOSEE AU NOM DU VALIDATEUR
+     * (c'est lui qui choisit la valeur ; revue de securite du 15/12 : ne jamais l'attribuer a l'agent), puis tranchee par lui
+     * (`trancher` : module, delegation, fraicheur, separation des taches, audit, qualite). Un ADMIN (super-utilisateur) l'applique
+     * ainsi en un geste ; pour un autre role, `trancher` refuse de decider sa propre proposition, qui reste A_VALIDER pour une autre
+     * personne (« Mises à jour à valider »). Aucun refus n'annule la validation du releve : tout est rendu dans `misesAJour`.
+     */
+    const misesAJour: { cible: "TRONCON" | "OUVRAGE"; valeur: string; ok: boolean; resultat: "APPLIQUEE" | "PROPOSEE" | "REFUSEE"; message?: string }[] = [];
+    if (c.decision === "VALIDEE") {
+      const cibles: { type: "TRONCON" | "OUVRAGE"; id: string; valeur: string }[] = [];
+      if (c.etatTroncon && apres.tronconId) cibles.push({ type: "TRONCON", id: apres.tronconId, valeur: c.etatTroncon });
+      if (c.etatOuvrage && apres.ouvrageId) cibles.push({ type: "OUVRAGE", id: apres.ouvrageId, valeur: c.etatOuvrage });
+      for (const cible of cibles) {
+        let prop: { miseAJour: { id: string } } | null = null;
+        try {
+          prop = await prisma.$transaction((tx) => proposerMiseAJour(tx, {
+            id: randomUUID(), clientOperationId: randomUUID(),
+            proposition: { cible: { type: cible.type, id: cible.id }, champ: "etat", valeur: cible.valeur, releve: { type: "OBSERVATION", id: apres.id }, commentaire: "Proposé à la validation du relevé." },
+          }, { id: user.id, role: user.role }, { ip: req.ip }));
+          await trancherMiseAJour({ id: prop.miseAJour.id, decision: "VALIDE", commentaire: c.motif ?? null }, { id: user.id, role: user.role }, { ip: req.ip });
+          misesAJour.push({ cible: cible.type, valeur: cible.valeur, ok: true, resultat: "APPLIQUEE" });
+        } catch (e) {
+          const message = e instanceof Error ? e.message : "Mise à jour refusée.";
+          // Proposee mais non tranchee (separation des taches) : elle attend une autre personne, ce n'est pas un echec.
+          misesAJour.push(prop
+            ? { cible: cible.type, valeur: cible.valeur, ok: false, resultat: "PROPOSEE", message }
+            : { cible: cible.type, valeur: cible.valeur, ok: false, resultat: "REFUSEE", message });
+        }
+      }
+    }
+
+    return res.json(misesAJour.length ? { ...apres, misesAJour } : apres);
   } catch (err) {
     return next(err);
   }

@@ -132,7 +132,7 @@ export async function importer(opts: { donnees?: DonneesSource; userId: string |
   const sourceParCleSim = new Map(donnees.sections.map((s) => [`${s.route}#${s.rang}`, s]));
   const pourChantiers = resultats.map((r) => {
     const s = sourceParCleSim.get(`${r.route}#${r.rang}`)!;
-    return { route: s.route, rang: s.rang, origine: s.origine, extremite: s.extremite, situation: s.situation, mention: s.mention, tronconIds: r.tronconIds };
+    return { route: s.route, rang: s.rang, origine: s.origine, extremite: s.extremite, situation: s.situation, mention: s.mention, distanceKm: s.distanceKm, tronconIds: r.tronconIds };
   });
   const chantiersAttendus = pourChantiers.filter((s) => (SITUATIONS_CHANTIER as readonly string[]).includes(s.situation) && s.tronconIds.length > 0).length;
   if (opts.simuler) return { importId: null, simulation: true, remplaceImportId: null, ...bilanBase, chantiers: null, chantiersAttendus, registreArchive: null };
@@ -296,7 +296,7 @@ export async function synchroniserChantiersImportActif(opts: { userId: string | 
   if (!actif) throw new Error("Aucun import actif du reseau national.");
   const sections = await prisma.reseauNationalSection.findMany({
     where: { importId: actif.id },
-    select: { route: true, rang: true, origine: true, extremite: true, situation: true, mention: true, troncons: { select: { tronconId: true } } },
+    select: { route: true, rang: true, origine: true, extremite: true, situation: true, mention: true, distanceKm: true, troncons: { select: { tronconId: true } } },
   });
   const pourChantiers = sections.map((s) => ({ ...s, tronconIds: s.troncons.map((t) => t.tronconId) }));
   const dateReference = actif.dateReference.toISOString().slice(0, 10);
@@ -343,7 +343,7 @@ export async function modifierSection(id: string, champs: ModificationSection, o
     const imp = await tx.reseauNationalImport.findUnique({ where: { id: avant.importId }, select: { dateReference: true } });
     const sections = await tx.reseauNationalSection.findMany({
       where: { importId: avant.importId },
-      select: { route: true, rang: true, origine: true, extremite: true, situation: true, mention: true, troncons: { select: { tronconId: true } } },
+      select: { route: true, rang: true, origine: true, extremite: true, situation: true, mention: true, distanceKm: true, troncons: { select: { tronconId: true } } },
     });
     await synchroniserChantiers(tx, {
       sections: sections.map((s) => ({ ...s, tronconIds: s.troncons.map((t) => t.tronconId) })),

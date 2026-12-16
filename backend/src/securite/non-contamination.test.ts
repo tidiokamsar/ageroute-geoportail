@@ -35,6 +35,7 @@ const AUTORISES: Record<string, string> = {
   "src/api-v2/terrain.routes.ts": "le routeur du lot : seul point d'entree HTTP des lectures de constat et des decisions",
   "src/field/sync.service.ts": "type d'entite MiseAJourTerrain de sync/push : cree une PROPOSITION, n'ecrit aucune colonne officielle",
   "src/territoire/territoire.v2.ts": "region de la cible d'une mise a jour, pour le masque 404 et le controle territorial de la synchronisation",
+  "src/api-v2/observations.routes.ts": "validation d'un releve avec nouvel etat (15/12/2026) : appelle proposer puis trancher du lot, au nom du validateur ; n'ecrit aucune colonne officielle elle-meme (trancher le fait, audite)",
   "src/lib/access.ts": "module dont releve l'historique d'audit de MiseAJourTerrain (lecture du journal, aucun constat)",
   "prisma/migrations/20261105100000_mises_a_jour_terrain/migration.sql": "la migration du lot : cree les deux tables et leurs declencheurs",
   "prisma/descentes/20261105100000_mises_a_jour_terrain.sql": "la descente de la migration du lot",
