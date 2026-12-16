@@ -9,6 +9,9 @@ La configuration réelle est dans `frontend/src/lib/navigation.ts` (espaces, ong
 
 **Aucune adresse n'a changé.** Les favoris, liens partagés et permaliens continuent de fonctionner. Une seule adresse est
 ajoutée : `/terrain` (accueil du mode terrain).
+Ajout ultérieur (RoadProgress Lot 2, 16/12/2026) : `/chantiers/evolution`, onglet « Évolution des travaux » de l'espace
+« Travaux et budget », gardé par le module `chantiers` (préfixe de l'adresse) ; il ne rend l'espace visible à aucun compte
+qui ne le voyait pas déjà.
 
 ## 1. Le menu
 
@@ -44,6 +47,7 @@ s'ajoute au rôle (un compte non administrateur doit l'avoir dans ses modules au
 | | | Gestion des portions | `/portions/gestion` | Tous | aucun |
 | | | Audit du référentiel | `/troncons/audit` | Tous | troncons |
 | **Travaux et budget** (`HardHat`) | Que faut-il faire, avec quel argent ? | Chantiers | `/chantiers` | Tous | chantiers |
+| | | Évolution des travaux (RoadProgress, Explorer) | `/chantiers/evolution` | Tous | chantiers |
 | | | Ordres de travaux | `/ordres-travaux` | Tous | ordres-travaux |
 | | | Marchés | `/marches` | Tous | marches |
 | | | Programmation | `/programmation` | Tous | programmation |
