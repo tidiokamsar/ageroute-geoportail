@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { chargerChemin, cleChemin } from "../lib/cheminVilles";
+import { ACCROCHAGE_CORRIDOR_MAX_MODIFIABLE_M, chargerChemin, cleChemin, corridorSecuritairePourModification, tracesCheminGeoJson } from "../lib/cheminVilles";
 import { MapContainer, TileLayer, CircleMarker, Marker, Polyline, GeoJSON, Tooltip, ZoomControl, useMap, useMapEvents } from "react-leaflet";
 // Feuille de style de Leaflet servie par l'application elle-meme (precachee par le service worker) : plus de CDN tiers, la carte garde sa mise en forme hors ligne.
 import "leaflet/dist/leaflet.css";
@@ -538,6 +538,11 @@ export function GeoportailPage() {
   });
   const idsChemin = useMemo(() => (cheminVille.data ? new Set(cheminVille.data.troncons.map((t) => t.id)) : null), [cheminVille.data]);
   const routeExacte = Boolean(villeFiltre?.b && idsChemin);
+  const accrochagesSurs = cheminVille.data
+    ? cheminVille.data.depart.accrochageM <= ACCROCHAGE_CORRIDOR_MAX_MODIFIABLE_M && cheminVille.data.arrivee.accrochageM <= ACCROCHAGE_CORRIDOR_MAX_MODIFIABLE_M
+    : false;
+  const detourExcessif = Boolean(cheminVille.data && cheminVille.data.longueurM > cheminVille.data.droiteM * 2);
+  const corridorModifiable = routeExacte && !!cheminVille.data && corridorSecuritairePourModification(cheminVille.data);
 
   const filteredTroncons = useMemo(
     () =>
@@ -840,6 +845,11 @@ export function GeoportailPage() {
   // filtre, ouverture d'un modal, etc.) — sensible sur un reseau de cette taille.
   const tronconsById = useMemo(() => new Map(tronconsAffiches.map((t) => [t.id, t])), [tronconsAffiches]);
   const tronconsFeatureCollection = useMemo(() => {
+    // Le calcul fournit les abscisses réellement parcourues sur les premier et dernier tronçons.
+    // Dessiner toute leur géométrie ajoutait des branches hors trajet et donnait une fausse emprise.
+    if (routeExacte && cheminVille.data) {
+      return tracesCheminGeoJson(cheminVille.data.troncons.filter((t) => tronconsById.has(t.id)));
+    }
     const features: Feature<Geometry, { id: string }>[] = [];
     for (const t of tronconsAffiches) {
       try {
@@ -849,7 +859,7 @@ export function GeoportailPage() {
       }
     }
     return { type: "FeatureCollection" as const, features };
-  }, [tronconsAffiches]);
+  }, [tronconsAffiches, tronconsById, routeExacte, cheminVille.data]);
 
   const repartitionParEtat = useMemo(() => {
     const totals = new Map<EtatPatrimoine, number>();
@@ -1067,7 +1077,7 @@ export function GeoportailPage() {
           >
             <MapPin className="h-3 w-3" />
             {villeFiltre.a.nom}{villeFiltre.b ? ` ↔ ${villeFiltre.b.nom}` : " (20 km)"} — {filteredTroncons.length} tronçon(s)
-            {villeFiltre.b && (routeExacte ? " · route" : cheminVille.isLoading ? " · calcul…" : " · approximatif")}
+            {villeFiltre.b && (routeExacte ? " · réseau BDRI" : cheminVille.isLoading ? " · calcul…" : " · approximatif")}
             <X className="h-3 w-3" />
           </button>
         )}
@@ -1076,11 +1086,27 @@ export function GeoportailPage() {
             {cheminVille.error instanceof Error ? cheminVille.error.message : "Route non calculée."} Les tronçons affichés sont ceux proches de la droite entre les deux villes (approximatif) : le changement d'état en masse n'est pas proposé.
           </p>
         )}
+        {villeFiltre?.b && routeExacte && cheminVille.data && (
+          <div
+            role={accrochagesSurs && !detourExcessif ? "status" : "alert"}
+            className={`rounded-lg border px-3 py-2 text-xs ${accrochagesSurs && !detourExcessif ? "border-gray-200 bg-white text-gray-800" : "border-amber-400 bg-amber-50 text-amber-950"}`}
+          >
+            <p>
+              Accrochage au réseau : départ {Math.round(cheminVille.data.depart.accrochageM)} m, arrivée {Math.round(cheminVille.data.arrivee.accrochageM)} m.
+              {cheminVille.data.troncons.some((t) => t.partiel) && " Les tronçons de bord sont affichés seulement sur la portion parcourue; une décision d’état porte toujours sur le tronçon entier."}
+            </p>
+            <p className="mt-1">Le trajet suit les tronçons BDRI disponibles. Les routes visibles sur le fond OpenStreetMap ne complètent pas automatiquement le référentiel.</p>
+            {cheminVille.data.avertissements.length > 0 && (
+              <ul className="mt-1 list-disc pl-4">{cheminVille.data.avertissements.map((a) => <li key={a}>{a}</li>)}</ul>
+            )}
+            {!corridorModifiable && <p className="mt-1 font-semibold">Accrochage éloigné ou détour important : vérifiez le tracé; le changement d’état en masse est désactivé.</p>}
+          </div>
+        )}
         {/* Le changement d'etat en masse n'est propose QUE pour la route exacte entre deux villes.
             Pour une ville seule, les troncons affiches sont la bande de 20 km autour d'elle, routes
             voisines comprises : y appliquer un etat reviendrait a modifier des routes qui n'ont
             rien a voir avec la decision. */}
-        {villeFiltre?.b && routeExacte && canWrite(user?.role) && filteredTroncons.length > 0 && (
+        {villeFiltre?.b && corridorModifiable && canWrite(user?.role) && filteredTroncons.length > 0 && (
           <ChangerEtatCorridor
             ids={filteredTroncons.map((t) => t.id)}
             etatsActuels={filteredTroncons.map((t) => t.etat)}

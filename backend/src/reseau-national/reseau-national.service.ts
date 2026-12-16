@@ -230,7 +230,9 @@ export async function sectionsActives(f: FiltresSections = {}, opts: { geometrie
                    WHERE l."sectionId" = s.id AND t."deletedAt" IS NULL AND t.geom IS NOT NULL) AS geometrie`;
   const lignes = await prisma.$queryRaw<(Omit<SectionLue, "geometrie" | "dateReference"> & { geometrie: string | null; dateReference: Date })[]>`
     SELECT s.id, s.route, s.rang, s.origine, s.extremite, s."revetementSource", s."distanceKm", s.mention, s.situation, s."situationMotif",
-           s.correspondance, s.confiance, s."longueurTronconsKm", s.criteres, s."ligneSource", i.source, i."dateReference",
+           CASE WHEN s.correspondance IN ('EXACTE', 'FORTE') THEN 'PARTIELLE' ELSE s.correspondance END AS correspondance,
+           CASE WHEN s.correspondance IN ('EXACTE', 'FORTE') THEN LEAST(s.confiance, 0.5) ELSE s.confiance END AS confiance,
+           s."longueurTronconsKm", s.criteres, s."ligneSource", i.source, i."dateReference",
            coalesce((SELECT array_agg(l."tronconId" ORDER BY l."tronconId") FROM reseau_national_sections_troncons l WHERE l."sectionId" = s.id), '{}') AS "tronconIds",
            coalesce((SELECT array_agg(DISTINCT r.nom ORDER BY r.nom) FROM reseau_national_sections_troncons l JOIN troncons t ON t.id = l."tronconId"
                       JOIN regions r ON r.id = t."regionId" WHERE l."sectionId" = s.id), '{}') AS regions,

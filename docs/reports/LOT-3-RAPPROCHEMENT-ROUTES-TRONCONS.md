@@ -8,21 +8,19 @@ Les tronçons RN portent un code « GN N0001 3-1214 » : route 0001, **rang de s
 
 | Correspondance | Règle |
 |---|---|
-| Exacte | rangs cohérents (autant de rangs au référentiel que de lignes au fichier) et écart de longueur ≤ 5 % |
-| Forte | idem, écart ≤ 15 % |
-| Partielle | écart ≤ 35 %, ou rangs incohérents |
-| À vérifier | écart > 35 % |
+| Partielle | écart de longueur ≤ 35 % et rangs cohérents ; c'est le plafond, car aucun contrôle de position géographique n'est réalisé |
+| À vérifier | écart > 35 %, rangs incohérents, ou aucun tronçon |
 | Sans correspondance | aucun tronçon à ce rang |
 
-L'écart compare la **longueur géographique PostGIS** des tronçons retenus à la **distance du fichier**. Les localités (origine, extrémité) ne sont pas comparées : le référentiel des tronçons ne les porte pas.
+L'écart compare la **longueur géographique PostGIS** des tronçons retenus à la **distance du fichier**. Les localités (origine, extrémité) ne sont pas comparées : le référentiel des tronçons ne les porte pas. Une longueur totale et un rang ne démontrent pas que les lignes sont sur la bonne route. **Les anciens états Exacte/Forte étaient trop affirmatifs et ne validaient pas le tracé** ; depuis le garde-fou, route + rang + longueur donne au mieux « Partielle » et la confiance est plafonnée à 0,50. Il faut comparer les géométries aux traces de référence et contrôler les extrémités avant de certifier l'alignement.
 
 ## Résultat
 
 | Correspondance | Sections |
 |---|---|
-| Exacte | 79 |
-| Forte | 5 |
-| Partielle | 3 |
+| Exacte | 0 |
+| Forte | 0 |
+| Partielle | 87 |
 | À vérifier | 1 |
 | Sans correspondance | 0 |
 

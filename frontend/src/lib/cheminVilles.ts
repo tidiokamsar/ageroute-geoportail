@@ -50,6 +50,38 @@ export async function chargerChemin(a: Ville, b: Ville): Promise<CheminEntreVill
 
 export const cleChemin = (a: Ville, b: Ville) => ["chemin-villes", a.nom, b.nom] as const;
 
+/** GeoJSON du trajet réellement parcouru, et non des tronçons entiers touchés par le trajet. */
+export function tracesCheminGeoJson(
+  troncons: readonly Pick<TronconDuChemin, "id" | "trace">[],
+): GeoJSON.FeatureCollection<GeoJSON.LineString, { id: string }> {
+  return {
+    type: "FeatureCollection",
+    features: troncons.flatMap((t) => {
+      const coordinates = Array.isArray(t.trace)
+        ? t.trace.filter((p): p is [number, number] => Array.isArray(p) && p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]))
+        : [];
+      return coordinates.length >= 2
+        ? [{ type: "Feature" as const, geometry: { type: "LineString" as const, coordinates }, properties: { id: t.id } }]
+        : [];
+    }),
+  };
+}
+
+/** Un accrochage éloigné rend l'itinéraire indicatif ; il ne doit pas piloter une modification en masse. */
+export const ACCROCHAGE_CORRIDOR_MAX_MODIFIABLE_M = 1_000;
+
+export function accrochagesCorridorSurs(resultat: Pick<CheminEntreVilles, "depart" | "arrivee">): boolean {
+  return resultat.depart.accrochageM <= ACCROCHAGE_CORRIDOR_MAX_MODIFIABLE_M
+    && resultat.arrivee.accrochageM <= ACCROCHAGE_CORRIDOR_MAX_MODIFIABLE_M;
+}
+
+/** Un grand détour peut signaler un trou ou un mauvais rattachement ; on garde la carte indicative et bloque l'écriture en masse. */
+export function corridorSecuritairePourModification(resultat: Pick<CheminEntreVilles, "depart" | "arrivee" | "longueurM" | "droiteM">): boolean {
+  return resultat.droiteM > 0
+    && resultat.longueurM <= resultat.droiteM * 2
+    && accrochagesCorridorSurs(resultat);
+}
+
 export interface LocaliteSurTrace {
   ville: Ville;
   distanceM: number;

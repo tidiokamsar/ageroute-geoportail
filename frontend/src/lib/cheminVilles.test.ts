@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { localitesSurTrace, type TronconDuChemin } from "./cheminVilles";
+import { ACCROCHAGE_CORRIDOR_MAX_MODIFIABLE_M, accrochagesCorridorSurs, corridorSecuritairePourModification, localitesSurTrace, tracesCheminGeoJson, type CheminEntreVilles, type TronconDuChemin } from "./cheminVilles";
 import type { Ville } from "./villes";
 
 const ville = (nom: string, lat: number, lon: number): Ville => ({
@@ -50,5 +50,39 @@ describe("localités ordonnées le long de la géométrie du chemin", () => {
       [ville("Test", 10, -13)],
     );
     expect(resultat).toEqual([]);
+  });
+});
+
+describe("géométrie et garde du corridor", () => {
+  it("n'exporte que les portions réellement parcourues et ignore les traces invalides", () => {
+    const g = tracesCheminGeoJson([
+      { id: "t1", trace: [[-14.6, 10.6], [-14.5, 10.5]] },
+      { id: "vide", trace: [] },
+      { id: "invalide", trace: [[Number.NaN, 10], [-14, 10]] },
+    ]);
+    expect(g.features).toEqual([{
+      type: "Feature",
+      geometry: { type: "LineString", coordinates: [[-14.6, 10.6], [-14.5, 10.5]] },
+      properties: { id: "t1" },
+    }]);
+  });
+
+  it("un accrochage à plus d'un kilomètre interdit l'édition en masse", () => {
+    const base = {
+      depart: { accrochageM: 900, tronconId: "a" },
+      arrivee: { accrochageM: 1_100, tronconId: "b" },
+    } as Pick<CheminEntreVilles, "depart" | "arrivee">;
+    expect(ACCROCHAGE_CORRIDOR_MAX_MODIFIABLE_M).toBe(1_000);
+    expect(accrochagesCorridorSurs(base)).toBe(false);
+    expect(accrochagesCorridorSurs({ ...base, arrivee: { ...base.arrivee, accrochageM: 1_000 } })).toBe(true);
+  });
+
+  it("un détour de plus du double de la distance directe interdit l'édition en masse", () => {
+    const base = {
+      depart: { accrochageM: 20, tronconId: "a" }, arrivee: { accrochageM: 30, tronconId: "b" },
+      droiteM: 10_000, longueurM: 20_001,
+    } as Pick<CheminEntreVilles, "depart" | "arrivee" | "longueurM" | "droiteM">;
+    expect(corridorSecuritairePourModification(base)).toBe(false);
+    expect(corridorSecuritairePourModification({ ...base, longueurM: 20_000 })).toBe(true);
   });
 });

@@ -24,11 +24,14 @@ describe("rangReferentiel", () => {
 
 describe("juger", () => {
   const base = { nbTroncons: 3, longueurGeoKm: 100, distanceKm: 100, rangsReferentiel: 4, lignesFichier: 4 };
-  it("exacte a 5 %, forte a 15 %, partielle a 35 %, a verifier au-dela", () => {
-    expect(juger({ ...base, longueurGeoKm: 104 }).correspondance).toBe("EXACTE");
-    expect(juger({ ...base, longueurGeoKm: 112 }).correspondance).toBe("FORTE");
+  it("une longueur proche ne prouve pas la position : partielle au mieux, a verifier au-dela de 35 %", () => {
+    expect(juger({ ...base, longueurGeoKm: 104 }).correspondance).toBe("PARTIELLE");
+    expect(juger({ ...base, longueurGeoKm: 112 }).correspondance).toBe("PARTIELLE");
     expect(juger({ ...base, longueurGeoKm: 70 }).correspondance).toBe("PARTIELLE");
     expect(juger({ ...base, longueurGeoKm: 40 }).correspondance).toBe("A_VERIFIER");
+  });
+  it("plafonne aussi la confiance car aucun controle spatial n'est fait", () => {
+    expect(juger({ ...base, longueurGeoKm: 100 }).confiance).toBe(0.5);
   });
   it("sans troncon : sans correspondance, confiance nulle", () => {
     expect(juger({ ...base, nbTroncons: 0, longueurGeoKm: 0 })).toMatchObject({ correspondance: "SANS_CORRESPONDANCE", confiance: 0 });
