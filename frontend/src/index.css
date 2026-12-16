@@ -191,6 +191,7 @@ aside :is(a[href], button, input, select, textarea, [role="button"], [tabindex]:
 .mode-route button:focus-visible {
   outline: 4px solid #000000;
   outline-offset: 2px;
+}
 
 /* Navigation clavier de la carte (components/carte/NavigationClavierCarte.tsx).
    Le controleur (un seul arret de Tab) est navy une fois focalise : son anneau est or, comme sur les surfaces navy.
