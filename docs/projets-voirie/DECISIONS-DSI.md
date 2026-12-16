@@ -108,3 +108,28 @@ Elle révise, **pour le seul rôle ADMIN**, les lignes suivantes, qui restent en
 
 Ce qui reste interdit même à l'ADMIN (règles impératives d'`AGENTS.md`, non levées par l'utilisateur) : écriture non auditée, suppression physique, changement de schéma hors migration versionnée, modification des données existantes par ce changement, données incohérentes (transition d'état impossible, version concurrente, valeur invalide, justification minimale). Détail et inventaire : `docs/securite/CONTROLE-ACCES.md` section 4.3 et `docs/reports/ADMIN-SUPER-UTILISATEUR-RAPPORT.md`.
 
+
+## Décisions prises le 16/12/2026 sur délégation
+
+Le DSI m'a délégué ces arbitrages par écrit le 16/12/2026 (« pour les décisions prends-les, je te fais confiance »). Même cadre que
+`docs/pilotage/DECISIONS-PRISES-SUR-DELEGATION.md` : la délégation porte sur la conduite du logiciel, pas sur une valeur, un texte ou
+une donnée qui relève de l'AGEROUTE ; chaque décision est réversible.
+
+| Question | Décision | Pourquoi |
+|---|---|---|
+| Section 1, décisions de l'architecte | **Toutes confirmées.** | Prudentes, déjà appliquées et testées ; aucune ne crée de donnée officielle. |
+| Référentiels et configuration : écriture ADMIN = approbation immédiate | **Confirmé** (pas de second ADMIN). | Petite équipe ; l'audit trace chaque écriture et la décision du 15/12 fait de l'ADMIN un super-utilisateur. |
+| Documents : le déposant ne valide pas sa pièce | **Confirmé pour les autres rôles** ; un ADMIN peut valider la sienne (décision ADMIN super-utilisateur du 15/12). | Cohérence avec la règle des quatre yeux et avec la décision du 15/12. |
+| Dérogation d'export pour un GESTIONNAIRE | **Oui, nominative, sans révocation** (usage unique, 24 h). | Déjà bornée par l'usage unique et la durée. |
+| Document `VALIDE` erroné | **Retrait ADMIN ou nouvelle version**, jamais de modification en place. | Garde l'historique. |
+| Corridor interrégional | **Sous la nation** (comptes nationaux seulement). | Pas de nouveau modèle de périmètre sans besoin avéré. |
+| `RESTREINT_PROJET` exportable sans dérogation | **Oui.** | Sinon les plans d'axes deviennent inexportables. |
+| Valeurs de protection des exports, tolérance LandXML (10 mm), spirales refusées, types de document obligatoires, archive non signée (manifeste SHA-256) | **Valeurs actuelles retenues.** | Valeurs de départ prudentes, réglables par administration. |
+| Pièce `VALIDE` exigée pour annoncer une fonction | **Non.** | Un jeu autorisé suffit ; évite de bloquer l'usage. |
+| Source de référence par réseau | **Toutes les sources autorisées comptent**, double compte signalé. | Aucune source n'est aujourd'hui désignée comme maîtresse. |
+| Codes de méthode d'acquisition en double | **Tous restent actifs** jusqu'à la revue par un ADMIN. | Désactiver est réversible et relève de l'administration courante. |
+| Kissidougou (36 axes contre 31), limites administratives officielles, précisions par méthode, hébergement et plafonds GDAL, règles et rattachements anciens à revoir | **Non tranchables par délégation** : ils attendent une donnée, une explication de l'entreprise ou un moyen d'exploitation. Valeurs provisoires conservées, étiquetées. | Aucune valeur inventée (V10, § A.5.11). |
+
+**Réglages de la collecte (lots G1 et D-C1).** Les valeurs par défaut des paramètres de collecte (`configuration_collecte`, historique
+en ajout seul) sont **retenues comme valeurs de production**. Le tronçon identifié en direct (lot G1) est en production depuis le
+02/12/2026. Rien n'est modifié dans le code par cette décision.

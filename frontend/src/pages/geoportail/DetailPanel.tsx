@@ -23,6 +23,7 @@ import type { EtatPatrimoine, StatutChantier, Ouvrage, PointNoir, Poste, Chantie
 import { formaterPk, formaterPlagePk } from "../../lib/pk";
 import { echapDansAutreDialogue } from "./echap";
 import { FormulaireOuvrage } from "./FormulaireOuvrage";
+import { FormulaireElementCarte } from "./FormulaireElementCarte";
 import { BlocDernierReleve } from "../../components/terrain/BlocDernierReleve";
 import { libelleTroncon } from "../../lib/libelleTroncon";
 import { PastilleConstate } from "../../components/terrain/commun";
@@ -390,6 +391,10 @@ export function DetailPanel({
   // Modification d'un ouvrage depuis sa fiche (formulaire complet, 15/12/2026). Revient a la lecture quand l'ouvrage change.
   const [editionOuvrage, setEditionOuvrage] = useState(false);
   useEffect(() => { setEditionOuvrage(false); }, [feature.kind === "ouvrage" ? feature.data.id : null]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Postes et points noirs : formulaire de modification (le bouton « Modifier » n'etait relie a rien, 16/12/2026).
+  const [editionSimple, setEditionSimple] = useState(false);
+  const idSimple = feature.kind === "poste" || feature.kind === "pointNoir" ? feature.data.id : null;
+  useEffect(() => { setEditionSimple(false); }, [idSimple]);
 
   async function saveTronconEtat() {
     if (feature.kind !== "troncon" || !etatDraft) return;
@@ -1267,8 +1272,11 @@ export function DetailPanel({
         {!isEditing && feature.kind === "ouvrage" && (editionOuvrage
           ? <FormulaireOuvrage id={feature.data.id} onTermine={() => setEditionOuvrage(false)} />
           : renderOuvrageContent())}
+        {editionSimple && (feature.kind === "poste" || feature.kind === "pointNoir") && (
+          <FormulaireElementCarte genre={feature.kind} id={feature.data.id} onTermine={() => setEditionSimple(false)} />
+        )}
 
-        {feature.kind === "pointNoir" && (
+        {!editionSimple && feature.kind === "pointNoir" && (
           <div>
             <SectionTitle icon={<ShieldAlert className="h-3.5 w-3.5" />} title="Point noir" />
             <InfoRow label="Description" value={feature.data.description} />
@@ -1290,7 +1298,7 @@ export function DetailPanel({
           </div>
         )}
 
-        {feature.kind === "poste" && (
+        {!editionSimple && feature.kind === "poste" && (
           <div>
             <SectionTitle icon={<Building2 className="h-3.5 w-3.5" />} title="Poste" />
             <InfoRow label="Nom" value={feature.data.nom} />
@@ -1373,8 +1381,8 @@ export function DetailPanel({
                 <MapPin className="h-3 w-3" /> Déplacer
               </button>
             )}
-            {canEdit && feature.kind !== "chantier" && feature.kind !== "troncon" && feature.kind !== "ouvrage" && (
-              <button className="flex items-center gap-1.5 text-xs text-navy border border-navy/20 rounded-lg px-3 py-1.5 hover:bg-navy/5">
+            {canEdit && (feature.kind === "poste" || feature.kind === "pointNoir") && !editionSimple && (
+              <button onClick={() => setEditionSimple(true)} className="flex items-center gap-1.5 text-xs text-navy border border-navy/20 rounded-lg px-3 py-1.5 hover:bg-navy/5">
                 <Pencil className="h-3 w-3" /> Modifier
               </button>
             )}

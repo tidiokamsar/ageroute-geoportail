@@ -24,7 +24,7 @@ export const STYLE_SITUATION: Record<Situation, { libelle: string; couleur: stri
   ACHEVE_CONFIRME: { libelle: "Achevé et confirmé", couleur: "#2b9348" },
   SITUATION_PARTICULIERE: { libelle: "Situation particulière", couleur: "#e9c46a", tirets: "6 4" },
   A_VERIFIER: { libelle: "À vérifier", couleur: "#e9c46a", tirets: "2 4" },
-  SANS_INFORMATION: { libelle: "Aucuns travaux signalés", couleur: "#9aa0a6" },
+  SANS_INFORMATION: { libelle: "Pas de travaux signalés", couleur: "#9aa0a6" },
 };
 
 export const LIBELLE_CORRESPONDANCE: Record<Correspondance, string> = {
