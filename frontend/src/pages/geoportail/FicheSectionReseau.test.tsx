@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { SectionReseau } from "../../lib/reseauNational";
@@ -66,7 +66,7 @@ describe("Fiche d'une section", () => {
     await u.type(screen.getByLabelText("Observation"), "Constat du 15/12");
     await u.click(screen.getByRole("button", { name: "Enregistrer" }));
     expect(h.modifications).toEqual([{ id: "s-1", situation: "RECONSTRUCTION_EN_COURS", mention: "Reprise de la chaussée", situationMotif: "Mention « en cours »Constat du 15/12" }]);
-    expect(await screen.findByText("Reconstruction en cours")).toBeInTheDocument();
+    expect((await screen.findAllByText("Reconstruction en cours")).length).toBeGreaterThan(0);
     h.role = "LECTEUR";
   });
 
@@ -83,15 +83,18 @@ describe("Fiche d'une section", () => {
 
   it("un rapprochement partiel est signalé comme tracé incertain ; une correspondance exacte ne l'est pas", () => {
     const { unmount } = render(<FicheSectionReseau section={{ ...base, correspondance: "PARTIELLE" }} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /Tronçons/ }));
     const corr = screen.getByRole("region", { name: "Correspondance avec les tronçons" });
     expect(within(corr).getByRole("note")).toHaveTextContent(/Rapprochement partielle : le tracé affiché peut ne pas correspondre/);
     unmount();
     render(<FicheSectionReseau section={base} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /Tronçons/ }));
     expect(within(screen.getByRole("region", { name: "Correspondance avec les tronçons" })).queryByRole("note")).toBeNull();
   });
 
   it("les tronçons sont nommés par leur code quand la page le connaît", () => {
     render(<FicheSectionReseau section={base} onClose={vi.fn()} libelleTroncon={(id) => (id === "t-1" ? "GN N0001 0-0003" : undefined)} />);
+    fireEvent.click(screen.getByRole("button", { name: /Tronçons/ }));
     expect(screen.getByText("GN N0001 0-0003, t-2")).toBeInTheDocument();
   });
 

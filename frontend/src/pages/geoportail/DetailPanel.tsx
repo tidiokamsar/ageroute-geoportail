@@ -82,7 +82,7 @@ function exportGeoJSON(data: TronconGeoFeature) {
 
 // ── Sub-components ────────────────────────────────────────────────────────────
 
-function InfoRow({ label, value, mono }: { label: string; value: React.ReactNode; mono?: boolean }) {
+export function InfoRow({ label, value, mono }: { label: string; value: React.ReactNode; mono?: boolean }) {
   if (value == null || value === "" || value === "—") return null;
   return (
     <div className="flex items-start justify-between gap-3 py-2 border-b border-gray-50 last:border-0">
@@ -92,7 +92,7 @@ function InfoRow({ label, value, mono }: { label: string; value: React.ReactNode
   );
 }
 
-function SectionTitle({ icon, title }: { icon: React.ReactNode; title: string }) {
+export function SectionTitle({ icon, title }: { icon: React.ReactNode; title: string }) {
   return (
     <div className="flex items-center gap-2 mb-3 mt-4 first:mt-0">
       <span className="text-navy">{icon}</span>
@@ -232,7 +232,7 @@ const OUVRAGE_TABS: { key: OuvrageTab; icon: React.ReactNode; label: string }[] 
   { key: "historique", icon: <History className="h-3.5 w-3.5" />, label: "Historique" },
 ];
 
-function TabBar<T extends string>({ tabs, active, onChange }: {
+export function TabBar<T extends string>({ tabs, active, onChange }: {
   tabs: { key: T; icon: React.ReactNode; label: string }[];
   active: T;
   onChange: (t: T) => void;
