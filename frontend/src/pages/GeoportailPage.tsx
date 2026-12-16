@@ -245,7 +245,7 @@ export function GeoportailPage() {
   // corridor entre les deux. Seuls ces troncons restent affiches.
   const [villeFiltre, setVilleFiltre] = useState<FiltreVille | null>(null);
   const [etatFilter, setEtatFilter] = useState(params.get("etat") ?? "");
-  const [basemap, setBasemap] = useState<BasemapKey>((params.get("bg") as BasemapKey) || "clair");
+  const [basemap, setBasemap] = useState<BasemapKey>(((params.get("bg") as BasemapKey) in BASEMAPS ? (params.get("bg") as BasemapKey) : null) || "osm");
   const [search, setSearch] = useState("");
   const [flyTarget, setFlyTarget] = useState<[number, number] | null>(null);
   const [selectedFeature, setSelectedFeature] = useState<SelectedFeature | null>(null);
