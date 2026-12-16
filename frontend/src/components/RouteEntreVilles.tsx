@@ -1,13 +1,16 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, Route as RouteIcon } from "lucide-react";
 import { RechercheVille } from "./RechercheVille";
 import { ChangerEtatCorridor } from "./ChangerEtatCorridor";
 import { EtatBadge } from "./ui/Badge";
 import { canWrite, useAuth } from "../lib/auth";
-import { chargerChemin, cleChemin, RefusCheminVilles } from "../lib/cheminVilles";
+import { chargerChemin, cleChemin, localitesSurTrace, RefusCheminVilles } from "../lib/cheminVilles";
 import { libelleKm } from "../lib/releve";
-import type { FiltreVille } from "../lib/villes";
+import { rattachementVille, type FiltreVille } from "../lib/villes";
+import { useCatalogueVilles } from "../hooks/useCatalogueVilles";
+import { CarteChemin } from "./CarteChemin";
+import { AttributionLocalites } from "./AttributionLocalites";
 import type { EtatPatrimoine } from "../types";
 
 /**
@@ -37,6 +40,11 @@ export function RouteEntreVilles() {
   const erreur = chemin.error instanceof RefusCheminVilles ? chemin.error : null;
   const donnees = chemin.data;
   const nbPartiels = donnees?.troncons.filter((t) => t.partiel).length ?? 0;
+  const geometrieDisponible = Boolean(donnees?.troncons.some((t) => Array.isArray(t.trace) && t.trace.length > 1));
+  const { localites, manifeste } = useCatalogueVilles(geometrieDisponible);
+  const localitesTrace = useMemo(() => donnees && a && b && geometrieDisponible
+    ? localitesSurTrace(donnees.troncons, localites, 2_000, { depart: a, arrivee: b })
+    : [], [donnees, a, b, geometrieDisponible, localites]);
 
   return (
     <section aria-labelledby="route-villes" className="mb-4 rounded-lg border border-gray-200 bg-white">
@@ -80,6 +88,30 @@ export function RouteEntreVilles() {
                 <strong>{a.nom} ↔ {b.nom}</strong> : {donnees.troncons.length} tronçon(s), {libelleKm(donnees.longueurM)} par le réseau
                 ({libelleKm(donnees.droiteM)} à vol d'oiseau).
               </p>
+              {geometrieDisponible && (
+                <div className="space-y-2">
+                  <CarteChemin chemin={donnees} localites={localitesTrace} nomDepart={a.nom} nomArrivee={b.nom} />
+                  <section aria-labelledby="localites-trace">
+                    <h3 id="localites-trace" className="text-sm font-semibold text-navy">
+                      Localités recensées dans l’ordre du tracé ({localitesTrace.length})
+                    </h3>
+                    {localitesTrace.length > 0 ? (
+                      <ol className="mt-1 max-h-72 space-y-1 overflow-y-auto rounded border border-gray-100 p-2 text-xs">
+                        {localitesTrace.map((item, index) => (
+                          <li key={item.ville.id ?? item.ville.nom + item.ville.lat + item.ville.lon} className="flex flex-wrap items-baseline gap-x-2 border-b border-gray-50 py-1 last:border-0">
+                            <span className="w-6 shrink-0 tabular-nums text-gray-500">{index + 1}.</span>
+                            <strong>{item.ville.nom}</strong>
+                            <span className="text-gray-600">{item.depart ? "Départ" : item.arrivee ? "Arrivée" : item.ville.niveau + " · " + rattachementVille(item.ville)}</span>
+                            <span className="ml-auto text-gray-500">km {libelleKm(item.chainageM)} · {Math.round(item.distanceM / 100) / 10} km du tracé</span>
+                          </li>
+                        ))}
+                      </ol>
+                    ) : <p className="text-xs text-gray-600">Aucune localité OSM recensée à proximité de ce tracé.</p>}
+                    <p className="mt-1 text-[10px] text-gray-500">Les localités intermédiaires sont celles situées à moins de 2 km des géométries routières disponibles. Les points manquants dans OSM et les trous du référentiel routier ne sont pas inventés.</p>
+                    <AttributionLocalites manifeste={manifeste} className="mt-1" />
+                  </section>
+                </div>
+              )}              {!geometrieDisponible && <CarteChemin chemin={donnees} localites={[]} nomDepart={a.nom} nomArrivee={b.nom} />}
               {donnees.avertissements.map((w) => (
                 <p key={w} role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950">{w}</p>
               ))}
@@ -126,6 +158,7 @@ export function RouteEntreVilles() {
                 <ChangerEtatCorridor
                   ids={donnees.troncons.map((t) => t.id)}
                   libelle={`${a.nom} ↔ ${b.nom}`}
+                  etatsActuels={donnees.troncons.map((t) => t.etat)}
                   onApplique={() => { void qc.invalidateQueries(); }}
                 />
               )}

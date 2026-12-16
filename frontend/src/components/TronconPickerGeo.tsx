@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Compass, Loader2, MapPin, Search } from "lucide-react";
 import { api } from "../lib/api";
-import { chercherVilles, type Ville } from "../lib/villes";
+import { chercherVilles, libelleVille, type Ville } from "../lib/villes";
+import { useCatalogueVilles } from "../hooks/useCatalogueVilles";
+import { AttributionLocalites } from "./AttributionLocalites";
 
 /**
  * TronconPickerGeo — trouver un tronçon SANS connaître son code.
@@ -38,6 +40,7 @@ export function TronconPickerGeo({
 }: {
   onChoisir: (t: TronconTrouve) => void;
 }) {
+  const { localites, manifeste } = useCatalogueVilles();
   const [texte, setTexte] = useState("");
   const [mode, setMode] = useState<Mode | null>(null);
   const [gps, setGps] = useState<{ lat: number; lon: number } | null>(null);
@@ -48,8 +51,8 @@ export function TronconPickerGeo({
   const [villesOuvert, setVillesOuvert] = useState(false);
 
   const villes = useMemo(
-    () => (saisieVille.trim() ? chercherVilles(saisieVille) : []),
-    [saisieVille],
+    () => (saisieVille.trim() ? chercherVilles(saisieVille, 8, localites) : []),
+    [localites, saisieVille],
   );
 
   function demanderGps() {
@@ -147,7 +150,7 @@ export function TronconPickerGeo({
                     className="flex w-full items-center justify-between px-3 py-2.5 text-sm hover:bg-navy/5"
                   >
                     <span className="font-medium text-navy">{v.nom}</span>
-                    <span className="text-xs text-gray-500">{v.region}</span>
+                    <span className="text-right text-xs text-gray-500">{libelleVille(v)}</span>
                   </button>
                 </li>
               ))}
@@ -200,6 +203,7 @@ export function TronconPickerGeo({
           ))}
         </ul>
       )}
+      <AttributionLocalites manifeste={manifeste} />
     </div>
   );
 }

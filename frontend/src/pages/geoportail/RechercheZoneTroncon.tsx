@@ -2,7 +2,9 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Loader2, MapPin, Route, Search } from "lucide-react";
 import { api } from "../../lib/api";
 import { messageErreur } from "../../lib/exploitation";
-import { chercherVilles, type Ville } from "../../lib/villes";
+import { chercherVilles, libelleVille, type Ville } from "../../lib/villes";
+import { useCatalogueVilles } from "../../hooks/useCatalogueVilles";
+import { AttributionLocalites } from "../../components/AttributionLocalites";
 import { libelleTroncon } from "../../lib/libelleTroncon";
 import { bboxAutour, bboxDeGeometrieTexte, DELAI_EMPRISE_MS, type Bbox } from "../../lib/teledetectionCarte";
 import type { TronconGeoFeature } from "./types";
@@ -39,6 +41,7 @@ type ResultatTroncon = { genre: "troncon"; cle: string; troncon: TronconTrouve }
 type Resultat = ResultatZone | ResultatTroncon;
 
 export function RechercheZoneTroncon({ onCentrer, className }: { onCentrer: (bbox: Bbox, libelle: string) => void; className?: string }) {
+  const { localites, manifeste } = useCatalogueVilles();
   const id = useId();
   const racine = useRef<HTMLDivElement>(null);
   const [texte, setTexte] = useState("");
@@ -50,7 +53,7 @@ export function RechercheZoneTroncon({ onCentrer, className }: { onCentrer: (bbo
   const [message, setMessage] = useState<{ type: "info" | "erreur"; texte: string } | null>(null);
 
   const saisie = texte.trim();
-  const zones = useMemo(() => chercherVilles(saisie), [saisie]);
+  const zones = useMemo(() => chercherVilles(saisie, 8, localites), [localites, saisie]);
 
   // Tronçons : interrogés après 300 ms de pause, à partir de trois caractères (comme la recherche du géoportail).
   useEffect(() => {
@@ -151,7 +154,7 @@ export function RechercheZoneTroncon({ onCentrer, className }: { onCentrer: (bbo
                       {r.genre === "zone" ? r.ville.nom : libelleTroncon(r.troncon.code, r.troncon.nom)}
                     </span>
                     <span className="shrink-0 text-xs text-gray-700">
-                      {r.genre === "zone" ? `Zone, région de ${r.ville.region}` : `Tronçon, ${r.troncon.region}`}
+                      {r.genre === "zone" ? libelleVille(r.ville) : `Tronçon, ${r.troncon.region}`}
                     </span>
                   </button>
                 </li>
@@ -172,6 +175,7 @@ export function RechercheZoneTroncon({ onCentrer, className }: { onCentrer: (bbo
           {message.texte}
         </p>
       )}
+      <AttributionLocalites manifeste={manifeste} />
     </div>
   );
 }

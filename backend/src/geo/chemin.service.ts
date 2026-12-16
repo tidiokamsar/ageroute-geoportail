@@ -63,6 +63,8 @@ export interface TronconDuChemin {
   partiel: boolean;
   /** `+` : dans le sens de l'abscisse, `-` : a l'envers. */
   sens: "+" | "-";
+  /** Géométrie réellement parcourue, ordre GeoJSON [longitude, latitude]. */
+  trace: [number, number][];
 }
 
 export interface ResultatChemin {
@@ -80,6 +82,61 @@ function emprise(a: Point, b: Point, marge: number): Emprise {
     ouest: Math.min(a.lon, b.lon) - marge, est: Math.max(a.lon, b.lon) + marge,
     sud: Math.min(a.lat, b.lat) - marge, nord: Math.max(a.lat, b.lat) + marge,
   };
+}
+
+/** Coupe une LineString entre deux abscisses réseau, en conservant son sens de parcours. */
+export function couperTrace(
+  coordonnees: readonly [number, number][],
+  longueurReseauM: number,
+  deM: number,
+  aM: number,
+): [number, number][] {
+  if (coordonnees.length < 2 || !(longueurReseauM > 0)) return [];
+
+  const cumul: number[] = [0];
+  for (let i = 1; i < coordonnees.length; i++) {
+    cumul.push(cumul[i - 1] + distanceCoordonneesM(coordonnees[i - 1], coordonnees[i]));
+  }
+  const totalM = cumul[cumul.length - 1];
+  if (!(totalM > 0)) return [];
+
+  // Le graphe mesure l'abscisse en geography; la LineString est reprise en WGS84. La
+  // normalisation par sa longueur mesurée garde les positions partielles alignées avec
+  // les accrochages tout en interpolant entre ses sommets d'origine.
+  const position = (m: number) => Math.max(0, Math.min(totalM, (m / longueurReseauM) * totalM));
+  const debut = position(Math.min(deM, aM));
+  const fin = position(Math.max(deM, aM));
+  const points: [number, number][] = [pointSurTrace(coordonnees, cumul, debut)];
+
+  for (let i = 1; i < coordonnees.length - 1; i++) {
+    if (cumul[i] > debut + 0.01 && cumul[i] < fin - 0.01) points.push([...coordonnees[i]]);
+  }
+
+  points.push(pointSurTrace(coordonnees, cumul, fin));
+  if (deM > aM) points.reverse();
+  return points;
+}
+
+function pointSurTrace(
+  coordonnees: readonly [number, number][],
+  cumul: readonly number[],
+  abscisseM: number,
+): [number, number] {
+  if (abscisseM <= 0) return [...coordonnees[0]];
+  const dernier = coordonnees.length - 1;
+  if (abscisseM >= cumul[dernier]) return [...coordonnees[dernier]];
+  for (let i = 1; i < coordonnees.length; i++) {
+    if (abscisseM > cumul[i]) continue;
+    const longueur = cumul[i] - cumul[i - 1];
+    const ratio = longueur > 0 ? (abscisseM - cumul[i - 1]) / longueur : 0;
+    const a = coordonnees[i - 1], b = coordonnees[i];
+    return [a[0] + (b[0] - a[0]) * ratio, a[1] + (b[1] - a[1]) * ratio];
+  }
+  return [...coordonnees[dernier]];
+}
+
+function distanceCoordonneesM(a: readonly [number, number], b: readonly [number, number]): number {
+  return haversine({ lat: a[1], lon: a[0] }, { lat: b[1], lon: b[0] });
 }
 
 export async function cheminEntrePoints(
@@ -131,9 +188,12 @@ export async function cheminEntrePoints(
       const l = parId.get(s.tronconId)!;
       const longueurM = Number(l.longueurM);
       const parcourM = Math.abs(s.aM - s.deM);
+      const traceChargee = charge.traces.get(s.tronconId);
+      if (!traceChargee) throw new Error(`Le tracé du tronçon ${s.tronconId} est absent du graphe chargé.`);
       return {
         ordre: i + 1, id: l.id, code: l.code, nom: l.nom, classe: l.classe, etat: l.etat, region: l.region,
         longueurM, parcourM, partiel: parcourM < longueurM - 1, sens: s.aM >= s.deM ? "+" : "-",
+        trace: couperTrace(traceChargee.coordonnees, traceChargee.longueurM, s.deM, s.aM),
       };
     });
     const avertissements: string[] = [];
