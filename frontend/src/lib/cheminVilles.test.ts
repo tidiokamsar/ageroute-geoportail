@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACCROCHAGE_CORRIDOR_MAX_MODIFIABLE_M, accrochagesCorridorSurs, corridorSecuritairePourModification, localitesSurTrace, tracesCheminGeoJson, tronconsUniquesDuChemin, type CheminEntreVilles, type TronconDuChemin } from "./cheminVilles";
+import { ACCROCHAGE_CORRIDOR_MAX_MODIFIABLE_M, accrochagesCorridorSurs, cleChemin, corridorSecuritairePourModification, localitesSurTrace, tracesCheminGeoJson, tronconsUniquesDuChemin, type CheminEntreVilles, type TronconDuChemin } from "./cheminVilles";
 import type { Ville } from "./villes";
 
 const ville = (nom: string, lat: number, lon: number): Ville => ({
@@ -9,6 +9,12 @@ const ville = (nom: string, lat: number, lon: number): Ville => ({
 function troncon(trace: [number, number][]): Pick<TronconDuChemin, "trace" | "parcourM"> {
   return { trace, parcourM: 11_000 };
 }
+
+it("distingue deux localités homonymes dans le cache des itinéraires", () => {
+  const fria = ville("Fria", 10.36, -13.58);
+  expect(cleChemin(ville("Tanéné", 10.08, -13.69), fria))
+    .not.toEqual(cleChemin(ville("Tanéné", 10.87, -14.35), fria));
+});
 
 describe("localités ordonnées le long de la géométrie du chemin", () => {
   it("suit les tronçons dans l'ordre et ne crée pas de liaison à travers un trou", () => {

@@ -129,7 +129,7 @@ export function RechercheVille({
         )}
       </div>
       <p className="mt-1 text-[10px] leading-snug text-gray-500">
-        Choisissez deux localités pour suivre le plus court chemin disponible dans le référentiel routier.
+        Choisissez deux localités. Le calcul privilégie les routes nationales et évite les coupures publiées par AGEROUTE.
       </p>
       <AttributionLocalites manifeste={manifeste} className="mt-1" />
     </div>

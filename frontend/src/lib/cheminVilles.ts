@@ -19,6 +19,7 @@ export interface TronconDuChemin {
   partiel: boolean;
   sens: "+" | "-";
   trace: [number, number][];
+  traceEntiere?: [number, number][];
 }
 
 export interface CheminEntreVilles {
@@ -49,7 +50,7 @@ export async function chargerChemin(a: Ville, b: Ville): Promise<CheminEntreVill
   }
 }
 
-export const cleChemin = (a: Ville, b: Ville) => ["chemin-villes", a.nom, b.nom] as const;
+export const cleChemin = (a: Ville, b: Ville) => ["chemin-villes", a.lat, a.lon, b.lat, b.lon] as const;
 
 /** GeoJSON du trajet réellement parcouru, et non des tronçons entiers touchés par le trajet. */
 export function tracesCheminGeoJson(

@@ -74,6 +74,31 @@ describe("cheminEntre", () => {
     expect(c).toMatchObject({ refus: "AUCUN_CHEMIN" });
   });
 
+  it("préfère un axe classé continu à un raccourci local et conserve la longueur réelle", () => {
+    const versNord = troncon("rn-a", [10_000, 0], [17_500, 8_000]);
+    const retour = troncon("rn-b", [17_500, 8_000], [25_000, 0]);
+    const g = construireGraphe([t1, t2, t3, versNord, retour], 5);
+    const depart = { tronconId: "t1", abscisseM: 9_000 };
+    const arrivee = { tronconId: "t3", abscisseM: 1_000 };
+    const facteurParTroncon = new Map([["t2", 4]]);
+    const prefere = cheminEntre(g, depart, arrivee, { distanceMaxM: 25_000, facteurParTroncon });
+    if ("refus" in prefere) throw new Error(prefere.motif);
+    expect(prefere.segments.map((s) => s.tronconId)).toEqual(["t1", "rn-a", "rn-b", "t3"]);
+    expect(prefere.longueurM).toBeCloseTo(2_000 + versNord.longueurM + retour.longueurM);
+
+    const parDistance = cheminEntre(g, depart, arrivee, { distanceMaxM: 20_000, facteurParTroncon });
+    expect(parDistance).toMatchObject({
+      longueurM: 17_000,
+      segments: [{ tronconId: "t1" }, { tronconId: "t2" }, { tronconId: "t3" }],
+    });
+  });
+
+  it("applique aussi la limite aux deux points sur un même tronçon", () => {
+    const g = construireGraphe([t1], 5);
+    expect(cheminEntre(g, { tronconId: "t1", abscisseM: 0 }, { tronconId: "t1", abscisseM: 5_000 }, { distanceMaxM: 4_000 }))
+      .toMatchObject({ refus: "AUCUN_CHEMIN" });
+  });
+
   it("la borne de longueur est respectee : au-dela, aucun chemin plutot qu'un trajet trop long", () => {
     const g = construireGraphe([t1, t2, t3], 5);
     const c = cheminEntre(g, { tronconId: "t1", abscisseM: 0 }, { tronconId: "t3", abscisseM: 15_000 }, { distanceMaxM: 20_000 });
