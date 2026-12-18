@@ -138,7 +138,10 @@ export function chercherVilles(q: string, limite = 8, catalogue: readonly Ville[
     }
     if (Number.isFinite(score)) notes.push({ v, score });
   }
-  notes.sort((a, b) => a.score - b.score || a.v.nom.localeCompare(b.v.nom, "fr") || rattachementVille(a.v).localeCompare(rattachementVille(b.v), "fr"));
+  const priorite = (v: Ville) => normaliser(v.niveau).includes("prefecture") ? 0
+    : normaliser(v.niveau).includes("ville") ? 1 : 2;
+  notes.sort((a, b) => a.score - b.score || priorite(a.v) - priorite(b.v)
+    || a.v.nom.localeCompare(b.v.nom, "fr") || rattachementVille(a.v).localeCompare(rattachementVille(b.v), "fr"));
   const resultats: Ville[] = [];
   const dejaVues = new Set<string>();
   for (const note of notes) {

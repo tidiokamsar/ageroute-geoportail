@@ -27,6 +27,12 @@ describe("recherche par ville (P4)", () => {
     expect(chercherVilles("k")).toHaveLength(0); // trop court
   });
 
+  it("place le chef-lieu avant un homonyme OSM exact", () => {
+    const chefLieu = VILLES.find((v) => v.nom === "Nzérékoré")!;
+    const homonyme = { ...chefLieu, id: "osm:autre", lat: 8.39, niveau: "Localité (OSM)", region: "" };
+    expect(chercherVilles("Nzérékoré", 8, [homonyme, chefLieu])[0]).toBe(chefLieu);
+  });
+
   it("une ville : le tronçon qui la touche passe, le tronçon lointain non", () => {
     const kankan = VILLES.find((v) => v.nom === "Kankan")!;
     expect(tronconDansFiltre(GEOM_KANKAN_SIGUIRI, { a: kankan })).toBe(true);
