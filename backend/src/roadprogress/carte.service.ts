@@ -5,17 +5,22 @@ import {
   LIBELLES_METHODE, LIBELLES_SANS_GEOMETRIE, type FiltreActivites, type ResumeEtats,
 } from "./carte.regles";
 
+
 /**
- * Lectures de la carte RoadProgress (Lot 2, docs/roadprogress/CONTRAT-LOT-02.md). LECTURE SEULE : aucune ecriture, aucune copie.
+ * Lectures de la carte RoadProgress (Lot 2, docs/roadprogress/CONTRAT-LOT-02.md ; Lot 1 unification :
+ * docs/roadprogress/CONTRAT-LOT-01.md pour les couches de reference et les filtres de categorie). LECTURE SEULE :
+ * aucune ecriture, aucune copie.
  *
  * LA GEOMETRIE D'UNE SECTION EST DERIVEE A LA LECTURE (contrat 3.1), jamais stockee : portion, intervalle en metres le long du
  * trace (fraction = metres / longueur geodesique, la convention de `reseau/portions.service.ts` et de `sections.service.ajouter`),
  * ou troncon entier. Un trace absent ou invalide ne produit AUCUNE geometrie : la section reste listee, avec son motif.
  *
  * AUCUN CHAMP FINANCIER : les SELECT ci-dessous nomment leurs colonnes une a une ; entreprise, bailleur, montant, numero de
- * contrat et observations libres n'y figurent pas (teste sur le SQL envoye).
+ * contrat, `coutRehabEstime` et observations libres n'y figurent pas (teste sur le SQL envoye).
  *
  * `regions` : null = compte national ; sinon les regions visibles (perimetre recalcule par l'appelant a chaque requete).
+ * Les couches de reference (referentielCarte, ouvragesReferentiel) appliquent le MEME perimetre, sur la region du troncon
+ * ou de l'ouvrage.
  */
 
 /**
@@ -40,6 +45,11 @@ function perimetreChantier(regions: readonly number[] | null, alias = "c"): Pris
   return Prisma.sql`AND ${Prisma.raw(`${alias}."regionId"`)} IN (${Prisma.join([...regions])})`;
 }
 
+/** Meme regle de perimetre, sur une table qui porte sa region (troncons, ouvrages). */
+function perimetreRegional(regions: readonly number[] | null, alias: string): Prisma.Sql {
+  return perimetreChantier(regions, alias);
+}
+
 /** Condition SQL « au moins une activite du chantier `c` repond au filtre » (meme regle de periode que `chevauchement`). */
 function existeActivite(f: FiltreActivites): Prisma.Sql {
   const conds: Prisma.Sql[] = [Prisma.sql`a."chantierId" = c.id`, Prisma.sql`a."deletedAt" IS NULL`];
@@ -56,9 +66,35 @@ export interface OptionsCarteProjets {
   regions: readonly number[] | null;
   regionId?: number;
   statuts?: readonly string[];
+  /** Categories de reseau touchees (RP-F-002) : le chantier porte le troncon principal ou une section en vigueur sur un troncon de cette classe. */
+  classes?: readonly string[];
+  /** Troncon designe (RP-F-002) : troncon principal du chantier OU troncon d'une de ses sections en vigueur. */
+  tronconId?: string;
   filtre: FiltreActivites;
   zoom?: number;
   limite?: number;
+}
+
+/**
+ * Condition « le chantier touche un troncon qui satisfait ces conditions » : son TRONCON PRINCIPAL, ou le troncon d'une de
+ * ses sections en vigueur. C'est exactement la regle deja servie pour les ouvrages d'un projet (`METHODE_OUVRAGES`) : elle est
+ * documentee avec la reponse, elle n'est pas une emprise. Un troncon archive (`deletedAt`) n'est jamais un rattachement.
+ */
+function toucheTroncon(classes: readonly string[] | undefined, tronconId: string | undefined): Prisma.Sql {
+  if (!classes?.length && !tronconId) return Prisma.empty;
+  const conditions = (alias: Prisma.Sql, colonne: Prisma.Sql): Prisma.Sql[] => {
+    const conds: Prisma.Sql[] = [];
+    if (classes?.length) conds.push(Prisma.sql`${colonne}::text IN (${Prisma.join([...classes])})`);
+    if (tronconId) conds.push(Prisma.sql`${alias} = ${tronconId}`);
+    return conds;
+  };
+  const principal = conditions(Prisma.sql`t3.id`, Prisma.sql`t3.classe`);
+  const sections = conditions(Prisma.sql`t4.id`, Prisma.sql`t4.classe`);
+  return Prisma.sql`AND (
+    EXISTS (SELECT 1 FROM troncons t3 WHERE t3.id = c."tronconId" AND t3."deletedAt" IS NULL AND ${Prisma.join(principal, " AND ")})
+    OR EXISTS (
+      SELECT 1 FROM chantier_sections s3 JOIN troncons t4 ON t4.id = s3."tronconId"
+       WHERE s3."chantierId" = c.id AND s3."retireLe" IS NULL AND t4."deletedAt" IS NULL AND ${Prisma.join(sections, " AND ")}))`;
 }
 
 export interface ProjetCarte {
@@ -84,6 +120,7 @@ export async function carteProjets(o: OptionsCarteProjets) {
   const where = Prisma.sql`c."deletedAt" IS NULL ${perimetreChantier(o.regions)}
     ${o.regionId ? Prisma.sql`AND c."regionId" = ${o.regionId}` : Prisma.empty}
     ${o.statuts?.length ? Prisma.sql`AND c.statut::text IN (${Prisma.join([...o.statuts])})` : Prisma.empty}
+    ${toucheTroncon(o.classes, o.tronconId)}
     ${filtreActivite}`;
 
   const lignes = await prisma.$queryRaw<
@@ -378,3 +415,165 @@ export async function catalogueActivites() {
     take: 200,
   });
 }
+
+// ============================ COUCHES DE REFERENCE (Lot 1 : unification, cahier 5.3) ============================
+
+/**
+ * Les couches du REFERENTIEL, distinctes de la carte des travaux : le reseau routier (troncons par classe RN, RR, RU...)
+ * et les ouvrages du patrimoine. Elles lisent LES TABLES DE LEUR MODULE SOURCE, avec la regle de lecture de ce module
+ * (lecture du patrimoine ouverte a tout compte connecte, decision documentee dans `inventaire-acces.test.ts`,
+ * entree `GET /api/(troncons|ouvrages|...)`) -- et le PERIMETRE TERRITORIAL en plus, plus strict que cette lecture
+ * ouverte : un compte regional ne recoit que les troncons et ouvrages de ses regions.
+ *
+ * RP-F-005 : chaque couche porte sa provenance et sa date de reference, CALCULEE DANS LE PERIMETRE FILTRE (max de
+ * `updatedAt`) -- jamais une date inventee. Un objet portant `sourceType`/`sourceDetectedAt` les transporte tels quels.
+ * AUCUN CHAMP FINANCIER : `coutRehabEstime` et `observations` des troncons ne sont PAS lus, comme partout dans ce service.
+ */
+
+export const PROVENANCE_REFERENTIEL =
+  "Référentiel routier (module Tronçons) : lecture du patrimoine ouverte aux comptes connectés, périmètre régional appliqué.";
+export const PROVENANCE_OUVRAGES =
+  "Référentiel des ouvrages : lecture du patrimoine ouverte aux comptes connectés, périmètre régional appliqué.";
+
+export interface OptionsReferentiel {
+  regions: readonly number[] | null;
+  classes?: readonly string[];
+  prefecture?: string;
+  zoom?: number;
+  limite?: number;
+}
+
+export interface TronconCarte {
+  id: string;
+  code: string;
+  nom: string;
+  classe: string;
+  regionId: number;
+  region: string | null;
+  prefecture: string | null;
+  longueurKm: number;
+  sourceType: string | null;
+  sourceDetectedAt: Date | null;
+  geometrie: unknown | null;
+}
+
+interface FiltreReferentiel { where: Prisma.Sql; whereAvecTrace: Prisma.Sql }
+
+function filtreReferentiel(o: OptionsReferentiel, avecTrace: boolean): FiltreReferentiel {
+  const base = Prisma.sql`t."deletedAt" IS NULL ${perimetreRegional(o.regions, "t")}
+    ${o.classes?.length ? Prisma.sql`AND t.classe::text IN (${Prisma.join([...o.classes])})` : Prisma.empty}
+    ${o.prefecture ? Prisma.sql`AND lower(t.prefecture) = lower(${o.prefecture})` : Prisma.empty}`;
+  return { where: base, whereAvecTrace: avecTrace ? Prisma.sql`${base} AND t.geom IS NOT NULL` : base };
+}
+
+/**
+ * Couche RESEAU ROUTIER : troncons du referentiel par classe. Un troncon sans tracé n'est jamais dessine ni place :
+ * il reste compte (`sansTrace`) pour que la couche ne fasse pas croire a un reseau complet.
+ */
+export async function referentielCarte(o: OptionsReferentiel) {
+  const limite = Math.min(o.limite ?? BORNES.referentielParDefaut, BORNES.referentielMax);
+  const tol = toleranceSimplification(o.zoom);
+  const { whereAvecTrace, where } = filtreReferentiel(o, true);
+
+  const lignes = await prisma.$queryRaw<
+    { id: string; code: string; nom: string; classe: string; regionId: number; region: string | null; prefecture: string | null;
+      longueurKm: number; sourceType: string | null; sourceDetectedAt: Date | null; geometrie: string | null }[]
+  >`
+    SELECT t.id, t.code, t.nom, t.classe::text AS classe, t."regionId", r.nom AS region, t.prefecture,
+           t."longueurKm", t."sourceType"::text AS "sourceType", t."sourceDetectedAt",
+           ST_AsGeoJSON(ST_SimplifyPreserveTopology(t.geom, ${tol}), 6) AS geometrie
+      FROM troncons t LEFT JOIN regions r ON r.id = t."regionId"
+     WHERE ${whereAvecTrace}
+     ORDER BY t.code
+     LIMIT ${limite + 1}
+  `;
+  const tronque = lignes.length > limite;
+
+  const [compte] = await prisma.$queryRaw<{ total: number; sansTrace: number; majLe: Date | null }[]>`
+    SELECT count(*)::int AS total,
+           count(*) FILTER (WHERE t.geom IS NULL)::int AS "sansTrace",
+           max(t."updatedAt") AS "majLe"
+      FROM troncons t WHERE ${where}
+  `;
+
+  // La liste des prefectures sert le filtre du meme nom (RP-F-002) : valeurs DISTINCTES du perimetre du compte, jamais
+  // une liste nationale. `prefecture` est une saisie libre du referentiel : elle peut etre absente pour une partie du reseau.
+  const prefectures = await prisma.$queryRaw<{ prefecture: string }[]>`
+    SELECT DISTINCT t.prefecture AS prefecture FROM troncons t
+     WHERE t."deletedAt" IS NULL AND t.prefecture IS NOT NULL ${perimetreRegional(o.regions, "t")}
+     ORDER BY 1 LIMIT 200
+  `;
+
+  return {
+    provenance: PROVENANCE_REFERENTIEL,
+    dateReference: compte?.majLe ?? null,
+    troncons: lignes.slice(0, limite).map((l) => ({
+      ...l,
+      geometrie: l.geometrie ? JSON.parse(l.geometrie) : null,
+    })),
+    total: compte?.total ?? 0,
+    sansTrace: compte?.sansTrace ?? 0,
+    tronque,
+    limite,
+    prefectures: prefectures.map((p) => p.prefecture),
+  };
+}
+
+export type ReponseReferentiel = Awaited<ReturnType<typeof referentielCarte>>;
+
+export interface OptionsOuvragesReferentiel {
+  regions: readonly number[] | null;
+  zoom?: number;
+  limite?: number;
+}
+
+/**
+ * Couche OUVRAGES du patrimoine : actifs PONCTUELS (geom, une position) ET LINEAIRES (geomLigne, une etendue le long du
+ * troncon, derivee des abscisses -- convention du modele, jamais recalculée ici). Un ouvrage ni ponctue ni lineaire
+ * n'est pas place : il reste compte (`sansLocalisation`).
+ */
+export async function ouvragesReferentiel(o: OptionsOuvragesReferentiel) {
+  const limite = Math.min(o.limite ?? BORNES.ouvragesReferentielParDefaut, BORNES.ouvragesReferentielMax);
+  const perimetre = perimetreRegional(o.regions, "o");
+
+  const lignes = await prisma.$queryRaw<
+    { id: string; nom: string; type: string; etat: string; pk: number | null; code: string | null; tronconId: string | null;
+      tronconCode: string | null; region: string | null; lat: number | null; lon: number | null; ligne: string | null;
+      sourceType: string | null; sourceDetectedAt: Date | null; repris: boolean; derniereInspectionDate: Date | null }[]
+  >`
+    SELECT o.id, o.nom, o.type::text AS type, o.etat::text AS etat, o.pk, o.code, o."tronconId", t.code AS "tronconCode", r.nom AS region,
+           ST_Y(o.geom) AS lat, ST_X(o.geom) AS lon, ST_AsGeoJSON(o."geomLigne", 6) AS ligne,
+           o."sourceType"::text AS "sourceType", o."sourceDetectedAt",
+           COALESCE(o."sourceReference" LIKE 'ouvrage_osm:%', false) AS repris, o."derniereInspectionDate"
+      FROM ouvrages o
+      LEFT JOIN troncons t ON t.id = o."tronconId"
+      LEFT JOIN regions r ON r.id = o."regionId"
+     WHERE o."deletedAt" IS NULL ${perimetre}
+     ORDER BY o.type, o.nom, o.id
+     LIMIT ${limite + 1}
+  `;
+  const tronque = lignes.length > limite;
+
+  const [compte] = await prisma.$queryRaw<{ total: number; sansLocalisation: number; majLe: Date | null }[]>`
+    SELECT count(*)::int AS total,
+           count(*) FILTER (WHERE o.geom IS NULL AND o."geomLigne" IS NULL)::int AS "sansLocalisation",
+           max(o."updatedAt") AS "majLe"
+      FROM ouvrages o WHERE o."deletedAt" IS NULL ${perimetre}
+  `;
+
+  return {
+    provenance: PROVENANCE_OUVRAGES,
+    dateReference: compte?.majLe ?? null,
+    ouvrages: lignes.slice(0, limite).map((l) => ({
+      ...l,
+      ligne: l.ligne ? JSON.parse(l.ligne) : null,
+      localise: l.lat !== null && l.lon !== null,
+    })),
+    total: compte?.total ?? 0,
+    sansLocalisation: compte?.sansLocalisation ?? 0,
+    tronque,
+    limite,
+  };
+}
+
+export type ReponseOuvragesReferentiel = Awaited<ReturnType<typeof ouvragesReferentiel>>;

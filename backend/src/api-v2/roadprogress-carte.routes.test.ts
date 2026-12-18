@@ -24,6 +24,11 @@ const h = vi.hoisted(() => ({
   activites: [] as Record<string, unknown>[],
   ouvrages: [] as Record<string, unknown>[],
   inventaire: [] as Record<string, unknown>[],
+  lignesReferentiel: [] as Record<string, unknown>[],
+  compteReferentiel: { total: 0, sansTrace: 0, majLe: null as Date | null },
+  prefectures: [] as { prefecture: string }[],
+  lignesOuvragesReferentiel: [] as Record<string, unknown>[],
+  compteOuvrages: { total: 0, sansLocalisation: 0, majLe: null as Date | null },
 }));
 
 vi.mock("../middleware/auth.middleware", () => ({
@@ -52,8 +57,16 @@ vi.mock("../lib/prisma", () => {
       $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...valeurs: unknown[]) => {
         const t = lireSql(strings, ...valeurs);
         if (t.includes("reseau_national_sections")) return h.inventaire;
-        if (t.includes("FROM ouvrages o")) return h.ouvrages;
-        if (t.includes("count(*)::int AS total")) return [{ total: h.lignesProjets.length, nonLocalises: h.lignesProjets.filter((l) => !l.geometrie).length }];
+        // Couche ouvrages du referentiel (Lot 1) : ligne detaillee avec ST_AsGeoJSON(o."geomLigne"...), puis son compte.
+        if (t.includes('ST_AsGeoJSON(o."geomLigne"')) return h.lignesOuvragesReferentiel;
+        if (t.includes('count(*) FILTER (WHERE o.geom IS NULL')) return [h.compteOuvrages];
+        // Couche referentiel routier (Lot 1) : page, compte et liste des prefectures.
+        if (t.includes("SELECT DISTINCT t.prefecture")) return h.prefectures;
+        if (t.includes('count(*) FILTER (WHERE t.geom IS NULL')) return [h.compteReferentiel];
+        if (t.includes("ST_SimplifyPreserveTopology(t.geom")) return h.lignesReferentiel;
+        // Ouvrages d'un projet : la requete designe les troncons du chantier.
+        if (t.includes('"tronconId" IN (')) return h.ouvrages;
+        if (t.includes('count(*)::int AS total')) return [{ total: h.lignesProjets.length, nonLocalises: h.lignesProjets.filter((l) => !l.geometrie).length }];
         if (t.includes('"methodeEmprise"')) return h.lignesProjets;
         if (t.includes("AS repere")) return h.lignesSections;
         if (t.includes("FROM chantiers WHERE id")) return [{ geometrie: null }];
@@ -125,6 +138,17 @@ beforeEach(() => {
   h.activites = [activite("a1", "s1", "VALIDE", "2026-03-05T00:00:00Z"), activite("a2", "s1", "A_VALIDER", null), activite("a3", null, "A_CORRIGER", "2026-04-01T00:00:00Z")];
   h.ouvrages = [{ id: "o1", nom: "Pont de Kolente", type: "PONT", etat: "BON", pk: 12.4, code: "OA-1", tronconId: "t1", tronconCode: "RN1-02", lat: 9.64, lon: -13.59, ligne: null, repris: false, derniereInspectionDate: null }];
   h.inventaire = [{ sectionId: "rns1", situation: "RECONSTRUCTION_EN_COURS", situationMotif: null, mention: "Travaux en cours", dateReference: new Date("2026-12-01"), source: "RESEAU ROUTIER NATIONAL.xls" }];
+  h.lignesReferentiel = [
+    { id: "t1", code: "RN1-01", nom: "Kolenté - Coyah", classe: "RN", regionId: 3, region: "Kindia", prefecture: "Coyah", longueurKm: 42, sourceType: "IMPORT_CODE_PATTERN", sourceDetectedAt: new Date("2026-09-01T00:00:00Z"), geometrie: JSON.stringify(LIGNE) },
+    { id: "t2", code: "RR2-05", nom: "Route régionale sans tracé", classe: "RR", regionId: 3, region: "Kindia", prefecture: null, longueurKm: 12, sourceType: null, sourceDetectedAt: null, geometrie: null },
+  ];
+  h.compteReferentiel = { total: 2, sansTrace: 1, majLe: new Date("2026-12-10T00:00:00Z") };
+  h.prefectures = [{ prefecture: "Coyah" }, { prefecture: "Kindia" }];
+  h.lignesOuvragesReferentiel = [
+    { id: "o1", nom: "Pont de Kolente", type: "PONT", etat: "BON", pk: 12.4, code: "OA-1", tronconId: "t1", tronconCode: "RN1-01", region: "Kindia", lat: 9.64, lon: -13.59, ligne: null, sourceType: null, sourceDetectedAt: null, repris: false, derniereInspectionDate: null },
+    { id: "o2", nom: "Buse non localisée", type: "BUSE", etat: "NON_EVALUE", pk: null, code: null, tronconId: null, tronconCode: null, region: "Kindia", lat: null, lon: null, ligne: null, sourceType: "IMPORT_CODE_PATTERN", sourceDetectedAt: null, repris: true, derniereInspectionDate: null },
+  ];
+  h.compteOuvrages = { total: 2, sansLocalisation: 1, majLe: new Date("2026-12-08T00:00:00Z") };
 });
 
 describe("aucun champ financier", () => {
@@ -263,5 +287,115 @@ describe("GET /catalogue-activites", () => {
     const r = await request(app).get("/api/v2/roadprogress/catalogue-activites");
     expect(r.status).toBe(200);
     expect(r.body.activites[0].code).toBe("TERRASSEMENT");
+  });
+});
+
+// ============================ Lot 1 : couches de reference ============================
+
+describe("GET /carte/referentiel (Lot 1)", () => {
+  it("sert la couche avec sa provenance, sa date de reference, ses prefectures et compte les troncons sans trace", async () => {
+    const r = await request(app).get("/api/v2/roadprogress/carte/referentiel?zoom=9");
+    expect(r.status).toBe(200);
+    expect(r.body.provenance).toMatch(/Référentiel routier/);
+    expect(r.body.dateReference).toBe(new Date("2026-12-10T00:00:00Z").toISOString());
+    expect(r.body.troncons[0]).toMatchObject({ id: "t1", code: "RN1-01", classe: "RN", prefecture: "Coyah" });
+    expect(r.body.troncons[0].geometrie.type).toBe("LineString");
+    expect(r.body.troncons[1].geometrie).toBeNull();
+    expect(r.body.total).toBe(2);
+    expect(r.body.sansTrace).toBe(1);
+    expect(r.body.tronque).toBe(false);
+    expect(r.body.prefectures).toEqual(["Coyah", "Kindia"]);
+  });
+
+  it("ouvert a tout compte authentifie (regle du module source Troncons), mais le perimetre regional est dans CHAQUE requete", async () => {
+    h.modules = new Set();
+    await request(app).get("/api/v2/roadprogress/carte/referentiel").expect(200);
+    h.regions = [3, 5];
+    h.sql = [];
+    await request(app).get("/api/v2/roadprogress/carte/referentiel").expect(200);
+    const page = h.sql.find((x) => x.texte.includes("ST_SimplifyPreserveTopology(t.geom"))!;
+    expect(page.texte).toContain(`t."regionId" IN (?,?)`);
+    const compte = h.sql.find((x) => x.texte.includes("count(*) FILTER (WHERE t.geom IS NULL"))!;
+    expect(compte.texte).toContain(`t."regionId" IN (?,?)`);
+    const prefectures = h.sql.find((x) => x.texte.includes("SELECT DISTINCT t.prefecture"))!;
+    expect(prefectures.texte).toContain(`t."regionId" IN (?,?)`);
+    h.regions = [];
+    h.sql = [];
+    await request(app).get("/api/v2/roadprogress/carte/referentiel").expect(200);
+    expect(h.sql.at(-1)!.texte).toContain("AND FALSE");
+  });
+
+  it("filtre par classe reelle du referentiel et par prefecture ; refuse une classe inconnue et un parametre inconnu", async () => {
+    await request(app).get("/api/v2/roadprogress/carte/referentiel?classe=RN,RR&prefecture=Coyah").expect(200);
+    const page = h.sql.find((x) => x.texte.includes("ST_SimplifyPreserveTopology(t.geom"))!;
+    expect(page.texte).toContain("t.classe::text IN (?,?)");
+    expect(page.texte).toContain("lower(t.prefecture) = lower(?)");
+    expect(page.valeurs).toEqual(expect.arrayContaining(["RN", "RR", "Coyah"]));
+    expect((await request(app).get("/api/v2/roadprogress/carte/referentiel?classe=RP")).status).toBe(400);
+    expect((await request(app).get("/api/v2/roadprogress/carte/referentiel?inconnu=1")).status).toBe(400);
+  });
+
+  it("borne la limite au plafond de la couche", async () => {
+    expect((await request(app).get("/api/v2/roadprogress/carte/referentiel?limite=2501")).status).toBe(400);
+    const r = await request(app).get("/api/v2/roadprogress/carte/referentiel?limite=1");
+    expect(r.body.troncons).toHaveLength(1);
+    expect(r.body.tronque).toBe(true);
+    expect(h.sql.find((x) => x.texte.includes("ST_SimplifyPreserveTopology(t.geom"))!.valeurs).toContain(2); // LIMIT limite + 1
+  });
+
+  it("ne lit aucun champ financier du referentiel (coutRehabEstime, observations absents du SQL)", async () => {
+    await request(app).get("/api/v2/roadprogress/carte/referentiel").expect(200);
+    await request(app).get("/api/v2/roadprogress/carte/ouvrages").expect(200);
+    for (const q of h.sql) expect(q.texte).not.toMatch(/coutRehabEstime|observations|bailleur|entreprise|montant/i);
+  });
+});
+
+describe("GET /carte/ouvrages (Lot 1 : couche du referentiel)", () => {
+  it("sert les ouvrages ponctuels et lineaires, compte les non localises, porte provenance et date de reference", async () => {
+    const r = await request(app).get("/api/v2/roadprogress/carte/ouvrages");
+    expect(r.status).toBe(200);
+    expect(r.body.provenance).toMatch(/Référentiel des ouvrages/);
+    expect(r.body.dateReference).toBe(new Date("2026-12-08T00:00:00Z").toISOString());
+    expect(r.body.ouvrages[0]).toMatchObject({ id: "o1", localise: true, tronconCode: "RN1-01" });
+    expect(r.body.ouvrages[1].localise).toBe(false);
+    expect(r.body.total).toBe(2);
+    expect(r.body.sansLocalisation).toBe(1);
+  });
+
+  it("le perimetre regional est dans la requete et le compte", async () => {
+    h.regions = [3];
+    await request(app).get("/api/v2/roadprogress/carte/ouvrages").expect(200);
+    expect(h.sql.find((x) => x.texte.includes('ST_AsGeoJSON(o."geomLigne"'))!.texte).toContain(`o."regionId" IN (?)`);
+    expect(h.sql.find((x) => x.texte.includes("count(*) FILTER (WHERE o.geom IS NULL"))!.texte).toContain(`o."regionId" IN (?)`);
+  });
+
+  it("borne la limite au plafond de la couche", async () => {
+    expect((await request(app).get("/api/v2/roadprogress/carte/ouvrages?limite=1501")).status).toBe(400);
+    const r = await request(app).get("/api/v2/roadprogress/carte/ouvrages?limite=1");
+    expect(r.body.ouvrages).toHaveLength(1);
+    expect(r.body.tronque).toBe(true);
+  });
+});
+
+describe("GET /carte/projets : filtres de categorie et de troncon (Lot 1, RP-F-002)", () => {
+  it("un chantier repond par son troncon principal OU le troncon d'une section en vigueur", async () => {
+    await request(app).get("/api/v2/roadprogress/carte/projets?classe=RN&troncon=t1").expect(200);
+    const q = h.sql.find((x) => x.texte.includes('"methodeEmprise"'))!;
+    expect(q.texte).toContain("EXISTS (SELECT 1 FROM troncons t3");
+    expect(q.texte).toContain("OR EXISTS (");
+    expect(q.texte).toContain("JOIN troncons t4 ON t4.id = s3.\"tronconId\"");
+    expect(q.texte).toContain("t3.classe::text IN (?)");
+    expect(q.texte).toContain("t3.id = ?");
+    expect(q.valeurs).toEqual(expect.arrayContaining(["RN", "t1"]));
+  });
+
+  it("sans ces filtres, aucune clause de troncon n'est ajoutee", async () => {
+    await request(app).get("/api/v2/roadprogress/carte/projets").expect(200);
+    expect(h.sql.find((x) => x.texte.includes('"methodeEmprise"'))!.texte).not.toContain("FROM troncons t3");
+  });
+
+  it("refuse une classe inconnue (les classes servies sont celles du referentiel)", async () => {
+    expect((await request(app).get("/api/v2/roadprogress/carte/projets?classe=OA")).status).toBe(400);
+    expect((await request(app).get("/api/v2/roadprogress/carte/projets?classe=RN")).status).toBe(200);
   });
 });

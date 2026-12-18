@@ -121,11 +121,31 @@ export function toleranceSimplification(zoom: number | undefined): number {
   return 0.001;
 }
 
-/** Bornes du contrat (section 6). */
+/** Bornes du contrat (section 6), completees par le Lot 1 pour les couches de reference. */
 export const BORNES = {
   projetsParDefaut: 300,
   projetsMax: 500,
   sectionsParProjet: 500,
   activitesParProjet: 2000,
   ouvragesParProjet: 300,
+  referentielParDefaut: 1000,
+  referentielMax: 2500,
+  ouvragesReferentielParDefaut: 500,
+  ouvragesReferentielMax: 1500,
 } as const;
+
+/**
+ * Classes REELLES du referentiel (enum Prisma `ClasseRoute`). Le cahier (5.2 et 5.3) parle de « RP » (routes prefectorales) :
+ * AUCUNE classe RP n'existe en base ; les routes prefectorales sont portees par RR (route regionale). Le filtre et la couche
+ * servent les classes reelles et ne traduisent jamais une classe dans une autre.
+ */
+export const CLASSES_ROUTE = ["RN", "RR", "RU", "PISTE", "NON_CLASSEE"] as const;
+export type ClasseRoute = (typeof CLASSES_ROUTE)[number];
+
+export const LIBELLES_CLASSE: Record<ClasseRoute, string> = {
+  RN: "Route nationale",
+  RR: "Route régionale (préfectorale)",
+  RU: "Route urbaine",
+  PISTE: "Piste",
+  NON_CLASSEE: "Non classée",
+};

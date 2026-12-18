@@ -4,11 +4,14 @@ import { requireAuth } from "../middleware/auth.middleware";
 import { requireModuleAccess } from "../middleware/module-access.middleware";
 import { regionsVisibles } from "../territoire/territoire.lecture";
 import { moduleAutorise, modulesAutorisesDe } from "../lib/access";
-import { BORNES, STATUTS_VALIDATION, type FiltreActivites } from "../roadprogress/carte.regles";
-import { carteProjet, carteProjets, catalogueActivites, ficheSection, ouvragesProjet } from "../roadprogress/carte.service";
+import { BORNES, CLASSES_ROUTE, STATUTS_VALIDATION, type FiltreActivites } from "../roadprogress/carte.regles";
+import {
+  carteProjet, carteProjets, catalogueActivites, ficheSection, ouvragesProjet, ouvragesReferentiel, referentielCarte,
+} from "../roadprogress/carte.service";
 
 /**
- * `/api/v2/roadprogress` : routes de LECTURE de la carte et des fiches (Lot 2, docs/roadprogress/CONTRAT-LOT-02.md).
+ * `/api/v2/roadprogress` : routes de LECTURE de la carte et des fiches (Lot 2, docs/roadprogress/CONTRAT-LOT-02.md ;
+ * Lot 1 unification : docs/roadprogress/CONTRAT-LOT-01.md pour les couches de reference).
  *
  * Fichier separe de `roadprogress.routes.ts` (Lot 1) et monte sur le meme prefixe : aucune ecriture ici, aucune donnee propre.
  *
@@ -16,7 +19,12 @@ import { carteProjet, carteProjets, catalogueActivites, ficheSection, ouvragesPr
  *   - sections, activites, emprises de chantier : module `chantiers`, la regle de lecture de `chantier-sections.routes.ts` ;
  *   - projet et section : perimetre regional du compte, 404 uniforme hors perimetre ;
  *   - provenance « inventaire du reseau national » : module `troncons`, la regle de `reseau-national.routes.ts` ; null sinon ;
- *   - catalogue des activites : tout compte authentifie (referentiel sans donnee sensible).
+ *   - catalogue des activites : tout compte authentifie (referentiel sans donnee sensible) ;
+ *   - couches du referentiel (`/carte/referentiel`, `/carte/ouvrages`) : tout compte authentifie -- la regle de lecture DE LEUR
+ *     MODULE SOURCE, decision documentee dans `inventaire-acces.test.ts` (lecture du patrimoine ouverte a tout compte connecte) --
+ *     avec le PERIMETRE TERRITORIAL en plus (plus strict : un compte regional ne recoit que les troncons et ouvrages de ses
+ *     regions). Ce prefixe est inscrit dans DOMAINES_TERRITORIAUX (`inventaire-acces.test.ts`) : toute route nouvelle doit soit
+ *     porter une garde territoriale, soit figurer dans la liste des lectures filtrees dans le handler, avec sa raison.
  * Aucun champ financier n'est lu (voir `roadprogress/carte.service.ts`).
  */
 export const roadprogressCarteV2Router = Router();
@@ -72,6 +80,8 @@ roadprogressCarteV2Router.get("/catalogue-activites", requireAuth, async (_req, 
  *     description: >
  *       Emprise = geometrie du chantier si posee, sinon reunion des geometries de ses sections en vigueur. Un chantier sans
  *       emprise n'est jamais place : il est servi avec geometrie nulle et compte dans nonLocalises. Borne a 500.
+ *       Filtres de categorie (`classe`) et de troncon : le chantier y repond quand son troncon principal ou le troncon d'une
+ *       de ses sections en vigueur y satisfait -- la regle servie pour ses ouvrages, qui n'est pas une emprise.
  *     tags: [Roadprogress v2]
  */
 roadprogressCarteV2Router.get("/carte/projets", requireAuth, requireModuleAccess("chantiers"), async (req, res, next) => {
@@ -79,6 +89,8 @@ roadprogressCarteV2Router.get("/carte/projets", requireAuth, requireModuleAccess
     const q = filtreActivitesSchema.extend({
       regionId: z.coerce.number().int().positive().optional(),
       statut: liste(["PLANIFIE", "EN_COURS", "SUSPENDU", "TERMINE"] as const),
+      classe: liste(CLASSES_ROUTE),
+      troncon: z.string().min(1).max(64).optional(),
       zoom: z.coerce.number().min(1).max(22).optional(),
       limite: z.coerce.number().int().min(1).max(BORNES.projetsMax).optional(),
     }).strict().parse(req.query);
@@ -88,6 +100,8 @@ roadprogressCarteV2Router.get("/carte/projets", requireAuth, requireModuleAccess
       regions: await regionsVisibles(req.user!),
       regionId: q.regionId,
       statuts: q.statut,
+      classes: q.classe,
+      tronconId: q.troncon,
       filtre,
       zoom: q.zoom,
       limite: q.limite,
@@ -146,6 +160,62 @@ roadprogressCarteV2Router.get("/sections/:id", requireAuth, requireModuleAccess(
     const id = z.string().min(1).max(64).parse(req.params.id);
     const r = await ficheSection({ id, regions: await regionsVisibles(req.user!), voitInventaire: await voitInventaire(req) });
     if (!r) return res.status(404).json({ message: "Section introuvable" });
+    return res.json(r);
+  } catch (err) { return next(err); }
+});
+
+/**
+ * @openapi
+ * /api/v2/roadprogress/carte/referentiel:
+ *   get:
+ *     summary: Couche du referentiel routier (troncons par classe RN, RR, RU, PISTE, NON_CLASSEE), perimetre regional applique
+ *     description: >
+ *       Lecture du patrimoine (regle du module source Troncons : ouverte a tout compte connecte) AVEC le perimetre
+ *       territorial : un compte regional ne recoit que les troncons de ses regions. Un troncon sans trace est compte
+ *       (sansTrace) mais jamais place. Provenance et date de reference (max des mises a jour du perimetre filtre) servies
+ *       avec la couche (RP-F-005) ; liste des prefectures visibles pour le filtre du meme nom (RP-F-002). Borne a 2500.
+ *     tags: [Roadprogress v2]
+ */
+roadprogressCarteV2Router.get("/carte/referentiel", requireAuth, async (req, res, next) => {
+  try {
+    const q = z.object({
+      classe: liste(CLASSES_ROUTE),
+      prefecture: z.string().min(1).max(120).optional(),
+      zoom: z.coerce.number().min(1).max(22).optional(),
+      limite: z.coerce.number().int().min(1).max(BORNES.referentielMax).optional(),
+    }).strict().parse(req.query);
+    const r = await referentielCarte({
+      regions: await regionsVisibles(req.user!),
+      classes: q.classe,
+      prefecture: q.prefecture,
+      zoom: q.zoom,
+      limite: q.limite,
+    });
+    return res.json(r);
+  } catch (err) { return next(err); }
+});
+
+/**
+ * @openapi
+ * /api/v2/roadprogress/carte/ouvrages:
+ *   get:
+ *     summary: Couche des ouvrages du patrimoine (actifs ponctuels et lineaires), perimetre regional applique
+ *     description: >
+ *       Meme regle de droits que /carte/referentiel. Un ouvrage sans geometrie (ni point, ni ligne) est compte
+ *       (sansLocalisation) mais jamais place. Provenance et date de reference servies avec la couche (RP-F-005). Borne a 1500.
+ *     tags: [Roadprogress v2]
+ */
+roadprogressCarteV2Router.get("/carte/ouvrages", requireAuth, async (req, res, next) => {
+  try {
+    const q = z.object({
+      zoom: z.coerce.number().min(1).max(22).optional(),
+      limite: z.coerce.number().int().min(1).max(BORNES.ouvragesReferentielMax).optional(),
+    }).strict().parse(req.query);
+    const r = await ouvragesReferentiel({
+      regions: await regionsVisibles(req.user!),
+      zoom: q.zoom,
+      limite: q.limite,
+    });
     return res.json(r);
   } catch (err) { return next(err); }
 });
