@@ -170,11 +170,188 @@ export interface ReponseFicheSection {
 
 export interface EntreeCatalogue { code: string; libelle: string; description: string | null; ordre: number; actif: boolean }
 
+// ------------------------------------------------------------------ couches de reference (Lot 1 : unification)
+
+/**
+ * Classes REELLES du referentiel (enum `ClasseRoute` du schema). Le cahier parle de « RP » : aucune classe RP n'existe en
+ * base, les routes prefectorales sont portees par RR. La couche sert les classes reelles, elle n'en invente pas.
+ */
+export const CLASSES_ROUTE = ["RN", "RR", "RU", "PISTE", "NON_CLASSEE"] as const;
+export type ClasseRoute = (typeof CLASSES_ROUTE)[number];
+
+export const LIBELLES_CLASSE: Record<ClasseRoute, string> = {
+  RN: "Route nationale",
+  RR: "Route régionale (préfectorale)",
+  RU: "Route urbaine",
+  PISTE: "Piste",
+  NON_CLASSEE: "Non classée",
+};
+
+/** Style d'un troncon du referentiel : la classe se lit au TRAIT et a l'epaisseur, pas a la couleur seule. */
+export function styleTroncon(classe: string): { couleur: string; poids: number; motif: string | undefined } {
+  switch (classe) {
+    case "RN": return { couleur: "#374151", poids: 3, motif: undefined };
+    case "RR": return { couleur: "#4b5563", poids: 2.5, motif: "10 4" };
+    case "RU": return { couleur: "#6b7280", poids: 2, motif: "4 4" };
+    case "PISTE": return { couleur: "#92400e", poids: 1.5, motif: "2 5" };
+    default: return { couleur: "#9ca3af", poids: 1.5, motif: "6 6" };
+  }
+}
+
+export interface TronconCarte {
+  id: string;
+  code: string;
+  nom: string;
+  classe: string;
+  regionId: number;
+  region: string | null;
+  prefecture: string | null;
+  longueurKm: number;
+  sourceType: string | null;
+  sourceDetectedAt: string | null;
+  geometrie: Geometrie;
+}
+
+export interface ReponseReferentiel {
+  provenance: string;
+  dateReference: string | null;
+  troncons: TronconCarte[];
+  total: number;
+  sansTrace: number;
+  tronque: boolean;
+  limite: number;
+  prefectures: string[];
+}
+
+export interface ReponseOuvragesReferentiel {
+  provenance: string;
+  dateReference: string | null;
+  ouvrages: OuvrageProjet[];
+  total: number;
+  sansLocalisation: number;
+  tronque: boolean;
+  limite: number;
+}
+
+/** Cles des couches de la carte, dans l'ORDRE DE DESSIN (du fond vers le premier plan). */
+export const CLEFS_COUCHES = ["voirie", "referentiel", "travaux", "ouvrages"] as const;
+export type CleCouche = (typeof CLEFS_COUCHES)[number];
+
+export interface DefCouche {
+  cle: CleCouche;
+  libelle: string;
+  /** D'ou vient la donnee (RP-F-005), dit dans le panneau. */
+  provenance: string;
+  /** Activer par defaut ? */
+  parDefaut: boolean;
+  /** Opacite par defaut, en pourcent ; c'est aussi la valeur « non modifiee » qui ne s'ecrit pas dans l'adresse. */
+  opaciteDefaut: number;
+  /** La transparence se regle pour cette couche ? */
+  avecTransparence: boolean;
+}
+
+export const COUCHES: Record<CleCouche, DefCouche> = {
+  voirie: {
+    cle: "voirie",
+    libelle: "Voirie locale (RU, source externe)",
+    provenance: "OpenStreetMap via l'import de voirie locale : donnée externe non validée par AGEROUTE, chargée par emprise (zoom 12 et plus).",
+    parDefaut: false,
+    opaciteDefaut: 60,
+    avecTransparence: true,
+  },
+  referentiel: {
+    cle: "referentiel",
+    libelle: "Référentiel routier (tronçons)",
+    provenance: "Module Tronçons : lecture du patrimoine ouverte aux comptes connectés, périmètre régional appliqué.",
+    parDefaut: true,
+    opaciteDefaut: 60,
+    avecTransparence: true,
+  },
+  travaux: {
+    cle: "travaux",
+    libelle: "Travaux (chantiers et sections)",
+    provenance: "Module Chantiers ; la provenance détaillée (inventaire du réseau national) est portée par chaque fiche de projet.",
+    parDefaut: true,
+    opaciteDefaut: 100,
+    avecTransparence: true,
+  },
+  ouvrages: {
+    cle: "ouvrages",
+    libelle: "Ouvrages d'art",
+    provenance: "Référentiel des ouvrages ; dans un projet, les ouvrages rattachés à ses tronçons selon la règle servie par sa fiche.",
+    parDefaut: true,
+    opaciteDefaut: 100,
+    avecTransparence: true,
+  },
+};
+
+export type EtatCouches = Record<CleCouche, boolean>;
+export type Opacites = Record<CleCouche, number>;
+
+export function couchesParDefaut(): EtatCouches {
+  return { voirie: COUCHES.voirie.parDefaut, referentiel: COUCHES.referentiel.parDefaut, travaux: COUCHES.travaux.parDefaut, ouvrages: COUCHES.ouvrages.parDefaut };
+}
+
+export function opacitesParDefaut(): Opacites {
+  return { voirie: COUCHES.voirie.opaciteDefaut, referentiel: COUCHES.referentiel.opaciteDefaut, travaux: COUCHES.travaux.opaciteDefaut, ouvrages: COUCHES.ouvrages.opaciteDefaut };
+}
+
+/** Lit `couches=` (CSV de cles). Parametre absent : les couches par defaut ; present : EXACTEMENT celles liste actives. */
+export function lireCouches(p: URLSearchParams): EtatCouches {
+  const brut = p.get("couches");
+  if (brut === null) return couchesParDefaut();
+  const actives = new Set(brut.split(",").map((x) => x.trim()).filter((x): x is CleCouche => (CLEFS_COUCHES as readonly string[]).includes(x)));
+  return Object.fromEntries(CLEFS_COUCHES.map((c) => [c, actives.has(c)])) as EtatCouches;
+}
+
+export function ecrireCouches(p: URLSearchParams, etat: EtatCouches): URLSearchParams {
+  const n = new URLSearchParams(p);
+  const defaut = couchesParDefaut();
+  const actives = CLEFS_COUCHES.filter((c) => etat[c]);
+  if (CLEFS_COUCHES.every((c) => etat[c] === defaut[c])) n.delete("couches");
+  else n.set("couches", actives.join(","));
+  return n;
+}
+
+/** Lit `opacite=cle:pourcent,...` ; seule une valeur DIFFERENTE du defaut est ecrite. Une valeur illisible retombe au defaut. */
+export function lireOpacites(p: URLSearchParams): Opacites {
+  const base = opacitesParDefaut();
+  const brut = p.get("opacite");
+  if (!brut) return base;
+  for (const morceau of brut.split(",")) {
+    const [cle, valeur] = morceau.split(":");
+    if (!(cle in base) || !/^\d{1,3}$/.test(valeur ?? "")) continue;
+    const pct = Number(valeur);
+    if (pct >= 5 && pct <= 100) base[cle as CleCouche] = pct;
+  }
+  return base;
+}
+
+export function ecrireOpacites(p: URLSearchParams, opacites: Opacites): URLSearchParams {
+  const n = new URLSearchParams(p);
+  const defaut = opacitesParDefaut();
+  const modifiees = CLEFS_COUCHES.filter((c) => opacites[c] !== defaut[c]).map((c) => `${c}:${opacites[c]}`);
+  if (modifiees.length === 0) n.delete("opacite");
+  else n.set("opacite", modifiees.join(","));
+  return n;
+}
+
+/** Opacite Leaflet (0 a 1) d'une couche, avec un plancher pour qu'une couche reste perceptible. */
+export function opaciteFeuille(opacites: Opacites, cle: CleCouche): number {
+  return Math.max(0.05, opacites[cle] / 100);
+}
+
 // ------------------------------------------------------------------ filtres et adresse
 
 export interface FiltresExplorer {
   regionId?: number;
   statut?: string[];
+  /** Categories de reseau touchees (RP-F-002) : chantiers concernes et troncons de la couche referentiel. */
+  classe?: ClasseRoute[];
+  /** Troncon designe (RP-F-002) : chantiers dont le troncon principal ou une section en vigueur le porte. */
+  tronconId?: string;
+  /** Prefecture du referentiel (RP-F-002, « si le referentiel la porte ») : elle ne filtre que la couche referentiel. */
+  prefecture?: string;
   activite?: string[];
   statutValidation?: string[];
   du?: string;
@@ -186,9 +363,14 @@ const liste = (v: string | null) => (v ? v.split(",").map((x) => x.trim()).filte
 /** Les filtres vivent dans l'ADRESSE : un lien partage rouvre la meme vue, et le mode Presenter (Lot 5) la reprendra sans perte. */
 export function lireFiltres(p: URLSearchParams): FiltresExplorer {
   const region = Number(p.get("region"));
+  const classes = liste(p.get("classe"))?.filter((c): c is ClasseRoute => (CLASSES_ROUTE as readonly string[]).includes(c));
+  const troncon = p.get("troncon") ?? undefined;
   return {
     regionId: Number.isInteger(region) && region > 0 ? region : undefined,
     statut: liste(p.get("statut"))?.filter((s) => (STATUTS_CHANTIER as readonly string[]).includes(s)),
+    classe: classes?.length ? classes : undefined,
+    tronconId: troncon && troncon.length <= 64 ? troncon : undefined,
+    prefecture: p.get("prefecture") || undefined,
     activite: liste(p.get("activite")),
     statutValidation: liste(p.get("etat"))?.filter((s) => (STATUTS_VALIDATION as readonly string[]).includes(s)),
     du: /^\d{4}-\d{2}-\d{2}$/.test(p.get("du") ?? "") ? p.get("du")! : undefined,
@@ -201,6 +383,9 @@ export function ecrireFiltres(p: URLSearchParams, f: FiltresExplorer): URLSearch
   const poser = (cle: string, v: string | undefined) => (v ? n.set(cle, v) : n.delete(cle));
   poser("region", f.regionId ? String(f.regionId) : undefined);
   poser("statut", f.statut?.length ? f.statut.join(",") : undefined);
+  poser("classe", f.classe?.length ? f.classe.join(",") : undefined);
+  poser("troncon", f.tronconId);
+  poser("prefecture", f.prefecture);
   poser("activite", f.activite?.length ? f.activite.join(",") : undefined);
   poser("etat", f.statutValidation?.length ? f.statutValidation.join(",") : undefined);
   poser("du", f.du);
@@ -213,11 +398,27 @@ export function parametresApi(f: FiltresExplorer, avecProjet = true): Record<str
   const r: Record<string, string> = {};
   if (avecProjet && f.regionId) r.regionId = String(f.regionId);
   if (avecProjet && f.statut?.length) r.statut = f.statut.join(",");
+  if (avecProjet && f.classe?.length) r.classe = f.classe.join(",");
+  if (avecProjet && f.tronconId) r.troncon = f.tronconId;
   if (f.activite?.length) r.activite = f.activite.join(",");
   if (f.statutValidation?.length) r.statutValidation = f.statutValidation.join(",");
   if (f.du) r.du = f.du;
   if (f.au) r.au = f.au;
   return r;
+}
+
+/** Parametres des couches de reference : region choisie, categories, prefecture (la periode d'activite ne s'y applique pas). */
+export function parametresReferentiel(f: FiltresExplorer): Record<string, string> {
+  const r: Record<string, string> = {};
+  if (f.regionId) r.regionId = String(f.regionId);
+  if (f.classe?.length) r.classe = f.classe.join(",");
+  if (f.prefecture) r.prefecture = f.prefecture;
+  return r;
+}
+
+/** Nombre de filtres actifs de categorie (le bouton « Effacer » les prend en compte). */
+export function filtresReferentielActifs(f: FiltresExplorer): boolean {
+  return Boolean(f.classe?.length || f.tronconId || f.prefecture);
 }
 
 export function filtresActivitesActifs(f: FiltresExplorer): boolean {

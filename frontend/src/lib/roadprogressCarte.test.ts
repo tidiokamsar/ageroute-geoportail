@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  ETATS_VISUELS, STATUTS_CHANTIER_VISUELS, STATUTS_VALIDATION, bornesSection, ecrireFiltres, etatVisuel, lignesLatLng, lireFiltres, limites,
-  parametresApi, periodeActivite, phraseEtats, rechercherPk, type OuvrageProjet,
+  ETATS_VISUELS, STATUTS_CHANTIER_VISUELS, STATUTS_VALIDATION, bornesSection, ecrireCouches, ecrireFiltres, ecrireOpacites, etatVisuel,
+  lignesLatLng, lireCouches, lireFiltres, lireOpacites, limites, opaciteFeuille, parametresApi, parametresReferentiel, periodeActivite,
+  phraseEtats, rechercherPk, styleTroncon, type Opacites, type OuvrageProjet,
 } from "./roadprogressCarte";
 
 const ouvrage = (id: string, pk: number | null): OuvrageProjet => ({
@@ -62,6 +63,49 @@ describe("filtres dans l'adresse", () => {
   it("noms du serveur ; region et statut du chantier seulement pour la carte nationale", () => {
     expect(parametresApi({ regionId: 3, statut: ["EN_COURS"], statutValidation: ["VALIDE"] })).toEqual({ regionId: "3", statut: "EN_COURS", statutValidation: "VALIDE" });
     expect(parametresApi({ regionId: 3, statut: ["EN_COURS"], statutValidation: ["VALIDE"] }, false)).toEqual({ statutValidation: "VALIDE" });
+  });
+  it("categorie et troncon partent aux chantiers ; la prefecture ne part qu'au referentiel (Lot 1)", () => {
+    const f = { regionId: 3, classe: ["RN", "RR"] as never[], tronconId: "t1", prefecture: "Coyah" };
+    expect(parametresApi(f)).toEqual({ regionId: "3", classe: "RN,RR", troncon: "t1" });
+    expect(parametresReferentiel(f)).toEqual({ regionId: "3", classe: "RN,RR", prefecture: "Coyah" });
+  });
+  it("classe inconnue et troncon trop long sont ignores a la lecture", () => {
+    const f = lireFiltres(new URLSearchParams("classe=RP,OA,RN&troncon=" + "x".repeat(65)));
+    expect(f.classe).toEqual(["RN"]);
+    expect(f.tronconId).toBeUndefined();
+  });
+});
+
+describe("couches et transparence dans l'adresse (Lot 1)", () => {
+  it("sans parametre : couches par defaut (voirie desactivee) ; le parametre present remplace tout", () => {
+    expect(lireCouches(new URLSearchParams(""))).toEqual({ voirie: false, referentiel: true, travaux: true, ouvrages: true });
+    expect(lireCouches(new URLSearchParams("couches=travaux"))).toEqual({ voirie: false, referentiel: false, travaux: true, ouvrages: false });
+    // Une cle inconnue ne s'active pas.
+    expect(lireCouches(new URLSearchParams("couches=reseaux,travaux"))).toEqual({ voirie: false, referentiel: false, travaux: true, ouvrages: false });
+  });
+  it("ecrireCouches n'ecrit rien quand l'etat est celui par defaut", () => {
+    const p = ecrireCouches(new URLSearchParams("projet=c1"), { voirie: false, referentiel: true, travaux: true, ouvrages: true });
+    expect(p.get("couches")).toBeNull();
+    expect(p.get("projet")).toBe("c1");
+    expect(ecrireCouches(new URLSearchParams(), { voirie: true, referentiel: true, travaux: true, ouvrages: true }).get("couches")).toBe("voirie,referentiel,travaux,ouvrages");
+  });
+  it("opacites : defaut, valeurs hors bornes ignorees, seules les modifiees s'ecrivent", () => {
+    expect(lireOpacites(new URLSearchParams(""))).toEqual({ voirie: 60, referentiel: 60, travaux: 100, ouvrages: 100 });
+    expect(lireOpacites(new URLSearchParams("opacite=travaux:4,travaux:30,nimportequoi:20,referentiel:999"))).toEqual({ voirie: 60, referentiel: 60, travaux: 30, ouvrages: 100 });
+    const o: Opacites = { voirie: 60, referentiel: 60, travaux: 100, ouvrages: 100 };
+    expect(ecrireOpacites(new URLSearchParams(), o).get("opacite")).toBeNull();
+    o.travaux = 30;
+    expect(ecrireOpacites(new URLSearchParams("couches=travaux"), o).get("opacite")).toBe("travaux:30");
+    expect(ecrireOpacites(new URLSearchParams("couches=travaux"), o).get("couches")).toBe("travaux");
+  });
+  it("l'opacite Leaflet garde un plancher : une couche reste perceptible", () => {
+    expect(opaciteFeuille({ voirie: 60, referentiel: 60, travaux: 5, ouvrages: 100 }, "travaux")).toBe(0.05);
+    expect(opaciteFeuille({ voirie: 60, referentiel: 60, travaux: 50, ouvrages: 100 }, "travaux")).toBe(0.5);
+  });
+  it("le style d'un troncon du referentiel distingue les classes par le trait, pas par la couleur seule", () => {
+    const styles = ["RN", "RR", "RU", "PISTE", "NON_CLASSEE"].map((c) => JSON.stringify(styleTroncon(c)));
+    expect(new Set(styles).size).toBe(5);
+    expect(styleTroncon("INCONNU")).toEqual(styleTroncon("NON_CLASSEE"));
   });
 });
 

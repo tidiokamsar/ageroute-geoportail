@@ -305,6 +305,7 @@ export function VoirieLocaleLayer({
   onChargement,
   onOuvrirTroncon,
   publique = false,
+  opacite = 1,
 }: {
   categories: Set<CategorieVoirie>;
   /**
@@ -318,6 +319,11 @@ export function VoirieLocaleLayer({
    * client authentifie ne convient pas la : la carte publique n'a pas de session.
    */
   publique?: boolean;
+  /**
+   * Transparence demandee par le panneau des couches de l'Explorer (Lot 1) : un
+   * multiplicateur 0-1 applique a l'opacite de categorie, jamais un remplacement.
+   */
+  opacite?: number;
   /** Remonte l'état au panneau : zoom insuffisant, comptes, troncature. */
   onChargement?: (etat: {
     zoomSuffisant: boolean;
@@ -410,6 +416,7 @@ export function VoirieLocaleLayer({
         const pts = versLatLng(v.geometry);
         if (pts.length < 2) return null;
         const s = trait(v);
+        const opaciteVoie = Math.max(0.05, s.opacite * opacite);
         // Survol : de quoi identifier. Clic : la fiche complete.
         const interaction = (
           <>
@@ -431,7 +438,7 @@ export function VoirieLocaleLayer({
             <Polyline
               key={v.id}
               positions={pts}
-              pathOptions={{ color: s.couleur, weight: s.poids, opacity: s.opacite }}
+              pathOptions={{ color: s.couleur, weight: s.poids, opacity: opaciteVoie }}
             >
               {interaction}
             </Polyline>
@@ -444,7 +451,7 @@ export function VoirieLocaleLayer({
             <Polyline
               positions={pts}
               interactive={false}
-              pathOptions={{ color: s.couleur, weight: s.poids, opacity: s.opacite }}
+              pathOptions={{ color: s.couleur, weight: s.poids, opacity: opaciteVoie }}
             />
             <Polyline
               positions={pts}

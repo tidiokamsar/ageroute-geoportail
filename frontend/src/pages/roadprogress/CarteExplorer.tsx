@@ -6,9 +6,11 @@ import { FONDS, ZOOM_CADRAGE_MAX, ZOOM_MAX, type CleFond } from "../../component
 import { ElementsCarteHorsTabulation } from "../../components/carte/ElementsCarteHorsTabulation";
 import { ouvrageIcon, TYPE_OUVRAGE_LABEL } from "../geoportail/symbols";
 import { CREDIT_DONNEES } from "../geoportail/types";
+import { LIBELLE_VOIRIE, VoirieLocaleLayer, type CategorieVoirie } from "../geoportail/VoirieLocaleLayer";
 import {
-  ETATS_VISUELS, STATUTS_VALIDATION, lignesLatLng, limites, phraseEtats, statutChantierVisuel, totalEtats,
-  type OuvrageProjet, type ProjetCarte, type ReponseCarteProjet, type ResumeEtats, type SectionCarte,
+  ETATS_VISUELS, STATUTS_VALIDATION, lignesLatLng, limites, opaciteFeuille, phraseEtats, statutChantierVisuel, styleTroncon, totalEtats,
+  type OuvrageProjet, type Opacites, type ProjetCarte, type ReponseCarteProjet, type ResumeEtats, type SectionCarte,
+  type TronconCarte,
 } from "../../lib/roadprogressCarte";
 
 /**
@@ -82,6 +84,10 @@ function EtatVue({ onChange }: { onChange: (vue: VueCarteExplorer) => void }) {
 }
 
 import { positionsSection, type SectionReseau } from "../../lib/reseauNational";
+
+/** Toutes les categories de voirie locale : le panneau des couches ne les filtre pas, la couche est deja bornee par emprise. */
+const TOUTES_CATEGORIES_VOIRIE = new Set(Object.keys(LIBELLE_VOIRIE) as CategorieVoirie[]);
+
 export interface PropsCarteExplorer {
   parcours?: SectionReseau[];
   fond: CleFond;
@@ -95,15 +101,28 @@ export interface PropsCarteExplorer {
   onChoisirOuvrage: (id: string) => void;
   vueInitiale?: VueCarteExplorer;
   onVueChange?: (vue: VueCarteExplorer) => void;
+  /** Lot 1 : couches de reference. Le troncon sans trace n'arrive jamais ici (il n'a pas de geometrie). */
+  referentiel?: TronconCarte[];
+  /** Lot 1 : ouvrages du referentiel (vue nationale ; dans un projet, `ouvrages` porte ceux du projet). */
+  ouvragesReferentiel?: OuvrageProjet[];
+  /** Lot 1 : voirie locale (source externe) chargee par emprise, zoom 12 et plus. */
+  voirie?: { active: boolean; opacite: number };
+  /** Remonte l'etat de chargement de la voirie locale au panneau des couches. */
+  onEtatVoirie?: (etat: { zoomSuffisant: boolean; chargement: boolean; voies: number; promues: number; tronque: boolean; erreur: string | null }) => void;
+  /** Lot 1 : transparence par couche, en pourcent (RP-F-004). Absent : opacites par defaut. */
+  opacites?: Opacites;
 }
 
 export function CarteExplorer(p: PropsCarteExplorer) {
   const f = FONDS[p.fond];
   const enProjet = p.projet !== null;
+  const opacites = p.opacites;
+  const opa = (cle: Parameters<typeof opaciteFeuille>[1]) => (opacites ? opaciteFeuille(opacites, cle) : 1);
 
   const lignesProjets = useMemo(() => p.projets.map((x) => ({ projet: x, lignes: lignesLatLng(x.geometrie) })), [p.projets]);
   const lignesSections = useMemo(() => (p.projet?.sections ?? []).map((s) => ({ section: s, lignes: lignesLatLng(s.geometrie) })), [p.projet]);
   const empriseProjet = useMemo(() => lignesLatLng(p.projet?.emprise ?? null), [p.projet]);
+  const lignesReferentiel = useMemo(() => (p.referentiel ?? []).map((t) => ({ troncon: t, lignes: lignesLatLng(t.geometrie) })), [p.referentiel]);
 
   const cible = useMemo(() => {
     if (enProjet) return limites([...empriseProjet, ...lignesSections.flatMap((s) => s.lignes)]);
@@ -124,15 +143,32 @@ export function CarteExplorer(p: PropsCarteExplorer) {
         <Coordonnees />
         <ElementsCarteHorsTabulation />
 
+        {/* ORDRE DE DESSIN : voirie locale, referentiel, travaux (parcours RN de l'inventaire puis chantiers/sections), ouvrages.
+            Les couches de reference ne captent pas le clic : la consultation passe par les listes et les fiches du volet. */}
+        {p.voirie?.active && (
+          <VoirieLocaleLayer categories={TOUTES_CATEGORIES_VOIRIE} opacite={p.voirie.opacite} onChargement={p.onEtatVoirie} />
+        )}
+        {lignesReferentiel.map(({ troncon, lignes }) => {
+          const style = styleTroncon(troncon.classe);
+          return lignes.map((l, k) => (
+            <Polyline
+              key={`ref-${troncon.id}-${k}`}
+              positions={l}
+              interactive={false}
+              pathOptions={{ color: style.couleur, weight: style.poids, dashArray: style.motif, opacity: opa("referentiel") }}
+            />
+          ));
+        })}
+
         {!enProjet && p.parcours?.map(s=>s.geometrie && <Polyline key={s.id} positions={positionsSection(s)} pathOptions={{color:"#0369a1",weight:5,opacity:0.7,dashArray:"6 4",interactive:false}} />)}
-        {!enProjet && lignesProjets.map(({ projet, lignes }) => {
+        {!enProjet && opacites?.travaux !== 0 && lignesProjets.map(({ projet, lignes }) => {
           const v = statutChantierVisuel(projet.statut);
           const choisi = p.selection?.type === "projet" && p.selection.id === projet.id;
           return lignes.map((l, k) => (
             <Polyline
               key={`${projet.id}-${k}`}
               positions={l}
-              pathOptions={{ color: choisi ? "#d4a017" : v.couleur, weight: choisi ? 8 : 5, dashArray: v.trait, opacity: 0.95 }}
+              pathOptions={{ color: choisi ? "#d4a017" : v.couleur, weight: choisi ? 8 : 5, dashArray: v.trait, opacity: Math.min(0.95, opa("travaux")) }}
               eventHandlers={{ click: () => p.onChoisirProjet(projet.id) }}
             >
               <Tooltip sticky>{`${projet.intitule} (${v.libelle}) : ${totalEtats(projet.etatsActivites) ? phraseEtats(projet.etatsActivites) : "aucune activité documentée"}`}</Tooltip>
@@ -140,17 +176,17 @@ export function CarteExplorer(p: PropsCarteExplorer) {
           ));
         })}
 
-        {enProjet && empriseProjet.map((l, k) => (
-          <Polyline key={`emprise-${k}`} positions={l} pathOptions={{ color: "#4b5563", weight: 10, opacity: 0.25, interactive: false }} />
+        {enProjet && opacites?.travaux !== 0 && empriseProjet.map((l, k) => (
+          <Polyline key={`emprise-${k}`} positions={l} pathOptions={{ color: "#4b5563", weight: 10, opacity: 0.25 * opa("travaux"), interactive: false }} />
         ))}
 
-        {enProjet && lignesSections.map(({ section, lignes }) => {
+        {enProjet && opacites?.travaux !== 0 && lignesSections.map(({ section, lignes }) => {
           const choisie = p.selection?.type === "section" && p.selection.id === section.id;
           const style = styleSection(section, p.filtreActivitesActif, choisie);
           return (
             <Fragment key={section.id}>
               {lignes.map((l, k) => (
-                <Polyline key={`${section.id}-${k}`} positions={l} pathOptions={{ ...style, bubblingMouseEvents: false }} eventHandlers={{ click: () => p.onChoisirSection(section.id) }}>
+                <Polyline key={`${section.id}-${k}`} positions={l} pathOptions={{ ...style, opacity: Math.min(style.opacity ?? 0.95, opa("travaux")), bubblingMouseEvents: false }} eventHandlers={{ click: () => p.onChoisirSection(section.id) }}>
                   <Tooltip sticky>{`Section ${section.troncon.code} (${section.methodeLibelle}) : ${phraseEtats(section.etats)}`}</Tooltip>
                 </Polyline>
               ))}
@@ -160,6 +196,7 @@ export function CarteExplorer(p: PropsCarteExplorer) {
                   icon={iconeRepere(section.etats, choisie)}
                   keyboard={false}
                   zIndexOffset={choisie ? 1000 : 0}
+                  opacity={opa("travaux")}
                   eventHandlers={{ click: () => p.onChoisirSection(section.id) }}
                 />
               )}
@@ -167,8 +204,8 @@ export function CarteExplorer(p: PropsCarteExplorer) {
           );
         })}
 
-        {enProjet && p.ouvrages.filter((o) => o.localise).map((o) => (
-          <Marker key={o.id} position={[o.lat as number, o.lon as number]} icon={ouvrageIcon(o.type, o.etat, o.repris)} keyboard={false} eventHandlers={{ click: () => p.onChoisirOuvrage(o.id) }}>
+        {(enProjet ? p.ouvrages : p.ouvragesReferentiel ?? []).filter((o) => o.localise).map((o) => (
+          <Marker key={`ouv-${o.id}`} position={[o.lat as number, o.lon as number]} icon={ouvrageIcon(o.type, o.etat, o.repris)} keyboard={false} opacity={opa("ouvrages")} eventHandlers={{ click: () => p.onChoisirOuvrage(o.id) }}>
             <Tooltip>{`${TYPE_OUVRAGE_LABEL[o.type] ?? o.type} : ${o.nom}`}</Tooltip>
           </Marker>
         ))}

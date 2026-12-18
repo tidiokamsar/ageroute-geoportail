@@ -2,12 +2,17 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { FONDS, FOND_PAR_DEFAUT, type CleFond } from "../../components/decision/carte/fonds";
 import {
-  ecrireFiltres, filtresActivitesActifs, lireFiltres, phraseEtats, statutChantierVisuel, type FiltresExplorer,
+  ecrireCouches, ecrireFiltres, ecrireOpacites, filtresActivitesActifs, lireCouches, lireFiltres, lireOpacites,
+  phraseEtats, statutChantierVisuel, type CleCouche, type EtatCouches, type FiltresExplorer, type Opacites,
 } from "../../lib/roadprogressCarte";
-import { messageErreur, useCarteProjet, useCarteProjets, useCatalogueActivites, useOuvragesProjet, useRegions } from "../../lib/roadprogressCarteApi";
+import {
+  messageErreur, useCarteProjet, useCarteProjets, useCatalogueActivites, useOuvragesProjet, useOuvragesReferentiel,
+  useReferentielCarte, useRegions,
+} from "../../lib/roadprogressCarteApi";
 import { CarteExplorer, type VueCarteExplorer } from "./CarteExplorer";
 import { LegendeExplorer, ResumeEtatsActivites } from "./Etats";
 import { FicheOuvrage, FicheProjet, FicheSection } from "./Fiches";
+import { PanneauCouches, type EtatVoirieLocale } from "./PanneauCouches";
 import { PanneauFiltres } from "./PanneauFiltres";
 import { GalerieChronologie } from "./GalerieChronologie";
 import { PresentationProjet } from "./PresentationProjet";
@@ -60,6 +65,19 @@ export function ExplorerPage() {
   const projet = useCarteProjet(projetId, filtres);
   const ouvrages = useOuvragesProjet(projetId);
 
+  // Lot 1 : les couches vivent dans l'adresse comme les filtres. La voirie locale (source externe, 262 000 objets) est
+  // DESACTIVEE par defaut : elle se charge par emprise, a partir du zoom 12 seulement.
+  const couches = useMemo(() => lireCouches(params), [params]);
+  const opacites = useMemo(() => lireOpacites(params), [params]);
+  const [etatVoirie, setEtatVoirie] = useState<EtatVoirieLocale | null>(null);
+  const referentiel = useReferentielCarte(filtres, couches.referentiel);
+  const ouvragesReferentiel = useOuvragesReferentiel(filtres, couches.ouvrages && !projetId);
+  const changerCouches = (e: EtatCouches) => setParams(ecrireCouches(ecrireOpacites(params, opacites), e));
+  const changerOpacite = (cle: CleCouche, valeur: number) => {
+    const o: Opacites = { ...opacites, [cle]: valeur };
+    setParams(ecrireOpacites(ecrireCouches(params, couches), o));
+  };
+
   const choisirProjet = (id: string) => maj((p) => { p.set("projet", id); p.delete("section"); p.delete("ouvrage"); p.delete("focusLat"); p.delete("focusLon"); });
   const choisirSection = (id: string) => maj((p) => { p.set("section", id); p.delete("ouvrage"); p.delete("focusLat"); p.delete("focusLon"); });
   const choisirOuvrage = (id: string) => maj((p) => { p.set("ouvrage", id); p.delete("section"); });
@@ -91,7 +109,18 @@ export function ExplorerPage() {
   });
   const nonLocalises = projets.filter((x) => x.geometrie === null);
   const ouvrage = ouvrageId ? ouvrages.data?.ouvrages.find((o) => o.id === ouvrageId) ?? null : null;
+  // Vue nationale : un ouvrage du REFERENTIEL peut etre ouvert depuis la carte (RP-F-007). Sa fiche est celle du geoportail,
+  // la meme que dans un projet ; seul le retour change de libelle.
+  const ouvrageNational = !projetId && ouvrageId ? ouvragesReferentiel.data?.ouvrages.find((o) => o.id === ouvrageId) ?? null : null;
   const selection = sectionId ? { type: "section" as const, id: sectionId } : ouvrageId ? { type: "ouvrage" as const, id: ouvrageId } : projetId ? { type: "projet" as const, id: projetId } : null;
+
+  // Fil d'Ariane (RP-F-007) : chaque etape remonte d'un niveau dans l'adresse, sans jamais perdre les filtres de donnees.
+  const nomRegion = regions.data?.find((r) => r.id === filtres.regionId)?.nom ?? "Région";
+  const titreProjet = projet.data?.projet.intitule ?? "Projet";
+  const sectionChoisie = projet.data?.sections.find((s) => s.id === sectionId) ?? null;
+  const titreOuvrage = ouvrage?.nom ?? ouvrageNational?.nom ?? "Ouvrage";
+  const retourNational = () => maj((p) => { p.delete("projet"); p.delete("section"); p.delete("ouvrage"); p.delete("focusLat"); p.delete("focusLon"); p.delete("region"); });
+  const retourRegion = () => maj((p) => { p.delete("projet"); p.delete("section"); p.delete("ouvrage"); p.delete("focusLat"); p.delete("focusLon"); });
   const vueInitiale = Number.isFinite(focusLat) && Number.isFinite(focusLon) && params.has("focusLat") && params.has("focusLon")
     ? { centre: [focusLat, focusLon] as [number, number], zoom: 14 }
     : undefined;
@@ -111,17 +140,73 @@ export function ExplorerPage() {
           Où, quoi et quand les travaux sont documentés, chantier par chantier. Consultation seulement : les sources restent les modules Chantiers,
           Tronçons et Ouvrages. Aucun montant ni avancement calculé n'est montré.
         </p>
+        <nav aria-label="Fil d'Ariane" className="mt-1 text-sm">
+          <ol className="flex flex-wrap items-center gap-1">
+            <li>
+              {projetId || filtres.regionId
+                ? <button type="button" className="underline text-navy min-h-11" onClick={retourNational}>National</button>
+                : <span aria-current="page" className="font-medium text-gray-900">National</span>}
+            </li>
+            {filtres.regionId && (
+              <li className="flex items-center gap-1">
+                <span aria-hidden="true" className="text-gray-500">›</span>
+                {projetId
+                  ? <button type="button" className="underline text-navy min-h-11" onClick={retourRegion}>{nomRegion}</button>
+                  : <span aria-current="page" className="font-medium text-gray-900">{nomRegion}</span>}
+              </li>
+            )}
+            {projetId && (
+              <li className="flex items-center gap-1">
+                <span aria-hidden="true" className="text-gray-500">›</span>
+                {sectionId || ouvrageId
+                  ? <button type="button" className="underline text-navy min-h-11" onClick={fermerDetail}>{titreProjet}</button>
+                  : <span aria-current="page" className="font-medium text-gray-900">{titreProjet}</span>}
+              </li>
+            )}
+            {sectionId && sectionChoisie && (
+              <li className="flex items-center gap-1">
+                <span aria-hidden="true" className="text-gray-500">›</span>
+                <span aria-current="page" className="font-medium text-gray-900">Section {sectionChoisie.troncon.code}</span>
+              </li>
+            )}
+            {ouvrageId && (ouvrage || ouvrageNational) && (
+              <li className="flex items-center gap-1">
+                <span aria-hidden="true" className="text-gray-500">›</span>
+                <span aria-current="page" className="font-medium text-gray-900">{titreOuvrage}</span>
+              </li>
+            )}
+          </ol>
+        </nav>
       </header>
 
       <div className="grid gap-3 xl:grid-cols-[18rem_minmax(0,1fr)_24rem]">
         <aside aria-label="Filtres et légende" className="space-y-3">
-          <PanneauFiltres filtres={filtres} onChange={changerFiltres} catalogue={catalogue.data} regions={regions.data} enProjet={projetId !== null} />
+          <PanneauFiltres
+            filtres={filtres}
+            onChange={changerFiltres}
+            catalogue={catalogue.data}
+            regions={regions.data}
+            enProjet={projetId !== null}
+            troncons={(referentiel.data?.troncons ?? []).map((t) => ({ id: t.id, code: t.code, nom: t.nom }))}
+            tronconsTronque={referentiel.data?.tronque ?? false}
+          />
           <div className="rounded-lg border border-gray-200 bg-white p-3 text-sm">
             <label htmlFor="rp-fond" className="block font-medium text-gray-900">Fond de plan</label>
             <select id="rp-fond" value={fond} onChange={(e) => maj((p) => p.set("fond", e.target.value))} className="mt-1 min-h-11 w-full rounded border border-gray-300 px-2">
               {(Object.keys(FONDS) as CleFond[]).map((k) => <option key={k} value={k}>{FONDS[k].label}</option>)}
             </select>
           </div>
+          <PanneauCouches
+            etat={couches}
+            opacites={opacites}
+            onChangeEtat={changerCouches}
+            onChangeOpacite={changerOpacite}
+            onChangeFiltres={changerFiltres}
+            filtres={filtres}
+            referentiel={referentiel.data}
+            ouvrages={ouvragesReferentiel.data}
+            etatVoirie={etatVoirie}
+          />
           {!projetId && carte.data && <>
             <button type="button" className="min-h-11 rounded bg-navy px-3 text-white" onClick={()=>{briefing.current?.showModal();setPresenter(true);}}>Présenter la sélection</button>
             <dialog ref={briefing} aria-label="Briefing géographique" onClose={()=>setPresenter(false)} className="fixed inset-0 m-0 h-full max-h-full w-full max-w-full p-0">
@@ -151,6 +236,11 @@ export function ExplorerPage() {
             selection={selection}
             vueInitiale={vueInitiale}
             onVueChange={setVueCarte}
+            referentiel={couches.referentiel ? referentiel.data?.troncons : undefined}
+            ouvragesReferentiel={couches.ouvrages ? ouvragesReferentiel.data?.ouvrages : undefined}
+            voirie={couches.voirie ? { active: true, opacite: Math.max(0.05, opacites.voirie / 100) } : { active: false, opacite: 1 }}
+            onEtatVoirie={setEtatVoirie}
+            opacites={opacites}
             onChoisirProjet={choisirProjet}
             onChoisirSection={choisirSection}
             onChoisirOuvrage={choisirOuvrage}
@@ -158,7 +248,10 @@ export function ExplorerPage() {
         </section>
 
         <aside aria-label="Fiche" className="max-h-[min(78vh,760px)] overflow-y-auto rounded-lg border border-gray-200 bg-white p-3">
-          {!projetId && (
+          {!projetId && ouvrageNational && (
+            <FicheOuvrage ouvrage={ouvrageNational} onFermer={fermerDetail} libelleFermer="Retour à la carte nationale" />
+          )}
+          {!projetId && !ouvrageNational && (
             <div className="text-sm">
               <h2 className="text-base font-semibold text-navy">Chantiers</h2>
               {carte.isLoading && <p role="status">Chargement des chantiers…</p>}

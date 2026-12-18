@@ -74,6 +74,20 @@ function donnees() {
       section: section("s1"), chantier: { id: "c1", intitule: "Reconstruction de la RN1 Coyah - Kindia (section 2)", statut: "EN_COURS", region: "Kindia", referenceReseauNational: "RN1#2" },
       portion: null, activites: [activite("a1", "s1", "VALIDE", "2026-03-05T00:00:00Z"), activite("a2", "s1", "A_VALIDER", null)], etats: etats(1, 1), inventaire: null,
     },
+    "/v2/roadprogress/carte/referentiel": {
+      provenance: "Référentiel routier (module Tronçons) : lecture du patrimoine ouverte aux comptes connectés, périmètre régional appliqué.",
+      dateReference: "2026-12-10T00:00:00Z",
+      troncons: [
+        { id: "t1", code: "RN1-01", nom: "Kolenté - Coyah", classe: "RN", regionId: 3, region: "Kindia", prefecture: "Coyah", longueurKm: 42, sourceType: "IMPORT_CODE_PATTERN", sourceDetectedAt: "2026-09-01T00:00:00Z", geometrie: null },
+      ],
+      total: 2, sansTrace: 1, tronque: false, limite: 1000, prefectures: ["Coyah", "Kindia"],
+    },
+    "/v2/roadprogress/carte/ouvrages": {
+      provenance: "Référentiel des ouvrages : lecture du patrimoine ouverte aux comptes connectés, périmètre régional appliqué.",
+      dateReference: null,
+      ouvrages: [{ id: "or1", nom: "Pont référentiel", type: "PONT", etat: "BON", pk: 3, code: null, tronconId: "t1", tronconCode: "RN1-01", lat: 9.6, lon: -13.6, ligne: null, repris: false, derniereInspectionDate: null, localise: true }],
+      total: 1, sansLocalisation: 0, tronque: false, limite: 500,
+    },
   };
 }
 
@@ -193,6 +207,91 @@ describe("vue d'un projet", () => {
     h.statut["/v2/roadprogress/carte/projets/c1"] = 404;
     rendre("/chantiers/evolution?projet=c1");
     expect(await screen.findByRole("alert")).toHaveTextContent(/pas dans votre périmètre/);
+  });
+});
+
+// ============================ Lot 1 : couches, categories et navigation ============================
+
+const LIGNE_REF = { type: "LineString", coordinates: [[-13.7, 9.7], [-13.69, 9.7]] };
+
+describe("couches, categories et navigation (Lot 1)", () => {
+  it("le panneau porte provenance et date de reference de chaque couche, ou dit leur absence ; aucune couche de reseaux ni de conflits n'est proposee", async () => {
+    rendre("/chantiers/evolution");
+    expect(await screen.findByText(/Module Tronçons : lecture du patrimoine/)).toBeInTheDocument();
+    expect(await screen.findByText(/Date de référence : 10\/12\/2026/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Date de référence non disponible/).length).toBeGreaterThanOrEqual(2); // ouvrages (null servi) et travaux (aucune date de couche)
+    expect(screen.queryByText(/concessionnaire/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/conflit d'emprise/i)).not.toBeInTheDocument();
+  });
+
+  it("activer, desactiver et regler la transparence d'une couche vivent dans l'adresse", async () => {
+    rendre("/chantiers/evolution");
+    await screen.findByRole("list", { name: "Chantiers" });
+    await userEvent.click(screen.getByRole("checkbox", { name: "Référentiel routier (tronçons)" }));
+    await waitFor(() => expect(adresse).toContain("couches="));
+    expect(adresse).not.toContain("referentiel");
+    await userEvent.click(screen.getByRole("checkbox", { name: "Voirie locale (RU, source externe)" }));
+    await waitFor(() => expect(adresse).toContain("voirie"));
+    const panneau = within(screen.getByRole("region", { name: "Couches" }));
+    const curseur = panneau.getAllByLabelText("Transparence (0 %)").find((i) => i.id.includes("opacite-travaux"))!;
+    fireEvent.change(curseur, { target: { value: "30" } });
+    await waitFor(() => expect(adresse).toContain("opacite=travaux%3A30"));
+  });
+
+  it("dessine la couche referentiel et ses ouvrages actives ; l'ouvrage ouvre sa fiche depuis la vue nationale", async () => {
+    h.reponses["/v2/roadprogress/carte/referentiel"] = {
+      ...(h.reponses["/v2/roadprogress/carte/referentiel"] as Record<string, unknown>),
+      troncons: [{ id: "t1", code: "RN1-01", nom: "Kolenté - Coyah", classe: "RN", regionId: 3, region: "Kindia", prefecture: "Coyah", longueurKm: 42, sourceType: null, sourceDetectedAt: null, geometrie: LIGNE_REF }],
+    };
+    rendre("/chantiers/evolution");
+    await screen.findByRole("list", { name: "Chantiers" });
+    // 1 ligne de chantier + 1 ligne de troncon du referentiel.
+    await waitFor(() => expect(screen.getAllByTestId("ligne")).toHaveLength(2));
+    const marqueur = screen.getAllByTestId("marqueur").find((m) => within(m).getByText(/Pont référentiel/));
+    expect(marqueur).toBeDefined();
+    await userEvent.click(marqueur!);
+    expect(await screen.findByRole("heading", { name: /Pont : Pont référentiel/ })).toBeInTheDocument();
+    expect(adresse).toContain("ouvrage=or1");
+    expect(screen.getByRole("button", { name: "Retour à la carte nationale" })).toBeInTheDocument();
+  });
+
+  it("le filtre de categorie part aux chantiers ET au referentiel, et vit dans l'adresse", async () => {
+    rendre("/chantiers/evolution");
+    await screen.findByRole("list", { name: "Chantiers" });
+    await userEvent.click(screen.getByRole("checkbox", { name: "RN · Route nationale" }));
+    await waitFor(() => expect(adresse).toContain("classe=RN"));
+    await waitFor(() => expect(h.appels.some((a) => a.url === "/v2/roadprogress/carte/projets" && a.params?.classe === "RN")).toBe(true));
+    await waitFor(() => expect(h.appels.some((a) => a.url === "/v2/roadprogress/carte/referentiel" && a.params?.classe === "RN")).toBe(true));
+  });
+
+  it("la prefecture ne part qu'a la couche referentiel ; le troncon ne part qu'aux chantiers", async () => {
+    rendre("/chantiers/evolution");
+    await screen.findByRole("list", { name: "Chantiers" });
+    await userEvent.selectOptions(screen.getByLabelText("Préfecture (référentiel seulement)"), "Coyah");
+    await waitFor(() => expect(adresse).toContain("prefecture=Coyah"));
+    await waitFor(() => expect(h.appels.some((a) => a.url === "/v2/roadprogress/carte/referentiel" && a.params?.prefecture === "Coyah")).toBe(true));
+    expect(h.appels.some((a) => a.url === "/v2/roadprogress/carte/projets" && a.params && "prefecture" in a.params)).toBe(false);
+
+    await userEvent.selectOptions(screen.getByLabelText("Tronçon"), "t1");
+    await waitFor(() => expect(adresse).toContain("troncon=t1"));
+    await waitFor(() => expect(h.appels.some((a) => a.url === "/v2/roadprogress/carte/projets" && a.params?.troncon === "t1")).toBe(true));
+    expect(h.appels.some((a) => a.url === "/v2/roadprogress/carte/referentiel" && a.params && "troncon" in a.params)).toBe(false);
+  });
+
+  it("le fil d'Ariane suit national > region > projet et remonte sans perdre les filtres", async () => {
+    rendre("/chantiers/evolution?region=3");
+    const liste = await screen.findByRole("list", { name: "Chantiers" });
+    const fil = screen.getByRole("navigation", { name: "Fil d'Ariane" });
+    expect(fil).toHaveTextContent("National");
+    expect(fil).toHaveTextContent("Kindia");
+    await userEvent.click(within(liste).getByRole("button", { name: /Reconstruction de la RN1/ }));
+    await waitFor(() => expect(adresse).toContain("projet=c1"));
+    expect(screen.getByRole("navigation", { name: "Fil d'Ariane" })).toHaveTextContent(/Reconstruction de la RN1/);
+    await userEvent.click(within(fil).getByRole("button", { name: "Kindia" }));
+    await waitFor(() => expect(adresse).not.toContain("projet=c1"));
+    expect(adresse).toContain("region=3");
+    await userEvent.click(within(fil).getByRole("button", { name: "National" }));
+    await waitFor(() => expect(adresse).not.toContain("region=3"));
   });
 });
 

@@ -217,12 +217,12 @@ export function FicheSection({ id, onFermer }: { id: string; onFermer: () => voi
   );
 }
 
-export function FicheOuvrage({ ouvrage, onFermer }: { ouvrage: OuvrageProjet; onFermer: () => void }) {
+export function FicheOuvrage({ ouvrage, onFermer, libelleFermer }: { ouvrage: OuvrageProjet; onFermer: () => void; /** Vue nationale (Lot 1) : l'ouvrage vient du referentiel, il n'y a pas de projet a laquelle revenir. */ libelleFermer?: string }) {
   return (
     <article aria-labelledby="rp-fiche-ouvrage" className="text-sm">
       <div className="flex items-start justify-between gap-2">
         <h2 id="rp-fiche-ouvrage" className="text-base font-semibold text-navy">{TYPE_OUVRAGE_LABEL[ouvrage.type] ?? ouvrage.type} : {ouvrage.nom}</h2>
-        <button type="button" onClick={onFermer} className="min-h-11 shrink-0 rounded border border-gray-300 px-3 text-sm hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold/60">Retour au projet</button>
+        <button type="button" onClick={onFermer} className="min-h-11 shrink-0 rounded border border-gray-300 px-3 text-sm hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold/60">{libelleFermer ?? "Retour au projet"}</button>
       </div>
       <p className="text-xs text-gray-700">Résumé de consultation. La fiche complète de l'ouvrage (inspections, photos, documents) est celle du géoportail.</p>
       <dl className="mt-2">

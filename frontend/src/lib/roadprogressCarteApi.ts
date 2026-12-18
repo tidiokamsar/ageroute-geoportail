@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
 import {
-  parametresApi, type EntreeCatalogue, type FiltresExplorer, type ReponseCarteProjet, type ReponseCarteProjets, type ReponseFicheSection,
-  type ReponseOuvrages,
+  parametresApi, parametresReferentiel, type EntreeCatalogue, type FiltresExplorer, type ReponseCarteProjet,
+  type ReponseCarteProjets, type ReponseFicheSection, type ReponseOuvrages, type ReponseOuvragesReferentiel,
+  type ReponseReferentiel,
 } from "./roadprogressCarte";
 
-/** Lectures de la carte RoadProgress (Lot 2). Toutes en GET ; le serveur recalcule droits et perimetre a chaque appel. */
+/** Lectures de la carte RoadProgress (Lot 2 ; Lot 1 pour les couches de reference). Toutes en GET ; le serveur recalcule droits et perimetre a chaque appel. */
 
 const BASE = "/v2/roadprogress";
 
@@ -30,6 +31,26 @@ export function useCarteProjets(f: FiltresExplorer) {
   return useQuery({
     queryKey: ["roadprogress", "carte", params],
     queryFn: async ({ signal }) => (await api.get<ReponseCarteProjets>(`${BASE}/carte/projets`, { params: { ...params, zoom: 9 }, signal })).data,
+  });
+}
+
+/** Couche du referentiel routier (troncons par classe), au zoom national. Chargee seulement quand la couche est activee. */
+export function useReferentielCarte(f: FiltresExplorer, active: boolean) {
+  const params = parametresReferentiel(f);
+  return useQuery({
+    queryKey: ["roadprogress", "referentiel", params],
+    enabled: active,
+    queryFn: async ({ signal }) => (await api.get<ReponseReferentiel>(`${BASE}/carte/referentiel`, { params: { ...params, zoom: 9 }, signal })).data,
+  });
+}
+
+/** Couche des ouvrages du referentiel (vue nationale). Chargee seulement quand la couche est activee. */
+export function useOuvragesReferentiel(f: FiltresExplorer, active: boolean) {
+  const params: Record<string, string> = f.regionId ? { regionId: String(f.regionId) } : {};
+  return useQuery({
+    queryKey: ["roadprogress", "ouvrages-referentiel", params],
+    enabled: active,
+    queryFn: async ({ signal }) => (await api.get<ReponseOuvragesReferentiel>(`${BASE}/carte/ouvrages`, { params: { ...params, zoom: 9 }, signal })).data,
   });
 }
 
