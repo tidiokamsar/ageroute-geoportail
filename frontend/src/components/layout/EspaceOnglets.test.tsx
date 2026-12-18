@@ -28,14 +28,16 @@ const onglets = () => (barre() ? within(barre()!).getAllByRole("link").map((t) =
 const selectionnes = () => within(barre()!).getAllByRole("link").filter((t) => t.getAttribute("aria-current") === "page").map((t) => t.textContent);
 
 describe("EspaceOnglets : quels onglets, lequel est selectionne", () => {
-  it("Travaux et budget pour un ADMIN : les sept pages, dans l'ordre, chacune vers sa route", () => {
+  it("Travaux et budget pour un ADMIN : les huit pages, dans l'ordre, chacune vers sa route", () => {
     h.user = { id: "u", role: "ADMIN", modulesAutorises: [] };
     rendreA(<EspaceOnglets />, "/programmation/moteur");
     expect(screen.getByRole("navigation", { name: "Pages de l'espace Travaux et budget" })).toBeInTheDocument();
     // Plus de role « tab » : ces liens changent de page, ce ne sont pas des onglets ARIA (revue m4).
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.queryAllByRole("tab")).toHaveLength(0);
-    expect(onglets()).toEqual(["Chantiers", "Ordres de travaux", "Marchés", "Programmation", "Priorités d'entretien", "Scénarios budgétaires", "Projets de voirie"]);
+    // « Évolution des travaux » (RoadProgress, /chantiers/evolution) est entre le 16/12/2026, apres Chantiers.
+    expect(onglets()).toEqual(["Chantiers", "Évolution des travaux", "Ordres de travaux", "Marchés", "Programmation", "Priorités d'entretien", "Scénarios budgétaires", "Projets de voirie"]);
+    expect(lien("Évolution des travaux")).toHaveAttribute("href", "/chantiers/evolution");
     expect(lien("Scénarios budgétaires")).toHaveAttribute("href", "/programmation/moteur");
     expect(selectionnes()).toEqual(["Scénarios budgétaires"]);
   });
