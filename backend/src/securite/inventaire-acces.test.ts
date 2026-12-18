@@ -236,7 +236,7 @@ const SANS_MODULE: Exception[] = [
   { motif: /^\w+ \/api\/v2\/correspondances(\/|$)/, raison: "D-C1-4 : table de correspondance des identifiants externes ; lecture a tout compte connecte, ecriture ADMIN et GESTIONNAIRE" },
   { motif: /^GET \/api\/v2\/mobile\/apk(\/info)?$/, raison: "telechargement de l'application de terrain par tout compte connecte (journalise SECURITY_EVENT)" },
   { motif: /^GET \/api\/v2$/, raison: "inventaire de la surface v2, reserve aux comptes connectes" },
-  { motif: /^\w+ \/api\/v2\/roadprogress(\/|$)/, raison: "RoadProgress (Lot 0, docs/reports/ROADPROGRESS-LOT-00-RAPPORT.md section 7) : agregateur de lecture SANS cle propre par decision d'architecture ; chaque objet servi porte le controle d'acces de son module source dans le handler (modulesAutorisesDe pour les photos d'OT, perimetreObservations pour les releves, perimetre de presentations.regles.ts pour les donnees du visualiseur) ; le test des routes roadprogress eprouve l'absence de tout champ financier" },
+  { motif: /^\w+ \/api\/v2\/roadprogress(\/|$)/, raison: "RoadProgress (Lot 0, docs/reports/ROADPROGRESS-LOT-00-RAPPORT.md section 7) : agregateur de lecture SANS cle propre par decision d'architecture ; chaque objet servi porte le controle d'acces de son module source dans le handler (modulesAutorisesDe pour les photos d'OT, perimetreObservations pour les releves, perimetre de presentations.regles.ts pour les donnees du visualiseur, lecture du patrimoine pour les couches du referentiel de carte.referentiel) ; le prefixe est AUSSI un DOMAINE TERRITORIAL (DOMAINES_TERRITORIAUX ci-dessous, Lot 1 unification) : toute route nouvelle sous ce prefixe doit soit porter une garde territoriale, soit figurer dans SANS_GARDE_TERRITORIALE avec sa raison ; le test des routes roadprogress eprouve l'absence de tout champ financier" },
 ];
 
 /**
@@ -244,7 +244,7 @@ const SANS_MODULE: Exception[] = [
  * garde territoriale. Les lectures de liste, dont le filtre est dans le handler (`filtreRegion`, `regions` du depot), sont
  * listees : leur comportement est prouve par le banc `controle-acces.integration.mts`, pas par la structure.
  */
-const DOMAINES_TERRITORIAUX = [/^\w+ \/api\/ordres-travaux(\/|$)/, /^\w+ \/api\/v2\/missions(\/|$)/, /^\w+ \/api\/v2\/programmation(\/|$)/, /^\w+ \/api\/v2\/projets-voirie(\/|$)/, /^\w+ \/api\/v2\/terrain(\/|$)/];
+const DOMAINES_TERRITORIAUX = [/^\w+ \/api\/ordres-travaux(\/|$)/, /^\w+ \/api\/v2\/missions(\/|$)/, /^\w+ \/api\/v2\/programmation(\/|$)/, /^\w+ \/api\/v2\/projets-voirie(\/|$)/, /^\w+ \/api\/v2\/terrain(\/|$)/, /^\w+ \/api\/v2\/roadprogress(\/|$)/];
 const SANS_GARDE_TERRITORIALE: Exception[] = [
   { motif: /^GET \/api\/v2\/terrain\/carte$/, raison: "epingles et traces filtrees DANS la requete SQL par les regions du compte et par la portee des releves (terrain/lecture.ts) ; banc mises-a-jour-terrain, section C" },
   { motif: /^GET \/api\/v2\/terrain\/superposition$/, raison: "cibles filtrees dans la requete SQL par les regions du compte ; une region etrangere demandee est refusee en 403 dans le handler ; banc mises-a-jour-terrain, section D" },
@@ -271,6 +271,18 @@ const SANS_GARDE_TERRITORIALE: Exception[] = [
   { motif: /^GET \/api\/v2\/programmation\/moteur\/ppe\/simulations$/, raison: "liste filtree dans le depot (regions) ; banc F6" },
   { motif: /^\w+ \/api\/v2\/programmation\/moteur\/parametres(\/|$)/, raison: "ponderations et seuils : reglages nationaux, pas des donnees regionales" },
   { motif: /^GET \/api\/v2\/programmation\/moteur\/praticabilite$/, raison: "etat de branchement d'un referentiel national (D-02), aucune donnee regionale" },
+  // RoadProgress (Lot 1 unification) : le prefixe est un domaine territorial depuis le 18/12/2026. AUCUNE route de ce
+  // prefixe ne porte la garde middleware : chaque lecture filtre son perimetre DANS la requete ou le handler, eprouve par
+  // les tests des fichiers roadprogress.routes.test.ts et roadprogress-carte.routes.test.ts et par le banc
+  // tests-integration/roadprogress-carte.integration.mts.
+  { motif: /^GET \/api\/v2\/roadprogress\/portefeuille$/, raison: "totaux NATIONAUX : le handler refuse en 403 tout compte a perimetre regional AVANT toute lecture ; banc roadprogress.routes.test.ts" },
+  { motif: /^GET \/api\/v2\/roadprogress\/projets$/, raison: "liste filtrees dans le handler (filtreRegion) ; banc roadprogress.routes.test.ts" },
+  { motif: /^\w+ \/api\/v2\/roadprogress\/projets\/:id(\/(chronologie|activites))?$/, raison: "fiche, chronologie et saisie d'activite retrouves avec filtreRegion dans le handler (404 uniforme, meme reponse qu'un identifiant inconnu) ; banc roadprogress.routes.test.ts" },
+  { motif: /^POST \/api\/v2\/roadprogress\/activites\/:id\/decision$/, raison: "activite retrouvee avec le filtre de region de son chantier dans le handler (404 uniforme) ; la decision suit en plus la gouvernance commune ; banc roadprogress.routes.test.ts" },
+  { motif: /^\w+ \/api\/v2\/roadprogress\/presentations(\/|$)/, raison: "liste, fiche, scenes et versions filtrees dans le handler par le perimetre de l'ancrage (region du chantier ancre, perimetreAncrage de roadprogress.routes.ts, 404 uniforme) ET par le perimetre par role de presentations.regles.ts ; banc roadprogress.routes.test.ts" },
+  { motif: /^GET \/api\/v2\/roadprogress\/catalogue-activites$/, raison: "referentiel national des types d'activite (libelles et ordre d'affichage), aucune donnee regionale" },
+  { motif: /^GET \/api\/v2\/roadprogress\/carte(\/|$)/, raison: "cartes filtrees DANS la requete SQL par les regions du compte (chantiers : c.\"regionId\" IN ; referentiel : t.\"regionId\" IN ; ouvrages : o.\"regionId\" IN) ; banc roadprogress-carte.integration.mts et roadprogress-carte.routes.test.ts" },
+  { motif: /^GET \/api\/v2\/roadprogress\/sections\/:id$/, raison: "fiche filtrees dans le handler : le chantier porteur est retrouve avec les regions du compte, 404 uniforme hors perimetre ; banc roadprogress-carte.integration.mts" },
 ];
 
 describe("Consultation des releves en roulage (/api/v2/roulage)", () => {
