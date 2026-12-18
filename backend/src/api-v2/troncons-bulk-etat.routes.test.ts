@@ -14,11 +14,11 @@ import request from "supertest";
 const h = vi.hoisted(() => ({
   compte: { id: "u-gest", role: "GESTIONNAIRE", email: "dt@ageroute.gov.gn" },
   troncons: [
-    { id: "t1", code: "GN N0001", etat: "MAUVAIS", regionId: 1 },
-    { id: "t2", code: "GN N0002", etat: "MAUVAIS", regionId: 1 },
+    { id: "t1", code: "GN N0001", etat: "MAUVAIS", regionId: 1, deletedAt: null as Date | null },
+    { id: "t2", code: "GN N0002", etat: "MAUVAIS", regionId: 1, deletedAt: null as Date | null },
     // Déjà dans l'état cible du premier test (MOYEN) : il ne doit ni être réécrit ni
     // compter comme modifié — c'est ce cas que la troisième fixture éprouve.
-    { id: "t3", code: "GN N0003", etat: "MOYEN", regionId: 2 },
+    { id: "t3", code: "GN N0003", etat: "MOYEN", regionId: 2, deletedAt: null as Date | null },
   ],
   perimetre: { national: true, regions: new Set<number>() } as { national: boolean; regions: Set<number> },
   updates: [] as Array<{ id: string; etat: string }>,
@@ -54,7 +54,7 @@ vi.mock("../lib/prisma", () => ({
   prisma: {
     troncon: {
       findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
-        h.troncons.filter((t) => where.id.in.includes(t.id) && t.etat !== "SUPPRIME")),
+        h.troncons.filter((t) => where.id.in.includes(t.id) && t.deletedAt === null && t.etat !== "SUPPRIME")),
       update: vi.fn(async ({ where, data }: { where: { id: string }; data: { etat: string } }) => {
         const t = h.troncons.find((x) => x.id === where.id);
         if (t) { t.etat = data.etat; h.updates.push({ id: t.id, etat: data.etat }); }
@@ -68,7 +68,7 @@ vi.mock("../lib/prisma", () => ({
         // Copies détachées : comme le vrai Prisma, findMany ne rend pas des objets que
         // update muterait sous les pieds du before d'audit (leçon du mock picker).
         findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
-          h.troncons.filter((t) => where.id.in.includes(t.id)).map((t) => ({ ...t }))),
+          h.troncons.filter((t) => where.id.in.includes(t.id) && t.deletedAt === null).map((t) => ({ ...t }))),
         update: vi.fn(async ({ where, data }: { where: { id: string }; data: { etat: string } }) => {
           const t = h.troncons.find((x) => x.id === where.id);
           if (t) { t.etat = data.etat; h.updates.push({ id: t.id, etat: data.etat }); }
@@ -92,7 +92,7 @@ app.use(express.json(), bulkEtatV2Router);
 const JETON = { Authorization: "Bearer jeton-de-test" };
 
 beforeEach(() => {
-  h.troncons.forEach((t) => { t.etat = t.id === "t3" ? "MOYEN" : "MAUVAIS"; });
+  h.troncons.forEach((t) => { t.etat = t.id === "t3" ? "MOYEN" : "MAUVAIS"; t.deletedAt = null; });
   h.updates = [];
   h.audits = [];
   h.traces = [];
@@ -139,11 +139,18 @@ describe("POST /api/v2/troncons-corridor/bulk-etat", () => {
     expect((await request(app).post("/bulk-etat").set(JETON).send({ ids: Array(501).fill("t"), etat: "BON", motif: "motif valide" })).status).toBe(400);
   });
 
-  it("rend les identifiants introuvables sans faire échouer la transaction", async () => {
-    const r = await request(app).post("/bulk-etat").set(JETON).send({ ids: ["t1", "t-fantome"], etat: "CRITIQUE", motif: "Passage cyclone, constat régional" });
-    expect(r.status).toBe(200);
-    expect(r.body.introuvables).toEqual(["t-fantome"]);
-    expect(r.body.modifie).toBe(1); // t1 seul (le fantôme ne compte pas)
+  it("refuse atomiquement un corridor avec un identifiant inconnu ou archivé", async () => {
+    h.troncons.find((t) => t.id === "t3")!.deletedAt = new Date("2026-12-01T00:00:00Z");
+    const r = await request(app).post("/bulk-etat").set(JETON).send({
+      ids: ["t1", "t-fantome", "t3"], etat: "CRITIQUE", motif: "Passage cyclone, constat régional",
+    });
+    expect(r.status).toBe(409);
+    expect(r.body).toMatchObject({ code: "CORRIDOR_MODIFIE", introuvables: ["t-fantome", "t3"] });
+    expect(r.body.error).toMatch(/Aucun tronçon n'a été modifié/);
+    expect(h.updates).toHaveLength(0);
+    expect(h.audits).toHaveLength(0);
+    expect(h.traces).toHaveLength(0);
+    expect(h.troncons.find((t) => t.id === "t1")!.etat).toBe("MAUVAIS");
   });
 
   it("un tronçon déjà dans l'état cible n'est ni réécrit ni audité", async () => {

@@ -20,9 +20,30 @@ import { STYLE_SITUATION } from "../lib/reseauNational";
 import { lignesDeGeometrie } from "../lib/exportCartePdf";
 import { RechercheRoute, type RouteIndexee } from "./public/RechercheRoute";
 import { VoirieLocaleLayer, type CategorieVoirie } from "./geoportail/VoirieLocaleLayer";
-import { geoJsonToLatLngs, STATUT_LABELS, type PublicCarteData, type SelectedFeature } from "./public/types";
+import { CLASSE_LABELS, geoJsonToLatLngs, STATUT_LABELS, type PublicCarteData, type PublicTroncon, type SelectedFeature } from "./public/types";
 import type { EtatPatrimoine } from "../types";
 import type { FeatureCollection } from "geojson";
+
+interface TronconCheminPublic {
+  id: string;
+  ordre: number;
+  code: string;
+  nom: string;
+  classe: string;
+  etat: EtatPatrimoine;
+  longueurM: number;
+  partiel: boolean;
+  region?: string | null;
+  etatDeclare?: boolean;
+  trace: [number, number][];
+  traceEntiere?: [number, number][];
+}
+
+interface CheminPublic {
+  longueurM: number;
+  troncons: TronconCheminPublic[];
+  avertissements: string[];
+}
 
 /**
  * Emprise de la Guinee, et non un centre avec un zoom fixe.
@@ -179,6 +200,7 @@ export function PublicCartePage() {
   // cherche le reseau structurant le lit au milieu de centaines de dessertes.
   const [classesMasquees, setClassesMasquees] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<SelectedFeature | null>(null);
+  const [ordreTronconRevele, setOrdreTronconRevele] = useState<number | null>(null);
   const [vue, setVue] = useState<{ zoom: number; bounds: LatLngBounds } | null>(null);
   const [maPosition, setMaPosition] = useState<[number, number] | null>(null);
   const [localisationEnCours, setLocalisationEnCours] = useState(false);
@@ -190,8 +212,30 @@ export function PublicCartePage() {
   // Route mise en avant seule sur la carte, choisie depuis la recherche : quand on
   // cherche une route precise, tout le reste du reseau devient du bruit.
   const [routeIsolee, setRouteIsolee] = useState<string | null>(null);
-  // Recherche par ville (P4) : une ville = alentours 20 km, deux villes = corridor.
+  // La recherche à une ville conserve le filtre de proximité.
   const [villeFiltre, setVilleFiltre] = useState<FiltreVille | null>(null);
+  const origine = villeFiltre?.a;
+  const destination = villeFiltre?.b;
+  const paramsChemin = origine && destination ? {
+    deLat: origine.lat, deLon: origine.lon, versLat: destination.lat, versLon: destination.lon,
+  } : undefined;
+  const chemin = useQuery({
+    queryKey: ["public", "carte", "chemin", paramsChemin],
+    enabled: !!paramsChemin,
+    queryFn: async ({ signal }) => {
+      const { data: trajet } = await axios.get<CheminPublic>("/api/public/carte/chemin", { params: paramsChemin, signal });
+      return trajet;
+    },
+    retry: false,
+    staleTime: 60_000,
+  });
+  const lignesChemin = useMemo(() => chemin.data?.troncons.map((t) => ({
+    ...t, positions: t.trace.map(([lon, lat]): [number, number] => [lat, lon]),
+  })) ?? [], [chemin.data]);
+  const tronconRevele = lignesChemin.find((t) => t.ordre === ordreTronconRevele);
+  const erreurChemin = axios.isAxiosError<{ error?: string }>(chemin.error)
+    ? chemin.error.response?.data?.error
+    : undefined;
 
   const onVueChange = useCallback((v: { zoom: number; bounds: LatLngBounds }) => setVue(v), []);
   const onCarteReady = useCallback((m: CarteLeaflet) => setCarte((prev) => prev ?? m), []);
@@ -205,6 +249,13 @@ export function PublicCartePage() {
     () => typeof window === "undefined" || !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
     []
   );
+  useEffect(() => {
+    if (!carte || lignesChemin.length === 0) return;
+    const emprise = latLngBounds(lignesChemin.flatMap((t) => t.positions));
+    if (emprise.isValid()) {
+      carte.flyToBounds(emprise.pad(0.15), { animate: animer, duration: 0.8, maxZoom: 15 });
+    }
+  }, [carte, lignesChemin, animer]);
 
   /**
    * Palier de zoom, et non le zoom exact.
@@ -225,6 +276,24 @@ export function PublicCartePage() {
     // cela, la carte se vide a chaque franchissement de palier.
     placeholderData: (prec) => prec,
   });
+  const tronconsPublicsParId = useMemo(() => new Map((data?.troncons ?? []).map((t) => [t.id, t])), [data]);
+
+  function ouvrirTronconDuTrajet(t: TronconCheminPublic) {
+    const fiche: PublicTroncon = {
+      ...tronconsPublicsParId.get(t.id),
+      id: t.id,
+      code: t.code,
+      nom: t.nom,
+      classe: t.classe,
+      etat: t.etat,
+      longueurKm: t.longueurM / 1_000,
+      region: t.region ?? tronconsPublicsParId.get(t.id)?.region ?? null,
+      etatDeclare: t.etatDeclare ?? tronconsPublicsParId.get(t.id)?.etatDeclare,
+      geometry: JSON.stringify({ type: "LineString", coordinates: t.traceEntiere ?? t.trace }),
+    };
+    setOrdreTronconRevele(t.ordre);
+    setSelected({ kind: "troncon", data: fiche });
+  }
 
   // D9 : franchissements OSM (propositions) — fichier statique servi par le
   // frontend, charge uniquement si la couche est ouverte.
@@ -244,14 +313,14 @@ export function PublicCartePage() {
   );
   const tronconsVisibles = useMemo(
     () =>
-      tronconLines.filter(
+      destination ? [] : tronconLines.filter(
         ({ t }) =>
           !etatsMasques.has(t.etat) &&
           !classesMasquees.has(t.classe) &&
           (routeIsolee === null || t.nom === routeIsolee) &&
           (!villeFiltre || tronconDansFiltre(t.geometry ?? "", villeFiltre))
       ),
-    [tronconLines, etatsMasques, classesMasquees, routeIsolee, villeFiltre]
+    [tronconLines, etatsMasques, classesMasquees, routeIsolee, villeFiltre, destination]
   );
   /**
    * Seuls les chantiers EN COURS sont cartographies.
@@ -502,12 +571,35 @@ export function PublicCartePage() {
               </Polyline>
             ))}
 
+          {destination && tronconRevele?.partiel && tronconRevele.traceEntiere && (
+            <Polyline
+              positions={tronconRevele.traceEntiere.map(([lon, lat]): [number, number] => [lat, lon])}
+              smoothFactor={0}
+              interactive={false}
+              pathOptions={{ color: "#475569", dashArray: "4 8", weight: 4 }}
+            />
+          )}
+
+          {destination && lignesChemin.map((t) => (
+            <Polyline
+              key={t.ordre}
+              positions={t.positions}
+              smoothFactor={0}
+              pathOptions={{ color: ETAT_COLORS[t.etat] ?? "#475569", weight: 5 }}
+              eventHandlers={{ click: () => ouvrirTronconDuTrajet(t) }}
+            >
+              <Tooltip sticky>
+                <span className="font-semibold">{t.nom}</span> — {CLASSE_LABELS[t.classe] ?? t.classe} — {ETAT_LABELS[t.etat] ?? t.etat}
+              </Tooltip>
+            </Polyline>
+          ))}
+
           {couches.chantiers &&
             travauxLignes.map(({ t, lignes }) => (
               <Polyline
                 key={t.id}
                 positions={lignes}
-                pathOptions={{ color: STYLE_SITUATION[t.situation].couleur, weight: 6, opacity: 0.9 }}
+                pathOptions={{ color: STYLE_SITUATION[t.situation].couleur, weight: 6, opacity: 0.9, dashArray: destination ? "9 7" : undefined }}
                 eventHandlers={{ click: () => setSelected({ kind: "travaux", data: t }) }}
               >
                 <Tooltip sticky>
@@ -623,7 +715,7 @@ export function PublicCartePage() {
           )}
         </MapContainer>
 
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-[1000] p-3">
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-[1050] p-3">
           <div className="pointer-events-auto mx-auto max-w-md sm:mx-0 sm:ml-3 sm:max-w-sm">
             <RechercheRoute routes={routesIndexees} onChoisir={allerVersRoute} />
             <div className="mt-2 rounded-lg bg-white/95 px-2 py-1.5 shadow-lg backdrop-blur">
@@ -633,6 +725,9 @@ export function PublicCartePage() {
                   const f = filtrerParVille(v);
                   setRouteIsolee(f.route);
                   setVilleFiltre(f.ville);
+                  setSelected(null);
+                  setOrdreTronconRevele(null);
+                  if (f.ville?.b) setCouches((precedent) => ({ ...precedent, chantiers: true, ouvrages: true }));
                 }}
               />
             </div>
@@ -653,17 +748,51 @@ export function PublicCartePage() {
               <div className="mt-2 flex items-center gap-2 rounded-lg bg-navy px-3 py-2 text-white shadow-lg">
                 <MapPin className="h-3.5 w-3.5 shrink-0" />
                 <span className="min-w-0 flex-1 truncate text-xs">
-                  {villeFiltre.a.nom}{villeFiltre.b ? ` ↔ ${villeFiltre.b.nom}` : " et ses alentours"} — {tronconsVisibles.length} route(s)
+                  {villeFiltre.a.nom}{destination ? ` → ${destination.nom}` : " et ses alentours"}
+                  {destination
+                    ? chemin.data && ` · ${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 }).format(chemin.data.longueurM / 1_000)} km`
+                    : ` — ${tronconsVisibles.length} route(s)`}
                 </span>
                 <button
                   type="button"
-                  onClick={() => setVilleFiltre(null)}
+                  onClick={() => { setVilleFiltre(null); setOrdreTronconRevele(null); }}
                   aria-label="Retirer le filtre ville"
                   className="shrink-0 rounded p-1 transition hover:bg-white/15"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
               </div>
+            )}
+            {destination && chemin.isPending && (
+              <p role="status" className="mt-2 rounded-lg bg-white p-2 text-xs text-navy shadow">Calcul de l’itinéraire…</p>
+            )}
+            {destination && lignesChemin.length > 0 && (
+              <details className="mt-2 rounded-lg bg-white p-2 text-xs text-navy shadow">
+                <summary className="cursor-pointer font-semibold">Tronçons du trajet ({lignesChemin.length})</summary>
+                <ol className="mt-2 max-h-36 list-decimal overflow-y-auto pl-5">
+                  {lignesChemin.map((t) => (
+                    <li key={t.ordre}>
+                      <button type="button" onClick={() => ouvrirTronconDuTrajet(t)} className="min-h-8 px-1 text-left underline">
+                        {t.nom}{t.code !== t.nom && ` · ${t.code}`}
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+                {tronconRevele?.partiel && tronconRevele.traceEntiere && <p className="mt-2">Le pointillé gris indique le reste du tronçon sélectionné.</p>}
+              </details>
+            )}
+            {destination && chemin.isError && (
+              <div className="mt-2 rounded-lg bg-white p-2 text-xs text-navy shadow">
+                <p role="alert">{erreurChemin ?? "Le calcul de l’itinéraire est momentanément indisponible."}</p>
+                <button type="button" onClick={() => { void chemin.refetch(); }} className="mt-1 rounded px-2 py-1 font-semibold underline">
+                  Réessayer
+                </button>
+              </div>
+            )}
+            {destination && !!chemin.data?.avertissements.length && (
+              <ul className="mt-2 max-h-28 list-disc overflow-y-auto rounded-lg bg-white py-2 pl-6 pr-2 text-xs text-navy shadow">
+                {chemin.data.avertissements.map((message) => <li key={message}>{message}</li>)}
+              </ul>
             )}
           </div>
         </div>

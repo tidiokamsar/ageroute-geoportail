@@ -23,7 +23,7 @@ vi.mock("../lib/auth", () => ({
   canWrite: (r: string | undefined) => r === "ADMIN" || r === "GESTIONNAIRE",
 }));
 vi.mock("./ChangerEtatCorridor", () => ({
-  ChangerEtatCorridor: (p: { ids: string[]; libelle: string }) => <button type="button">Changer l'état du corridor ({p.ids.length}) {p.libelle}</button>,
+  ChangerEtatCorridor: (p: { ids: string[]; libelle: string; etatsActuels?: string[] }) => <button type="button" data-etats={p.etatsActuels?.join(",")}>Changer l'état du corridor ({p.ids.length}) {p.libelle}</button>,
 }));
 vi.mock("../lib/api", () => ({
   api: {
@@ -37,9 +37,9 @@ vi.mock("../lib/api", () => ({
         data: {
           longueurM: 112_300, droiteM: 98_000,
           troncons: [
-            { ordre: 1, id: "t1", code: "GN N0071", nom: "Sangarédi - Boké Nord", classe: "RN", etat: "MAUVAIS", region: "Boké", longueurM: 20_000, parcourM: 6_000, partiel: true, sens: "+" },
-            { ordre: 2, id: "t2", code: "GN N0072", nom: "Boké Nord - Télimélé", classe: "RN", etat: "MOYEN", region: "Kindia", longueurM: 90_000, parcourM: 90_000, partiel: false, sens: "+" },
-            { ordre: 3, id: "t3", code: "GN N0073", nom: "Télimélé entrée", classe: "RN", etat: "BON", region: "Kindia", longueurM: 30_000, parcourM: 16_300, partiel: true, sens: "+" },
+            { ordre: 1, id: "t1", code: "GN N0071", nom: "Sangarédi - Boké Nord", classe: "RN", sourceReference: null, etat: "MAUVAIS", region: "Boké", longueurM: 20_000, parcourM: 6_000, partiel: true, sens: "+" },
+            { ordre: 2, id: "t2", code: "GN N0072", nom: "Boké Nord - Télimélé", classe: "RN", sourceReference: null, etat: "MOYEN", region: "Kindia", longueurM: 90_000, parcourM: 90_000, partiel: false, sens: "+" },
+            { ordre: 3, id: "t3", code: "GN N0073", nom: "Télimélé entrée", classe: "RN", sourceReference: null, etat: "BON", region: "Kindia", longueurM: 30_000, parcourM: 16_300, partiel: true, sens: "+" },
           ],
           depart: { accrochageM: 120, tronconId: "t1" }, arrivee: { accrochageM: 80, tronconId: "t3" },
           parametres: { rayonAccrochageM: 10_000, toleranceFusionM: 15, nbTronconsCharges: 412 },
@@ -62,10 +62,10 @@ async function choisir(a = "Sangar", b = "Télim") {
   fireEvent.click(screen.getByRole("button", { name: /Route entre deux villes/ }));
   const champA = await screen.findByPlaceholderText("Ville ou localité…");
   fireEvent.change(champA, { target: { value: a } });
-  fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${a}`, "i") }));
+  fireEvent.click(await screen.findByRole("option", { name: new RegExp(`^${a}`, "i") }));
   const champB = await screen.findByPlaceholderText("vers…");
   fireEvent.change(champB, { target: { value: b } });
-  fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${b}`, "i") }));
+  fireEvent.click(await screen.findByRole("option", { name: new RegExp(`^${b}`, "i") }));
   fireEvent.click(screen.getByRole("button", { name: "Afficher" }));
 }
 
@@ -138,7 +138,7 @@ describe("route entre deux villes", () => {
     fireEvent.click(screen.getByRole("button", { name: /Route entre deux villes/ }));
     const champA = await screen.findByPlaceholderText("Ville ou localité…");
     fireEvent.change(champA, { target: { value: "Sangar" } });
-    fireEvent.click(await screen.findByRole("button", { name: /^Sangar/i }));
+    fireEvent.click(await screen.findByRole("option", { name: /^Sangar/i }));
     fireEvent.click(await screen.findByRole("button", { name: "Afficher" }));
     expect(await screen.findByText(/Choisir une seconde ville/)).toBeInTheDocument();
     await waitFor(() => expect(h.appels).toHaveLength(0));
@@ -149,5 +149,18 @@ describe("route entre deux villes", () => {
     await choisir();
     await screen.findByRole("table");
     expect(await violationsAccessibilite(container)).toEqual([]);
+  });
+  it("trouve Yembering malgré la faute de frappe et calcule le chemin vers Tougué", async () => {
+    rendre();
+    fireEvent.click(screen.getByRole("button", { name: /Route entre deux villes/ }));
+    const champA = await screen.findByPlaceholderText("Ville ou localité…");
+    fireEvent.change(champA, { target: { value: "yimbering" } });
+    fireEvent.click(await screen.findByRole("option", { name: /^Yembering/i }));
+    const champB = await screen.findByPlaceholderText("vers…");
+    fireEvent.change(champB, { target: { value: "Tougué" } });
+    fireEvent.click(await screen.findByRole("option", { name: /^Tougué/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Afficher" }));
+    await screen.findByText(/3 tronçon\(s\)/);
+    expect(h.appels[0].params).toMatchObject({ deLat: 11.8161979, deLon: -12.3491158, versLat: 11.3, versLon: -11.67 });
   });
 });

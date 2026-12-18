@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Compass, Loader2, MapPin } from "lucide-react";
 import { api } from "../lib/api";
-import { chercherVilles, type Ville } from "../lib/villes";
+import { chercherVilles, libelleVille, type Ville } from "../lib/villes";
+import { useCatalogueVilles } from "../hooks/useCatalogueVilles";
+import { AttributionLocalites } from "./AttributionLocalites";
 import { Input } from "./ui/Input";
 import type { PaginatedResult, Troncon } from "../types";
 
@@ -47,6 +49,7 @@ export function TronconPicker({
   /** Mode ajout multiple (itineraire) : la liste reste ouverte apres un choix, pour enchainer. */
   multi?: boolean;
 }) {
+  const { localites, manifeste } = useCatalogueVilles();
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [label, setLabel] = useState(initialLabel ?? "");
@@ -90,8 +93,8 @@ export function TronconPicker({
   }
 
   const villes = useMemo(
-    () => (saisieVille.trim() ? chercherVilles(saisieVille) : []),
-    [saisieVille],
+    () => (saisieVille.trim() ? chercherVilles(saisieVille, 8, localites) : []),
+    [localites, saisieVille],
   );
 
   function choisirVille(v: Ville) {
@@ -193,7 +196,7 @@ export function TronconPicker({
                       className="flex w-full items-center justify-between px-2.5 py-2 text-xs hover:bg-navy/5"
                     >
                       <span className="font-medium text-navy">{v.nom}</span>
-                      <span className="text-gray-500">{v.region}</span>
+                      <span className="text-right text-gray-500">{libelleVille(v)}</span>
                     </button>
                   </li>
                 ))}
@@ -246,6 +249,7 @@ export function TronconPicker({
           ))}
         </div>
       )}
+      <AttributionLocalites manifeste={manifeste} />
     </div>
   );
 }

@@ -662,3 +662,33 @@ phase 0.
 **41 + 4** migrations ». La réconciliation, faite, donne **51 locales, 50 appliquées, 1 en
 attente, 0 orpheline** : l'état de référence du mandat était périmé de neuf migrations. Voir
 [MIGRATION_PLAN.md](MIGRATION_PLAN.md).
+
+## ADR-025 — Recherche des localités et tracé des itinéraires
+
+**Date :** 16/12/2026. **Statut :** adoptée.
+
+### Contexte
+
+La recherche antérieure ne couvrait que des chefs-lieux. Une localité doit pouvoir servir de départ ou d’arrivée ; le résultat doit montrer le parcours du réseau, les tronçons ordonnés et les localités rencontrées, puis permettre de changer l’état des tronçons du parcours.
+
+### Options examinées
+
+| Option | Avantage | Limite |
+|---|---|---|
+| Référentiel administratif officiel chargé dans la BDRI | Autorité administrative et rattachements stables | Aucune source nationale complète et validée n’est disponible dans le dépôt ; une gouvernance et une migration de données seraient nécessaires |
+| Géocodeur en ligne à chaque recherche | Catalogue constamment actualisé | Dépendance réseau et résultats variables à chaque saisie |
+| Instantané local OSM attribué, régénéré depuis un extrait daté | Recherche locale, provenance vérifiable et aucune requête externe par frappe | Couverture OSM non officielle, à contrôler et actualiser |
+
+### Décision
+
+Utiliser un catalogue statique local généré depuis l’extrait OSM daté. L’export courant contient 12 433 objets ponctuels nommés portant le tag place. Leurs noms, coordonnées, types de lieu et alias viennent d’OSM. Les niveaux et rattachements affichés sont indicatifs. Les localités absentes d’OSM et celles représentées uniquement par des polygones ne figurent pas dans cet export. Ces coordonnées servent à la recherche ; elles ne deviennent ni des actifs ni un référentiel administratif de la BDRI.
+
+Calculer l’itinéraire uniquement sur les géométries tronçons de la BDRI. Chaque résultat porte la portion de géométrie réellement parcourue et son sens. L’interface dessine les tronçons séparément pour rendre visibles les discontinuités, et énumère dans l’ordre les localités OSM proches du tracé, en plus du départ et de l’arrivée sélectionnés. La liste de tronçons porte les états actuels et propose le changement groupé existant ; le serveur traite le lot atomiquement et conserve l’audit.
+
+### Conséquences et limites
+
+- Aucun trajet n’est créé lorsque le graphe ne relie pas les positions.
+- La proximité des localités intermédiaires est calculée autour du tracé ; cela ne prouve pas que chaque lieu est traversé par la route.
+- Le plus court chemin du référentiel ne certifie pas un itinéraire officiel ni une route nationale particulière.
+- L’export OSM doit être actualisé depuis une source datée et son attribution doit rester visible.
+- Le graphe et l’état réel de production ne sont pas vérifiables depuis les données présentes dans ce dépôt.

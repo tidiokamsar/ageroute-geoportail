@@ -11,7 +11,9 @@
  *   - la coherence des rangs : la route a dans le referentiel autant de rangs que le fichier a de lignes ;
  *   - l'ecart de longueur : longueur GEOGRAPHIQUE des troncons retenus (PostGIS) contre la distance du fichier.
  * Les localites (origine, extremite) ne sont pas comparees : le referentiel ne les porte pas. Elles restent dans la fiche.
- * Rien n'est force : sans troncon, « sans correspondance » ; au-dela des seuils, « a verifier ».
+ * GARDE : route + rang + longueur totale ne valident PAS la position geographique. Ils ne peuvent donc produire qu'une
+ * correspondance PARTIELLE au mieux. Exacte/Forte exigent un controle spatial (traces de reference et extremites), absent ici.
+ * Sans troncon : « sans correspondance » ; au-dela des seuils : « a verifier ».
  */
 
 export const SITUATIONS = [
@@ -24,8 +26,6 @@ export const CORRESPONDANCES = ["EXACTE", "FORTE", "PARTIELLE", "A_VERIFIER", "S
 export type Correspondance = (typeof CORRESPONDANCES)[number];
 
 /** Seuils d'ecart relatif de longueur (geographique contre fichier). */
-export const SEUIL_EXACTE = 0.05;
-export const SEUIL_FORTE = 0.15;
 export const SEUIL_PARTIELLE = 0.35;
 
 /** Numero de route et rang d'un code de troncon du reseau national, ou null si le code n'a pas cette forme. */
@@ -70,9 +70,10 @@ export function juger(m: Mesure): Jugement {
     return { correspondance: rangsCoherents ? "PARTIELLE" : "A_VERIFIER", confiance: rangsCoherents ? 0.5 : 0.3, ecartRelatif: null, rangsCoherents };
   }
   const ecart = Math.abs(m.longueurGeoKm - m.distanceKm) / m.distanceKm;
-  let c: Correspondance = ecart <= SEUIL_EXACTE ? "EXACTE" : ecart <= SEUIL_FORTE ? "FORTE" : ecart <= SEUIL_PARTIELLE ? "PARTIELLE" : "A_VERIFIER";
+  let c: Correspondance = ecart <= SEUIL_PARTIELLE ? "PARTIELLE" : "A_VERIFIER";
   // Des rangs qui ne tombent pas juste (une section de plus ou de moins dans le referentiel) : le rang peut etre decale.
   if (!rangsCoherents) c = auPlus(c, "PARTIELLE");
-  const confiance = Math.round(Math.max(0, 1 - ecart) * (rangsCoherents ? 1 : 0.7) * 100) / 100;
+  // La confiance porte sur la selection par route/rang/longueur uniquement ; elle ne signifie jamais que le trace est sur la route.
+  const confiance = Math.round(Math.min(0.5, Math.max(0, 1 - ecart) * (rangsCoherents ? 1 : 0.7)) * 100) / 100;
   return { correspondance: c, confiance, ecartRelatif: Math.round(ecart * 1000) / 1000, rangsCoherents };
 }

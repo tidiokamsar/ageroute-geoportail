@@ -2,7 +2,9 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Loader2, MapPin, Route, Search } from "lucide-react";
 import { api } from "../../../lib/api";
 import { messageErreur } from "../../../lib/exploitation";
-import { chercherVilles, type Ville } from "../../../lib/villes";
+import { chercherVilles, libelleVille, type Ville } from "../../../lib/villes";
+import { useCatalogueVilles } from "../../../hooks/useCatalogueVilles";
+import { AttributionLocalites } from "../../AttributionLocalites";
 import { libelleTroncon } from "../../../lib/libelleTroncon";
 import { bboxAutour, DELAI_EMPRISE_MS, type Bbox } from "../../../lib/aideDecisionCarte";
 
@@ -30,6 +32,7 @@ export function RechercheZoneTroncon({ onCentrer, bboxDuTroncon, className }: {
   bboxDuTroncon: (id: string) => Promise<Bbox | null>;
   className?: string;
 }) {
+  const { localites, manifeste } = useCatalogueVilles();
   const id = useId();
   const racine = useRef<HTMLDivElement>(null);
   const [texte, setTexte] = useState("");
@@ -41,7 +44,7 @@ export function RechercheZoneTroncon({ onCentrer, bboxDuTroncon, className }: {
   const [message, setMessage] = useState<{ type: "info" | "erreur"; texte: string } | null>(null);
 
   const saisie = texte.trim();
-  const zones = useMemo(() => chercherVilles(saisie), [saisie]);
+  const zones = useMemo(() => chercherVilles(saisie, 8, localites), [localites, saisie]);
 
   // Troncons : interroges apres une pause, a partir de trois caracteres (comme la recherche du geoportail).
   useEffect(() => {
@@ -141,7 +144,7 @@ export function RechercheZoneTroncon({ onCentrer, bboxDuTroncon, className }: {
                       {r.genre === "zone" ? r.ville.nom : libelleTroncon(r.troncon.code, r.troncon.nom)}
                     </span>
                     <span className="shrink-0 text-xs text-gray-700">
-                      {r.genre === "zone" ? `Zone, région de ${r.ville.region}` : `Tronçon, ${r.troncon.region}`}
+                      {r.genre === "zone" ? libelleVille(r.ville) : `Tronçon, ${r.troncon.region}`}
                     </span>
                   </button>
                 </li>
@@ -153,6 +156,7 @@ export function RechercheZoneTroncon({ onCentrer, bboxDuTroncon, className }: {
           {aucun && <p role="status" className="px-3 py-2 text-xs text-gray-700">Aucun résultat pour « {saisie} ».</p>}
         </div>
       )}
+      <AttributionLocalites manifeste={manifeste} />
 
       {message && (
         <p

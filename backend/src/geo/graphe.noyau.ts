@@ -260,13 +260,13 @@ function dijkstra(g: Graphe, depart: number, maxM: number): Map<number, number> 
 }
 
 /** Les deux noeuds qui encadrent une abscisse, avec la distance a chacun. */
-function encadrement(nt: NoeudsTroncon, abscisseM: number): { noeud: number; coutM: number }[] {
+function encadrement(nt: NoeudsTroncon, abscisseM: number): { noeud: number; coutM: number; abscisseM: number }[] {
   const s = Math.max(0, Math.min(nt.longueurM, abscisseM));
   let i = 0;
   while (i < nt.abscisses.length - 2 && nt.abscisses[i + 1] < s) i++;
   return [
-    { noeud: nt.noeuds[i], coutM: s - nt.abscisses[i] },
-    { noeud: nt.noeuds[i + 1], coutM: nt.abscisses[i + 1] - s },
+    { noeud: nt.noeuds[i], coutM: s - nt.abscisses[i], abscisseM: nt.abscisses[i] },
+    { noeud: nt.noeuds[i + 1], coutM: nt.abscisses[i + 1] - s, abscisseM: nt.abscisses[i + 1] },
   ];
 }
 
@@ -417,7 +417,8 @@ export interface Chemin {
 export type RefusChemin = { refus: "TRONCON_HORS_GRAPHE" | "AUCUN_CHEMIN"; motif: string };
 
 /**
- * Le plus court chemin entre deux positions du reseau, rendu comme la liste ORDONNEE des troncons qui le composent.
+ * Le chemin de moindre coût entre deux positions du réseau, avec ses tronçons et sa longueur réelle.
+ * Tout facteur est au moins égal à 1. Si le trajet préféré dépasse la limite physique, on essaie le plus court.
  *
  * Les deux positions sont (troncon, abscisse) : un troncon peut n'etre emprunte qu'en partie, aux extremites, quand la ville
  * est au milieu de lui ; chaque segment dit de quelle abscisse a quelle abscisse. Le reseau est non oriente (le referentiel
@@ -428,7 +429,7 @@ export function cheminEntre(
   g: Graphe,
   depuis: PositionSurTroncon,
   vers: PositionSurTroncon,
-  opts: { distanceMaxM: number },
+  opts: { distanceMaxM: number; facteurParTroncon?: ReadonlyMap<string, number> },
 ): Chemin | RefusChemin {
   if (!(opts.distanceMaxM > 0)) throw new Error("cheminEntre : distanceMaxM doit etre strictement positive");
   const ta = g.parTroncon.get(depuis.tronconId), tb = g.parTroncon.get(vers.tronconId);
@@ -436,52 +437,63 @@ export function cheminEntre(
   const sa = Math.max(0, Math.min(ta.longueurM, depuis.abscisseM));
   const sb = Math.max(0, Math.min(tb.longueurM, vers.abscisseM));
 
-  const candidats: Chemin[] = [];
+  const facteur = (id: string) => facteurChemin(opts.facteurParTroncon?.get(id));
+  let facteurMax = 1;
+  for (const valeur of opts.facteurParTroncon?.values() ?? []) facteurMax = Math.max(facteurMax, facteurChemin(valeur));
+  const coutMax = opts.distanceMaxM * facteurMax;
+  let meilleur: Chemin | undefined;
+  let meilleurCout = Infinity;
   // Meme troncon : le long de lui, sans passer par un noeud.
-  if (depuis.tronconId === vers.tronconId) {
-    candidats.push({ longueurM: Math.abs(sa - sb), segments: [{ tronconId: depuis.tronconId, deM: sa, aM: sb }] });
+  const distanceDirecte = Math.abs(sa - sb);
+  if (depuis.tronconId === vers.tronconId && distanceDirecte <= opts.distanceMaxM) {
+    meilleur = { longueurM: distanceDirecte, segments: [{ tronconId: depuis.tronconId, deM: sa, aM: sb }] };
+    meilleurCout = distanceDirecte * facteur(depuis.tronconId);
   }
 
   const departs = encadrement(ta, sa);
   const arrivees = encadrement(tb, sb);
   const dist = new Map<number, number>();
   const prec = new Map<number, { de: number; arc: Arc } | null>();
+  const abscissesDepart = new Map<number, number>();
   const tas = new Tas();
   for (const d of departs) {
-    if (d.coutM < (dist.get(d.noeud) ?? Infinity)) { dist.set(d.noeud, d.coutM); prec.set(d.noeud, null); tas.pousser(d.coutM, d.noeud); }
+    const cout = d.coutM * facteur(depuis.tronconId);
+    if (cout >= (dist.get(d.noeud) ?? Infinity)) continue;
+    dist.set(d.noeud, cout);
+    prec.set(d.noeud, null);
+    abscissesDepart.set(d.noeud, d.abscisseM);
+    tas.pousser(cout, d.noeud);
   }
   while (tas.taille > 0) {
     const [d, n] = tas.extraire();
     if (d > (dist.get(n) ?? Infinity)) continue;
     for (const a of g.adjacence[n]) {
-      const nd = d + a.poidsM;
-      if (nd > opts.distanceMaxM) continue;
+      const nd = d + a.poidsM * facteur(a.tronconId);
+      if (nd > coutMax) continue;
       if (nd < (dist.get(a.vers) ?? Infinity)) { dist.set(a.vers, nd); prec.set(a.vers, { de: n, arc: a }); tas.pousser(nd, a.vers); }
     }
   }
 
-  let meilleurNoeud = -1, meilleurCout = Infinity;
+  let arrivee: (typeof arrivees)[number] | undefined;
   for (const x of arrivees) {
-    const d = dist.get(x.noeud);
-    if (d !== undefined && d + x.coutM < meilleurCout) { meilleurCout = d + x.coutM; meilleurNoeud = x.noeud; }
+    const cout = (dist.get(x.noeud) ?? Infinity) + x.coutM * facteur(vers.tronconId);
+    if (cout <= coutMax && cout < meilleurCout) { meilleurCout = cout; arrivee = x; }
   }
-  if (meilleurNoeud >= 0 && meilleurCout <= opts.distanceMaxM) {
+  if (arrivee) {
     const arcs: Arc[] = [];
-    let n = meilleurNoeud;
+    let n = arrivee.noeud;
     for (;;) {
       const p = prec.get(n);
       if (!p) break;
-      arcs.unshift(p.arc);
+      arcs.push(p.arc);
       n = p.de;
     }
-    const noeudDepart = n;
-    const noeudArrivee = meilleurNoeud;
     const brut: SegmentItineraire[] = [];
     // Du point de depart au premier noeud : un morceau du troncon de depart.
-    const posDepart = ta.noeuds.indexOf(noeudDepart) >= 0 ? ta.abscisses[ta.noeuds.indexOf(noeudDepart)] : sa;
+    const posDepart = abscissesDepart.get(n) ?? sa;
     if (posDepart !== sa) brut.push({ tronconId: depuis.tronconId, deM: sa, aM: posDepart });
-    for (const a of arcs) brut.push({ tronconId: a.tronconId, deM: a.deM, aM: a.aM });
-    const posArrivee = tb.noeuds.indexOf(noeudArrivee) >= 0 ? tb.abscisses[tb.noeuds.indexOf(noeudArrivee)] : sb;
+    for (const a of arcs.reverse()) brut.push({ tronconId: a.tronconId, deM: a.deM, aM: a.aM });
+    const posArrivee = arrivee.abscisseM;
     if (posArrivee !== sb) brut.push({ tronconId: vers.tronconId, deM: posArrivee, aM: sb });
     const segments: SegmentItineraire[] = [];
     for (const s of brut) {
@@ -489,11 +501,16 @@ export function cheminEntre(
       if (der && der.tronconId === s.tronconId && der.aM === s.deM && Math.sign(der.aM - der.deM) === Math.sign(s.aM - s.deM)) der.aM = s.aM;
       else segments.push({ ...s });
     }
-    candidats.push({ longueurM: meilleurCout, segments });
+    const longueurM = segments.reduce((total, s) => total + Math.abs(s.aM - s.deM), 0);
+    if (longueurM <= opts.distanceMaxM + 1e-6) return { longueurM, segments };
+    // Le chemin pondéré optimal peut être trop long. Le chemin de distance minimale
+    // permet de récupérer un trajet admissible sans multiplier les chemins mémorisés.
+    if (facteurMax > 1) return cheminEntre(g, depuis, vers, { distanceMaxM: opts.distanceMaxM });
   }
 
-  if (candidats.length === 0) {
-    return { refus: "AUCUN_CHEMIN", motif: `Aucun chemin continu entre les deux positions dans le sous-reseau charge, en moins de ${opts.distanceMaxM} m : le referentiel est interrompu entre elles.` };
-  }
-  return candidats.reduce((m, c) => (c.longueurM < m.longueurM ? c : m));
+  return meilleur ?? { refus: "AUCUN_CHEMIN", motif: `Aucun chemin continu entre les deux positions dans le sous-reseau charge, en moins de ${opts.distanceMaxM} m : le referentiel est interrompu entre elles.` };
+}
+
+function facteurChemin(valeur: number | undefined): number {
+  return valeur !== undefined && Number.isFinite(valeur) && valeur >= 1 ? valeur : 1;
 }

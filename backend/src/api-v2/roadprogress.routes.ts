@@ -1,12 +1,13 @@
-import { Router } from "express";
+import { Router, raw } from "express";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
+import { createHash, randomUUID } from "node:crypto";
 import { requireAuth } from "../middleware/auth.middleware";
 import { requireRole } from "../middleware/rbac.middleware";
 import { requireModuleAccess } from "../middleware/module-access.middleware";
 import { filtreRegion, regionsVisibles } from "../territoire/territoire.lecture";
 import { prisma } from "../lib/prisma";
-import { logAudit } from "../utils/audit";
+import { logAudit, logAuditTransactionnelle } from "../utils/audit";
 import { moduleAutorise, modulesAutorisesDe } from "../lib/access";
 import { perimetreObservations } from "./observations.routes";
 import { perimetreDefauts } from "./defauts.routes";
@@ -56,6 +57,13 @@ export const roadprogressV2Router = Router();
 const vueSchema = z.object({
   centre: z.tuple([z.number().min(-90).max(90), z.number().min(-180).max(180)]),
   zoom: z.number().min(3).max(20),
+  fond: z.enum(["clair","osm","satellite"]).optional(),
+  filtres: z.object({
+    du: z.string().date().optional(),
+    au: z.string().date().optional(),
+    activite: z.array(z.string().max(100)).max(200).optional(),
+    statutValidation: z.array(z.enum(["A_VALIDER","VALIDE","A_CORRIGER","REJETE"])).max(4).optional(),
+  }).optional(),
   dateReference: z.string().datetime().nullish(),
   couches: z
     .object({
@@ -188,6 +196,33 @@ roadprogressV2Router.get("/portefeuille", requireAuth, async (req, res, next) =>
 
 // ===================== PROJETS (CHANTIERS) =====================
 
+/** Recherche paginée dans les métadonnées autorisées. Les pièces restent liées au
+ * tronçon et chaque projet proposé doit appartenir au périmètre du lecteur. */
+roadprogressV2Router.get("/recherche", requireAuth, requireModuleAccess("chantiers"), async (req, res, next) => {
+  try {
+    const q = z.object({ texte: z.string().trim().min(2).max(100), page: z.coerce.number().int().min(0).max(100).default(0) }).parse(req.query);
+    const limite = 30;
+    const territoire = await filtreRegion(req.user!);
+    const modules = await modulesAutorisesDe(req.user!);
+    const projets = await prisma.chantier.findMany({
+      where: { deletedAt: null, ...territoire, intitule: { contains: q.texte, mode: "insensitive" } },
+      select: { id: true, intitule: true, regionId: true, statut: true },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: q.page * limite, take: limite + 1,
+    });
+    const documents = moduleAutorise(modules, "documents") && moduleAutorise(modules, "troncons")
+      ? await prisma.document.findMany({
+          where: { deletedAt: null, titre: { contains: q.texte, mode: "insensitive" },
+            troncon: { deletedAt: null, ...territoire, chantiers: { some: { deletedAt: null, ...territoire } } } },
+          select: { id: true, titre: true, annee: true, createdAt: true,
+            troncon: { select: { code: true, chantiers: { where: { deletedAt: null, ...territoire }, select: { id: true, intitule: true }, take: 10 } } } },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: q.page * limite, take: limite + 1,
+        }) : [];
+    res.json({ projets: projets.slice(0, limite), documents: documents.slice(0, limite),
+      pageSuivante: projets.length > limite || documents.length > limite ? q.page + 1 : null,
+      note: "Les documents appartiennent aux tronçons. Leur présence ne mesure pas l'avancement d'un chantier." });
+  } catch (err) { next(err); }
+});
+
 /**
  * @openapi
  * /api/v2/roadprogress/projets:
@@ -287,36 +322,28 @@ roadprogressV2Router.get("/projets/:id", requireAuth, async (req, res, next) => 
       orderBy: { createdAt: "desc" },
     });
 
-    // Observations, photos et missions suivent la regle de lecture de leur module source
-    // (`inspections` : observations.routes.ts, missions.routes.ts), PUIS le perimetre par
-    // affectation -- le meme que la route qui les liste. Hors du module, ces comptages
-    // valent null, « hors de vos modules » (qualification Lot 0, 18/12/2026).
-    const voitInspections = moduleAutorise(modules, "inspections");
-    let missions: number | null = null;
-    let observationsParStatut: Record<string, number> | null = null;
-    let medias: number | null = null;
-    if (voitInspections) {
-      const perimetreObs = await perimetreObservations(user);
-      const [nbMissions, parStatut, nbMedias] = await Promise.all([
-        prisma.mission.count({ where: { chantierId: chantier.id, deletedAt: null } }),
-        prisma.observation.groupBy({
-          by: ["statut"],
-          where: { chantierId: chantier.id, deletedAt: null, ...perimetreObs },
-          _count: { _all: true },
-        }),
-        prisma.mediaObservation.count({
-          where: { observation: { chantierId: chantier.id, deletedAt: null, ...perimetreObs } },
-        }),
-      ]);
-      missions = nbMissions;
-      observationsParStatut = Object.fromEntries(parStatut.map((o) => [o.statut, o._count._all]));
-      medias = nbMedias;
-    }
+    // Les comptages d'observations et de photos respectent le perimetre du compte : le
+    // meme que la route qui les liste. Un agent ne voit pas, parce qu'il ouvre une fiche
+    // de projet, les relevés des autres.
+    const inspections = moduleAutorise(modules, "inspections");
+    const perimetreObs = inspections ? await perimetreObservations(user) : {};
+    const territoire = await filtreRegion(user);
+    const [missions, observations, medias] = await Promise.all([
+      inspections ? prisma.mission.count({ where: { chantierId: chantier.id, deletedAt: null, ...territoire } }) : null,
+      inspections ? prisma.observation.groupBy({
+        by: ["statut"],
+        where: { chantierId: chantier.id, deletedAt: null, ...perimetreObs },
+        _count: { _all: true },
+      }) : null,
+      inspections ? prisma.mediaObservation.count({
+        where: { observation: { chantierId: chantier.id, deletedAt: null, ...perimetreObs } },
+      }) : null,
+    ]);
 
     // Les photos d'OT ne sont comptées que si le compte a le module : le perimetre du
     // module source s'applique a l'agregateur comme a sa propre route.
     const photosOt = moduleAutorise(modules, "ordres-travaux")
-      ? await prisma.otPhoto.count({ where: { ot: { chantierId: chantier.id }, deletedAt: null } })
+      ? await prisma.otPhoto.count({ where: { ot: { chantierId: chantier.id, deletedAt: null, ...territoire }, deletedAt: null } })
       : null;
 
     return res.json({
@@ -325,7 +352,7 @@ roadprogressV2Router.get("/projets/:id", requireAuth, async (req, res, next) => 
       activites,
       comptages: {
         missions,
-        observations: observationsParStatut,
+        observations: observations && Object.fromEntries(observations.map((o) => [o.statut, o._count._all])),
         mediasObservation: medias,
         photosOrdresTravaux: photosOt,
         // Null dit « pas dans votre perimetre de modules », pas « aucun ».
@@ -367,35 +394,33 @@ roadprogressV2Router.get("/projets/:id/chronologie", requireAuth, async (req, re
     const user = req.user!;
     const chantier = await prisma.chantier.findFirst({
       where: { id: req.params.id, deletedAt: null, ...(await filtreRegion(user)) },
-      select: { id: true },
+      select: { id: true, tronconId: true },
     });
     if (!chantier) return res.status(404).json({ message: "Projet introuvable" });
 
-    // Le perimetre d'un evenement est celui de SA source : ordres de travaux par cle de
-    // module ; observations, photos et missions par le module `inspections` -- celui de
-    // /api/v2/observations et /api/v2/missions -- PUIS par affectation. Le perimetre par
-    // affectation seul ne suffisait pas : il est vide pour un GESTIONNAIRE, qui recevait
-    // par la chronologie des releves que /api/v2/observations lui refuse (qualification
-    // Lot 0 du cahier RoadProgress Intelligence, 18/12/2026).
+    // Le perimetre d'un evenement est celui de SA source : observations et photos par
+    // affectation, ordres de travaux et missions par cle de module (le module `inspections`
+    // pour les missions, comme /api/v2/missions ; la qualification Lot 0 du 18/12/2026 avait
+    // montre que le perimetre par affectation seul laissait passer des releves refuses par
+    // la route qui les liste).
     const modules = await modulesAutorisesDe(user);
-    const perimetreObs = await perimetreObservations(user);
     const voitOrdresTravaux = moduleAutorise(modules, "ordres-travaux");
-    const voitInspections = moduleAutorise(modules, "inspections");
+    const voitMissions = moduleAutorise(modules, "inspections");
+    const perimetreObs = voitMissions ? await perimetreObservations(user) : {};
 
     // UN EVENEMENT SE DATE PAR SON ANCRE : le debut, ou la fin si le debut manque. Ceux
     // qui n'ont AUCUNE date ne sont pas inventes dans la fenetre : ils sont comptes a
     // part, visibles, jamais glisses quelque part.
     type Evenement = { type: string; date: Date | null; [k: string]: unknown };
     const evenements: Evenement[] = [];
-    const sansDate: Record<string, number> = { activites: 0, photos: 0, missions: 0 };
+    const sansDate: Record<string, number> = { activites: 0, photos: 0, audios: 0, missions: 0 };
+    let tronqueDocuments = false;
 
-    // Chaque borne s'applique SEULE : `?debut=` sans `fin` garde tout ce qui est posterieur.
-    const dansFenetre = (d: Date | null) => {
-      if (d === null) return false;
-      if (debut !== undefined && d < debut) return false;
-      if (fin !== undefined && d > fin) return false;
-      return true;
-    };
+    // Chaque borne s'applique SEULE : `?debut=` sans `fin` garde tout ce qui est posterieur,
+    // et une activite sans AUCUNE date n'est jamais dans la fenetre.
+    const filtreDate = debut !== undefined || fin !== undefined;
+    const dansFenetre = (d: Date | null) =>
+      d !== null && (debut === undefined || d >= debut) && (fin === undefined || d <= fin);
 
     // Activites : module `chantiers` (correctif du Lot 2), comme les autres sources de cette chronologie.
     const activites = !moduleAutorise(modules, "chantiers") ? [] : await prisma.activiteChantier.findMany({
@@ -406,7 +431,7 @@ roadprogressV2Router.get("/projets/:id/chronologie", requireAuth, async (req, re
       const date = a.debutLe ?? a.finLe ?? null;
       if (date === null) {
         sansDate.activites++;
-        if (debut !== undefined) continue; // hors fenetre par absence de date : compte, pas cache
+        if (filtreDate) continue;
         evenements.push({ type: "ACTIVITE", date: null, id: a.id, activite: a.catalogue.libelle, code: a.catalogue.code, sectionId: a.sectionId, statutValidation: a.statutValidation });
         continue;
       }
@@ -415,49 +440,58 @@ roadprogressV2Router.get("/projets/:id/chronologie", requireAuth, async (req, re
       }
     }
 
-    if (voitInspections) {
-      const observations = await prisma.observation.findMany({
-        where: { chantierId: chantier.id, deletedAt: null, ...perimetreObs },
-        select: { id: true, observeA: true, statut: true, type: true },
-      });
-      for (const o of observations) {
-        if (dansFenetre(o.observeA)) {
-          evenements.push({ type: "OBSERVATION", date: o.observeA, id: o.id, statut: o.statut, nature: o.type });
-        }
+    const observations = !voitMissions ? [] : await prisma.observation.findMany({
+      where: { chantierId: chantier.id, deletedAt: null, ...perimetreObs },
+      select: { id: true, observeA: true, statut: true, type: true },
+    });
+    for (const o of observations) {
+      if (dansFenetre(o.observeA)) {
+        evenements.push({ type: "OBSERVATION", date: o.observeA, id: o.id, statut: o.statut, nature: o.type });
       }
+    }
 
-      // Les photos sont servies en METADONNEES : le fichier lui-même passe par
-      // /api/photos/:fichier, qui refait la chaine proprietaire -> module -> permission.
-      const photos = await prisma.mediaObservation.findMany({
-        where: { observation: { chantierId: chantier.id, deletedAt: null, ...perimetreObs } },
-        select: { id: true, chemin: true, capturedA: true, createdAt: true, lat: true, lon: true, observationId: true },
-      });
-      for (const p of photos) {
+    // Les photos sont servies en METADONNEES : le fichier lui-même passe par
+    // /api/photos/:fichier, qui refait la chaine propriétaire -> module -> permission.
+    const photos = !voitMissions ? [] : await prisma.mediaObservation.findMany({
+      where: { observation: { chantierId: chantier.id, deletedAt: null, ...perimetreObs } },
+      select: { id: true, type: true, chemin: true, mimeType: true, capturedA: true, createdAt: true, lat: true, lon: true, precisionM: true, cap: true, observationId: true },
+    });
+    for (const p of photos) {
+      // Les notes vocales partagent la table, mais ne sont pas des photos de galerie.
+      if (p.type === "AUDIO" && p.mimeType.startsWith("audio/")) {
         const date = p.capturedA ?? null;
-        if (date === null) {
-          sansDate.photos++;
-          if (debut !== undefined) continue;
-          evenements.push({ type: "PHOTO", date: null, mediaId: p.id, fichier: p.chemin, observationId: p.observationId });
-          continue;
+        if (date === null) sansDate.audios++;
+        if (date === null ? !filtreDate : dansFenetre(date)) {
+          evenements.push({ type: "AUDIO", date, mediaId: p.id, fichier: p.chemin, mimeType: p.mimeType, deposeLe: p.createdAt, lat: p.lat, lon: p.lon, precisionM: p.precisionM, observationId: p.observationId });
         }
-        if (dansFenetre(date)) {
-          evenements.push({ type: "PHOTO", date, mediaId: p.id, fichier: p.chemin, lat: p.lat, lon: p.lon, observationId: p.observationId });
-        }
+        continue;
+      }
+      if (p.type !== "PHOTO" || !p.mimeType.startsWith("image/")) continue;
+      const date = p.capturedA ?? null;
+      if (date === null) {
+        sansDate.photos++;
+        if (filtreDate) continue;
+        evenements.push({ type: "PHOTO", date: null, mediaId: p.id, fichier: p.chemin, deposeLe: p.createdAt, mimeType: p.mimeType, lat: p.lat, lon: p.lon, precisionM: p.precisionM, cap: p.cap, observationId: p.observationId });
+        continue;
+      }
+      if (dansFenetre(date)) {
+        evenements.push({ type: "PHOTO", date, mediaId: p.id, fichier: p.chemin, deposeLe: p.createdAt, mimeType: p.mimeType, lat: p.lat, lon: p.lon, precisionM: p.precisionM, cap: p.cap, observationId: p.observationId });
       }
     }
 
     if (voitOrdresTravaux) {
+      const ot = { chantierId: chantier.id, deletedAt: null, ...(await filtreRegion(user)) };
       const photosOt = await prisma.otPhoto.findMany({
-        where: { ot: { chantierId: chantier.id }, deletedAt: null },
-        select: { id: true, fileName: true, type: true, priseLe: true, otId: true },
+        where: { ot, deletedAt: null },
+        select: { id: true, fileName: true, type: true, priseLe: true, lat: true, lon: true, otId: true },
       });
       for (const p of photosOt) {
         if (dansFenetre(p.priseLe)) {
-          evenements.push({ type: "PHOTO_OT", date: p.priseLe, mediaId: p.id, fichier: p.fileName, prise: p.type, otId: p.otId });
+          evenements.push({ type: "PHOTO_OT", date: p.priseLe, mediaId: p.id, fichier: p.fileName, prise: p.type, lat: p.lat, lon: p.lon, otId: p.otId });
         }
       }
       const transitions = await prisma.otHistorique.findMany({
-        where: { ot: { chantierId: chantier.id } },
+        where: { ot },
         select: { id: true, action: true, ancienStatut: true, nouveauStatut: true, createdAt: true, otId: true },
       });
       for (const t of transitions) {
@@ -467,16 +501,48 @@ roadprogressV2Router.get("/projets/:id/chronologie", requireAuth, async (req, re
       }
     }
 
-    if (voitInspections) {
+    // Les pièces du module Documents sont liées à un tronçon, pas directement à un
+    // chantier. On ne les montre qu'en contexte des tronçons explicitement liés au
+    // projet (tronçon principal ou section), avec une étiquette qui préserve cette
+    // distinction. Le téléchargement repasse par la garde du module Documents.
+    if (moduleAutorise(modules, "documents") && moduleAutorise(modules, "troncons")) {
+      const sectionsLiees = moduleAutorise(modules, "chantiers")
+        ? await prisma.chantierSection.findMany({ where: { chantierId: chantier.id, retireLe: null }, select: { tronconId: true } })
+        : [];
+      const tronconIds = [...new Set([chantier.tronconId, ...sectionsLiees.map((s) => s.tronconId)].filter((id): id is string => !!id))];
+      if (tronconIds.length) {
+        const regions = await regionsVisibles(user);
+        const documents = await prisma.document.findMany({
+          where: {
+            deletedAt: null,
+            tronconId: { in: tronconIds },
+            ...(filtreDate ? { createdAt: { gte: debut, lte: fin } } : {}),
+            ...(regions === null ? {} : { troncon: { regionId: { in: [...regions] } } }),
+          },
+          select: { id: true, titre: true, type: true, annee: true, mimeType: true, createdAt: true, troncon: { select: { id: true, code: true, nom: true } } },
+          orderBy: { createdAt: "asc" },
+          take: 201,
+        });
+        tronqueDocuments = documents.length > 200;
+        for (const d of documents.slice(0, 200)) {
+          if (!d.troncon) continue;
+          if (dansFenetre(d.createdAt)) {
+            evenements.push({ type: "DOCUMENT", date: d.createdAt, documentId: d.id, titre: d.titre, categorie: d.type, annee: d.annee, mimeType: d.mimeType, tronconId: d.troncon.id, troncon: `${d.troncon.code} · ${d.troncon.nom}` });
+          }
+        }
+      }
+    }
+
+    if (voitMissions) {
       const missions = await prisma.mission.findMany({
-        where: { chantierId: chantier.id, deletedAt: null },
+        where: { chantierId: chantier.id, deletedAt: null, ...(await filtreRegion(user)) },
         select: { id: true, code: true, intitule: true, debutReel: true, finReelle: true },
       });
       for (const m of missions) {
         const date = m.debutReel ?? m.finReelle ?? null;
         if (date === null) {
           sansDate.missions++;
-          if (debut !== undefined) continue;
+          if (filtreDate) continue;
           evenements.push({ type: "MISSION", date: null, id: m.id, code: m.code });
           continue;
         }
@@ -487,7 +553,7 @@ roadprogressV2Router.get("/projets/:id/chronologie", requireAuth, async (req, re
     }
 
     evenements.sort((a, b) => {
-      if (a.date === null) return 1;
+      if (a.date === null) return b.date === null ? 0 : 1;
       if (b.date === null) return -1;
       return a.date.getTime() - b.date.getTime();
     });
@@ -496,12 +562,73 @@ roadprogressV2Router.get("/projets/:id/chronologie", requireAuth, async (req, re
       bornes: { debut: debut?.toISOString() ?? null, fin: fin?.toISOString() ?? null },
       evenements,
       sansDate,
+      tronqueDocuments,
       note:
         "Les événements portent leur date métier (constat, capture, transition). Les périodes sans événement restent vides : aucune progression n'est interpolée entre deux observations.",
     });
   } catch (err) {
     return next(err);
   }
+});
+
+/**
+ * Journalise puis remet un rapport PDF cartographique rendu côté navigateur.
+ * Les octets sont bornés, le SHA-256 est recalculé par le serveur, et le périmètre
+ * est contrôlé sur le chantier. Le PDF n'est pas conservé côté serveur.
+ */
+roadprogressV2Router.post("/projets/:id/export-pdf", requireAuth, raw({ type: "application/pdf", limit: "4mb" }), async (req, res, next) => {
+  try {
+    const user = req.user!;
+    const modules = await modulesAutorisesDe(user);
+    if (!moduleAutorise(modules, "chantiers")) return res.status(403).json({ message: "Accès au module Chantiers requis pour exporter ce projet." });
+    const chantier = await prisma.chantier.findFirst({
+      where: { id: req.params.id, deletedAt: null, ...(await filtreRegion(user)) },
+      select: { id: true, intitule: true },
+    });
+    if (!chantier) return res.status(404).json({ message: "Projet introuvable" });
+    if (!Buffer.isBuffer(req.body) || req.body.length < 8 || req.body.subarray(0, 5).toString("ascii") !== "%PDF-") {
+      return res.status(415).json({ message: "Un fichier PDF valide est requis." });
+    }
+    const bytes = req.body as Buffer;
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    const exportId = randomUUID();
+    const visibles = await regionsVisibles(user);
+    await prisma.$transaction(async (tx) => {
+      await tx.exportJournal.create({ data: {
+        id: exportId,
+        type: "roadprogress:rapport-projet",
+        format: "pdf",
+        auteurId: user.id,
+        auteurEmail: user.email ?? "",
+        auteurRole: user.role,
+        filtres: { projetId: chantier.id } as never,
+        perimetre: { national: visibles === null, regionIds: visibles } as never,
+        nbLignes: 1,
+        tailleOctets: bytes.length,
+        empreinteSha256: sha256,
+        droitFinancier: false,
+        colonnesRetirees: [] as never,
+      } });
+      await logAuditTransactionnelle(tx, {
+        userId: user.id,
+        action: "CREATE",
+        entityType: "ExportJournal",
+        entityId: exportId,
+        after: { type: "roadprogress:rapport-projet", format: "pdf", projetId: chantier.id, tailleOctets: bytes.length, empreinteSha256: sha256 },
+        ipAddress: req.ip,
+      });
+    });
+    const nom = chantier.intitule.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-|-$/g, "").slice(0, 80) || "projet";
+    res.set({
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `attachment; filename="roadprogress-${nom}.pdf"`,
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      "X-Export-Id": exportId,
+      "X-Export-Empreinte-Sha256": sha256,
+    });
+    return res.send(bytes);
+  } catch (err) { return next(err); }
 });
 
 // ===================== ACTIVITÉS =====================
@@ -728,6 +855,22 @@ const presentationSchema = z.object({
 }).strict();
 
 /**
+ * Fragment `where` Presentation : le perimetre par ROLE de `presentations.regles.ts`, ET l'ancrage qui suit le perimetre
+ * territorial du compte. Un chantier d'une autre region est introuvable par /api/chantiers ; une presentation ancrée dessus
+ * ne doit donc s'y rouvrir ni par la liste, ni par son identifiant (une presentation sans ancrage reste visible).
+ */
+async function filtrePresentationsVisibles(user: { id: string; role: string }): Promise<Prisma.PresentationWhereInput> {
+  const regions = await regionsVisibles(user);
+  return {
+    ...perimetrePresentations(user),
+    OR: [
+      { chantierId: null },
+      { chantier: { deletedAt: null, ...(regions === null ? {} : { regionId: { in: [...regions] } }) } },
+    ],
+  };
+}
+
+/**
  * @openapi
  * /api/v2/roadprogress/presentations:
  *   get:
@@ -738,7 +881,7 @@ roadprogressV2Router.get("/presentations", requireAuth, async (req, res, next) =
   try {
     const q = z.object({ limite: z.coerce.number().int().min(1).max(200).optional() }).parse(req.query);
     const presentations = await prisma.presentation.findMany({
-      where: { AND: [perimetrePresentations(req.user!), await perimetreAncrage(req.user!)] },
+      where: await filtrePresentationsVisibles(req.user!),
       include: { scenes: { orderBy: [{ ordre: "asc" }, { createdAt: "asc" }] }, _count: { select: { versions: true } } },
       orderBy: { createdAt: "desc" },
       take: q.limite ?? 50,
@@ -793,20 +936,13 @@ roadprogressV2Router.post("/presentations", requireAuth, async (req, res, next) 
   }
 });
 
-/**
- * Fragment `where` Presentation : l'ancrage suit le perimetre territorial du compte. Un
- * chantier d'une autre region est introuvable par /api/chantiers ; une presentation ancree
- * dessus ne doit donc s'y rouvrir ni par la liste, ni par son identifiant, ni par le
- * libelle que le figage copie (qualification Lot 0, 18/12/2026). Une presentation sans
- * ancrage reste visible.
- */
-async function perimetreAncrage(user: { id: string; role: string }): Promise<Record<string, unknown>> {
-  const regions = await regionsVisibles(user);
-  return regions === null ? {} : { OR: [{ chantierId: null }, { chantier: { regionId: { in: [...regions] } } }] };
-}
-
 async function presentationVisible(id: string, user: { id: string; role: string }) {
-  return prisma.presentation.findFirst({ where: { id, AND: [perimetrePresentations(user), await perimetreAncrage(user)] } });
+  // Le perimetre s'applique AUSSI a l'acces direct : filtrer la liste sans filtrer la
+  // fiche laisserait tout voir a qui devine un identifiant. Un chantier d'une autre
+  // region est introuvable par /api/chantiers ; une presentation ancrée dessus ne doit
+  // donc s'y rouvrir ni par la liste, ni par son identifiant, ni par le libellé que le
+  // figage copie (qualification Lot 0 du 18/12/2026, reprise par filtrePresentationsVisibles).
+  return prisma.presentation.findFirst({ where: { id, ...(await filtrePresentationsVisibles(user)) } });
 }
 
 /**
@@ -861,10 +997,7 @@ roadprogressV2Router.patch("/presentations/:id", requireAuth, async (req, res, n
       return res.status(403).json({ message: EXPLICATIONS_PRESENTATION[verdict.motif] });
     }
     if (c.chantierId) {
-      const chantier = await prisma.chantier.findFirst({
-        where: { id: c.chantierId, deletedAt: null, ...(await filtreRegion(user)) },
-        select: { id: true },
-      });
+      const chantier = await prisma.chantier.findFirst({ where: { id: c.chantierId, deletedAt: null, ...(await filtreRegion(user)) }, select: { id: true } });
       if (!chantier) return res.status(422).json({ message: "Chantier d'ancrage introuvable." });
     }
 
@@ -1188,6 +1321,16 @@ roadprogressV2Router.get("/presentations/:id/versions/:numero", requireAuth, asy
       where: { presentationId: presentation.id, numero: Number(req.params.numero) },
     });
     if (!version) return res.status(404).json({ message: "Version introuvable" });
+    // Un changement d’ancrage courant ne rend pas visible l’ancien chantier figé.
+    const contenu = version.contenu as { presentation?: { chantierId?: unknown } } | null;
+    const ancienChantierId = contenu?.presentation?.chantierId;
+    if (typeof ancienChantierId === "string" && ancienChantierId !== presentation.chantierId) {
+      const chantier = await prisma.chantier.findFirst({
+        where: { id: ancienChantierId, deletedAt: null, ...(await filtreRegion(req.user!)) },
+        select: { id: true },
+      });
+      if (!chantier) return res.status(404).json({ message: "Version introuvable" });
+    }
     return res.json(version);
   } catch (err) {
     return next(err);

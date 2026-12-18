@@ -22,9 +22,11 @@ import { logAuditTransactionnelle } from "../utils/audit";
  *
  * LES LIMITES SONT DES DONNÉES, PAS DES PARAMÈTRES : chaque tronçon garde sa valeur
  * d'avant dans l'audit (before), et la réponse rend les écarts — un tronçon déjà dans
- * l'état demandé ne compte pas comme modifié. Aucune écriture silencieuse : le motif
- * (campagne de reconnaissance, décision régionale…) est EXIGÉ et part dans chaque
- * ligne d'audit. Suppression logique intouchée : on n'archive rien ici.
+ * l'état demandé ne compte pas comme modifié. Si un identifiant du corridor a disparu
+ * ou est archivé depuis le calcul, le lot entier est refusé avant la première écriture.
+ * Aucune écriture silencieuse : le motif (campagne de reconnaissance, décision
+ * régionale…) est EXIGÉ et part dans chaque ligne d'audit. Suppression logique
+ * intouchée : on n'archive rien ici.
  *
  * PLAFOND 500 : un corridor de tout le pays n'est pas une édition, c'est un import —
  * il a sa porte (les lots d'import, avec échantillon approuvé).
@@ -68,6 +70,12 @@ bulkEtatV2Router.post("/bulk-etat", territoireCorridor, async (req, res, next) =
         select: { id: true, code: true, etat: true },
       });
       const introuvables = distincts.filter((id) => !troncons.some((t) => t.id === id));
+      // Le résultat affiché par l'utilisateur est un corridor complet. Ne jamais
+      // transformer un changement de son état en mise à jour partielle si un tronçon
+      // a été supprimé logiquement entre le calcul du chemin et sa confirmation.
+      if (introuvables.length > 0) {
+        return { modifie: 0, inchanges: 0, introuvables, codes: [] as string[] };
+      }
       const aModifier = troncons.filter((t) => t.etat !== etat);
 
       for (const t of aModifier) {
@@ -99,6 +107,15 @@ bulkEtatV2Router.post("/bulk-etat", territoireCorridor, async (req, res, next) =
         codes: aModifier.map((t) => t.code),
       };
     });
+
+    if (resultat.introuvables.length > 0) {
+      res.status(409).json({
+        error: "Le corridor a changé depuis son calcul. Aucun tronçon n'a été modifié ; recalculez l'itinéraire avant de réessayer.",
+        code: "CORRIDOR_MODIFIE",
+        introuvables: resultat.introuvables,
+      });
+      return;
+    }
 
     res.json({ ...resultat, etat, motif });
   } catch (err) { next(err); }

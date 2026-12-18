@@ -1,6 +1,7 @@
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
 import { carteGeoHandler } from "./public.controller";
+import { cheminPublicHandler } from "./chemin.public";
 import { voirieGeoHandler } from "../voirie-locale/voirie-locale.controller";
 import { infoRoutePubliqueHandler, dernierBulletinHandler } from "./info-route.public";
 import { creerRouteurMetadonnees } from "../../metadonnees/metadonnees.routes";
@@ -11,6 +12,11 @@ import { creerRouteurMetadonnees } from "../../metadonnees/metadonnees.routes";
 export const publicRouter = Router();
 publicRouter.use(rateLimit({ windowMs: 60 * 1000, max: 60 }));
 publicRouter.get("/carte/geo", carteGeoHandler);
+publicRouter.get("/carte/chemin", rateLimit({
+  windowMs: 60_000,
+  max: 12,
+  message: { error: "Trop de demandes d’itinéraire. Réessayez dans une minute.", code: "DEBIT_LIMITE" },
+}), cheminPublicHandler);
 
 // Voirie locale : meme handler que le geoportail, memes garde-fous. La donnee est
 // deja publique — c'est de l'OpenStreetMap — et le cadrage par emprise, la

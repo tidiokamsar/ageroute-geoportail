@@ -227,9 +227,10 @@ const SANS_MODULE: Exception[] = [
   { motif: /^GET \/api\/audit$/, raison: "module de l'entite consultee, controle dans le handler (MODULE_PAR_ENTITE) ; type inconnu refuse" },
   { motif: /^GET \/api\/qualite\/:entityType\/:entityId$/, raison: "module de l'entite, controle dans le handler (MODULE_PAR_ENTITE)" },
   { motif: /^GET \/api\/search$/, raison: "chaque type n'est interroge que si le module correspondant est accorde (modulesAutorisesDe)" },
-  { motif: /^GET \/api\/documents(\/|$)/, raison: "D-C1-3 : documents lisibles par tout compte connecte (onglet Documents de la fiche de troncon) ; decision en attente" },
-  { motif: /^GET \/api\/photos\/:filename$/, raison: "module du proprietaire du fichier, controle dans le handler, 404 uniforme" },
-  { motif: /^\w+ \/api\/v2\/imports(\/|$)/, raison: "reserve ADMIN et GESTIONNAIRE (role) ; pas de module d'import dans lib/modules.ts" },
+  // L'ancienne entree GET /api/documents (D-C1-3, « decision en attente ») a ete tranchee par la livraison du
+  // 18/12/2026 : la consultation et le telechargement portent desormais requireModuleAccess("documents"), comme la
+  // gestion. L'exception est retiree, la decision est dans le code.
+  { motif: /^GET \/api\/photos\/:filename$/, raison: "module du proprietaire du fichier, controle dans le handler, 404 uniforme" },  { motif: /^\w+ \/api\/v2\/imports(\/|$)/, raison: "reserve ADMIN et GESTIONNAIRE (role) ; pas de module d'import dans lib/modules.ts" },
   { motif: /^\w+ \/api\/v2\/exploitation\//, raison: "D-C1-4 : exploitation (main courante, patrouilles, veille, info route) sans cle de module ; ecriture ouverte a tout compte par decision documentee, lecture a tout compte connecte" },
   { motif: /^POST \/api\/v2\/export\/selection$/, raison: "module de la table demandee, controle dans le handler (liste blanche des tables)" },
   { motif: /^GET \/api\/v2\/fiche-360\/troncons\/:id\/portions$/, raison: "portee territoriale (garde `requireTerritoire`) ; les portions sont un volet du referentiel de troncon" },
@@ -283,6 +284,9 @@ const SANS_GARDE_TERRITORIALE: Exception[] = [
   { motif: /^GET \/api\/v2\/roadprogress\/catalogue-activites$/, raison: "referentiel national des types d'activite (libelles et ordre d'affichage), aucune donnee regionale" },
   { motif: /^GET \/api\/v2\/roadprogress\/carte(\/|$)/, raison: "cartes filtrees DANS la requete SQL par les regions du compte (chantiers : c.\"regionId\" IN ; referentiel : t.\"regionId\" IN ; ouvrages : o.\"regionId\" IN) ; banc roadprogress-carte.integration.mts et roadprogress-carte.routes.test.ts" },
   { motif: /^GET \/api\/v2\/roadprogress\/sections\/:id$/, raison: "fiche filtrees dans le handler : le chantier porteur est retrouve avec les regions du compte, 404 uniforme hors perimetre ; banc roadprogress-carte.integration.mts" },
+  // Routes du Lot 3 (livrees par Codex sur main, fusionnees au Lot 1) : le perimetre est applique DANS le handler.
+  { motif: /^GET \/api\/v2\/roadprogress\/recherche$/, raison: "recherche paginee de projets et de pieces : chaque requete porte le filtreRegion du compte (projets, troncons des documents, chantiers lies) ; roadprogress.routes.test.ts" },
+  { motif: /^POST \/api\/v2\/roadprogress\/projets\/:id\/export-pdf$/, raison: "le projet exporte est retrouve avec filtreRegion (404 uniforme) et le module chantiers verifie dans le handler ; le journal d'export enregistre le perimetre du compte ; roadprogress.routes.test.ts" },
 ];
 
 describe("Consultation des releves en roulage (/api/v2/roulage)", () => {
@@ -652,6 +656,7 @@ describe("Gardes structurelles : aucune route ne passe sans qu'on ait decide de 
       /^POST \/api\/v2\/taches-internes/,            // ROLES_ECRITURE verifie dans le handler (ADMIN, GESTIONNAIRE, INSPECTEUR)
       /^\w+ \/api\/v2\/projets-voirie\/:id\/workflow\//, // lot B3 : droit par PROFIL EFFECTIF (matrice du workflow, gardeWorkflow(action)) : un agent de terrain et un referent concessionnaire (LECTEUR rattache) ecrivent dans un cadre borne ; verifie par la section « Workflow » de ce fichier
       /^\w+ \/api\/v2\/roadprogress\/(activites\/(:id|:id\/.*)|presentations(\/|$))/, // RoadProgress : la decision d'activite suit la GOUVERNANCE COMMUNE (governance/validation.ts : role valideur, anti-auto-validation, delegation du domaine ACTIVITE_CHANTIER) ; les presentations suivent le perimetre missions (presentations.regles.ts : LECTEUR jamais, INSPECTEUR les siennes, ADMIN/GESTIONNAIRE tout) ; la saisie d'activite porte ELLE un requireRole
+      /^POST \/api\/v2\/roadprogress\/projets\/:id\/export-pdf$/, // remise du PDF du navigateur : module chantiers verifie dans le handler, chantier retrouve avec filtreRegion (404), remise JOURNALISEE dans export_journal avec son empreinte (Lot 3) ; c'est une ecriture de JOURNAL, pas une ecriture metier
     ];
     const sansRole = lignes
       .filter((l) => !estPublique(l) && l.methode !== "GET" && l.roles.length === 0)

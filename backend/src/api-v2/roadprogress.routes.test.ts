@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import express from "express";
 import request from "supertest";
+import { createHash } from "node:crypto";
 
 /**
  * `/api/v2/roadprogress` -- ce que ces tests defendent.
@@ -51,6 +52,7 @@ const h = vi.hoisted(() => {
     versionFigee: null as Record<string, unknown> | null,
     validations: [] as Record<string, unknown>[],
     audits: [] as Record<string, unknown>[],
+    exports: [] as Record<string, unknown>[],
     dernierSelectChantier: null as Record<string, unknown> | null,
     perimetreObservations: {} as Record<string, unknown>,
     perimetreDefauts: {} as Record<string, unknown>,
@@ -59,10 +61,19 @@ const h = vi.hoisted(() => {
     dernierNumero: 0,
     /** Regions visibles du compte : null = compte national. */
     regions: null as number[] | null,
-    /** Derniers filtres `where` transmis a Presentation (liste et lecture) : le perimetre d'ancrage s'y lit. */
-    wheresPresentations: [] as (Record<string, unknown> | null)[],
   };
 });
+
+function presentationSiVisible(where: { createurId?: string; OR?: { chantier?: { regionId?: { in: number[] } } }[] }) {
+  const p = h.presentation;
+  if (!p || p.deletedAt || (where.createurId && where.createurId !== p.createurId)) return null;
+  if (p.chantierId && where.OR) {
+    const chantier = h.chantiers.find((c) => c.id === p.chantierId && !c.deletedAt);
+    const regions = where.OR.find((c) => c.chantier)?.chantier?.regionId?.in;
+    if (!chantier || (regions && !regions.includes(chantier.regionId))) return null;
+  }
+  return p;
+}
 
 vi.mock("../middleware/auth.middleware", () => ({
   requireAuth: (req: express.Request, _r: express.Response, n: express.NextFunction) => {
@@ -141,17 +152,12 @@ vi.mock("../lib/prisma", () => ({
     observation: { findMany: vi.fn(async () => []), groupBy: vi.fn(async () => [{ statut: "VALIDEE", _count: { _all: 3 } }]) },
     mediaObservation: { count: vi.fn(async () => 5), findMany: vi.fn(async () => []) },
     mediaDefaut: { count: vi.fn(async () => 3) },
+    document: { findMany: vi.fn(async () => []) },
     otPhoto: { count: vi.fn(async () => 4), findMany: vi.fn(async () => []) },
     otHistorique: { findMany: vi.fn(async () => []) },
     presentation: {
-      findMany: vi.fn(async (args: { where?: Record<string, unknown> } = {}) => {
-        h.wheresPresentations.push(args.where ?? null);
-        return h.presentation ? [h.presentation] : [];
-      }),
-      findFirst: vi.fn(async (args: { where?: Record<string, unknown> } = {}) => {
-        h.wheresPresentations.push(args.where ?? null);
-        return h.presentation;
-      }),
+      findMany: vi.fn(async ({ where }: { where: { createurId?: string; OR?: { chantier?: { regionId?: { in: number[] } } }[] } }) => (presentationSiVisible(where) ? [h.presentation] : [])),
+      findFirst: vi.fn(async ({ where }: { where: { createurId?: string; OR?: { chantier?: { regionId?: { in: number[] } } }[] } }) => presentationSiVisible(where)),
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         h.presentationCreee = { id: "p1", createurId: "u1", deletedAt: null, ...data };
         h.presentation = h.presentationCreee;
@@ -170,7 +176,7 @@ vi.mock("../lib/prisma", () => ({
       delete: vi.fn(async () => ({})),
     },
     versionPresentation: {
-      findFirst: vi.fn(async () => (h.dernierNumero > 0 ? { numero: h.dernierNumero } : null)),
+      findFirst: vi.fn(async () => h.versionFigee ?? (h.dernierNumero > 0 ? { numero: h.dernierNumero } : null)),
       findMany: vi.fn(async () => []),
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         h.versionFigee = { id: "v1", ...data };
@@ -200,6 +206,9 @@ vi.mock("../lib/prisma", () => ({
             return h.versionFigee;
           }),
         },
+        exportJournal: {
+          create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => { h.exports.push(data); return data; }),
+        },
       }),
     ),
     $queryRaw: vi.fn(async () =>
@@ -228,7 +237,10 @@ vi.mock("../governance/delegation.service", () => ({
       : { permis: false, motif: "HORS_DELEGATION" },
   ),
 }));
-vi.mock("../utils/audit", () => ({ logAudit: vi.fn(async (p: Record<string, unknown>) => { h.audits.push(p); }) }));
+vi.mock("../utils/audit", () => ({
+  logAudit: vi.fn(async (p: Record<string, unknown>) => { h.audits.push(p); }),
+  logAuditTransactionnelle: vi.fn(async (_tx: unknown, p: Record<string, unknown>) => { h.audits.push(p); }),
+}));
 
 import { roadprogressV2Router } from "./roadprogress.routes";
 import { errorHandler } from "../middleware/error.middleware";
@@ -264,11 +276,12 @@ beforeEach(() => {
   h.versionFigee = null;
   h.validations = [];
   h.audits = [];
+  h.exports = [];
   h.perimetreObservations = {};
   h.perimetreDefauts = {};
-  h.wheresPresentations.length = 0;
   h.delegationPermise = true;
   h.modulesAutorises = null; // ADMIN-like par defaut dans les mocks : moduleAutorise(null, x) = true
+  h.regions = null;
   h.dernierNumero = 0;
   vi.clearAllMocks();
 });
@@ -309,6 +322,29 @@ describe("GET /projets", () => {
   it("refuse un statut hors enum", async () => {
     const r = await request(app).get("/api/v2/roadprogress/projets?statut=NIMPORTE");
     expect(r.status).toBe(400);
+  });
+});
+
+describe("GET /recherche", () => {
+  it("exige Chantiers et n'interroge pas les documents sans leur module", async () => {
+    const { prisma } = await import("../lib/prisma");
+    h.modulesAutorises = new Set(["chantiers"]);
+    const r = await request(app).get("/api/v2/roadprogress/recherche?texte=Kindia&page=0");
+    expect(r.status).toBe(200);
+    expect(prisma.document.findMany).not.toHaveBeenCalled();
+    h.modulesAutorises = new Set(["documents"]);
+    expect((await request(app).get("/api/v2/roadprogress/recherche?texte=Kindia")).status).toBe(403);
+  });
+
+  it("borne la page et applique le périmètre régional aux projets", async () => {
+    const { prisma } = await import("../lib/prisma");
+    h.regions = [1];
+    const r = await request(app).get("/api/v2/roadprogress/recherche?texte=Kindia&page=2");
+    expect(r.status).toBe(200);
+    expect(prisma.chantier.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      skip: 60, take: 31, where: expect.objectContaining({ regionId: { in: [1] } }),
+    }));
+    expect((await request(app).get("/api/v2/roadprogress/recherche?texte=K&page=101")).status).toBe(400);
   });
 });
 
@@ -436,7 +472,49 @@ describe("POST /activites/:id/decision", () => {
   });
 });
 
+it("masque les volumes des modules retirés sur la fiche projet", async () => {
+  h.modulesAutorises = new Set(["chantiers"]);
+  const r = await request(app).get(`/api/v2/roadprogress/projets/${CH}`);
+  expect(r.status).toBe(200);
+  expect(r.body.comptages).toEqual({missions:null, observations:null, mediasObservation:null, photosOrdresTravaux:null});
+});
+
 describe("GET /projets/:id/chronologie", () => {
+  it("applique même une borne finale seule, garde le compte des dates absentes et filtre les transitions OT", async () => {
+    const { prisma } = await import("../lib/prisma");
+    h.regions = [1];
+    vi.mocked(prisma.mediaObservation.findMany).mockResolvedValueOnce([
+      { id: "sans-capture", type: "PHOTO", chemin: "preuve.jpg", mimeType: "image/jpeg", capturedA: null },
+    ] as never);
+    vi.mocked(prisma.otHistorique.findMany).mockResolvedValueOnce([
+      { id: "t-apres", otId: "ot1", action: "UPDATE", ancienStatut: "EN_COURS", nouveauStatut: "TERMINE", createdAt: new Date("2026-05-03T00:00:00Z") },
+      { id: "t-avant", otId: "ot1", action: "UPDATE", ancienStatut: "EMIS", nouveauStatut: "EN_COURS", createdAt: new Date("2026-04-02T00:00:00Z") },
+    ] as never);
+    const r = await request(app).get(`/api/v2/roadprogress/projets/${CH}/chronologie?fin=2026-04-02T00:00:00Z`);
+    expect(r.status).toBe(200);
+    expect(r.body.sansDate.photos).toBe(1);
+    expect(r.body.evenements).toEqual([
+      expect.objectContaining({ type: "TRANSITION_OT", date: "2026-04-02T00:00:00.000Z", de: "EMIS", vers: "EN_COURS" }),
+    ]);
+    for (const consultation of [prisma.otPhoto.findMany, prisma.otHistorique.findMany]) {
+      expect(consultation).toHaveBeenCalledWith(expect.objectContaining({
+        where: expect.objectContaining({ ot: { chantierId: CH, deletedAt: null, regionId: { in: [1] } } }),
+      }));
+    }
+    expect(prisma.document.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ troncon: { regionId: { in: [1] } }, createdAt: { gte: undefined, lte: new Date("2026-04-02T00:00:00Z") } }),
+    }));
+  });
+
+  it("n'interroge ni les observations, ni les médias, ni les documents sans les modules sources", async () => {
+    const { prisma } = await import("../lib/prisma");
+    h.modulesAutorises = new Set(["chantiers", "documents"]);
+    const r = await request(app).get(`/api/v2/roadprogress/projets/${CH}/chronologie`);
+    expect(r.status).toBe(200);
+    for (const consultation of [prisma.mediaObservation.findMany, prisma.document.findMany, prisma.otPhoto.findMany, prisma.otHistorique.findMany]) {
+      expect(consultation).not.toHaveBeenCalled();
+    }
+  });
   it("refuse des bornes inversees", async () => {
     const r = await request(app).get(
       `/api/v2/roadprogress/projets/${CH}/chronologie?debut=2026-06-01T00:00:00Z&fin=2026-01-01T00:00:00Z`,
@@ -451,9 +529,70 @@ describe("GET /projets/:id/chronologie", () => {
     expect(r.body).toHaveProperty("sansDate");
   });
 
+  it("n'expose que les photos image dans la galerie et garde capture, dépôt et GPS distincts", async () => {
+    const { prisma } = await import("../lib/prisma");
+    const deposeLe = new Date("2026-04-02T00:00:00Z");
+    vi.mocked(prisma.mediaObservation.findMany).mockResolvedValue([
+      { id: "photo-1", type: "PHOTO", chemin: "preuve.jpg", mimeType: "image/jpeg", capturedA: new Date("2026-04-01T00:00:00Z"), createdAt: deposeLe, lat: 9.5, lon: -13.7, precisionM: 8, cap: 90, observationId: "obs-1" },
+      { id: "audio-1", type: "AUDIO", chemin: "note.weba", mimeType: "audio/webm", capturedA: null, createdAt: deposeLe, lat: null, lon: null, precisionM: null, cap: null, observationId: "obs-1" },
+    ] as never);
+    const r = await request(app).get(`/api/v2/roadprogress/projets/${CH}/chronologie`);
+    expect(r.status).toBe(200);
+    expect(r.body.evenements).toContainEqual(expect.objectContaining({ type: "PHOTO", mediaId: "photo-1", date: "2026-04-01T00:00:00.000Z", deposeLe: deposeLe.toISOString(), lat: 9.5, lon: -13.7, precisionM: 8 }));
+    expect(r.body.evenements).toContainEqual(expect.objectContaining({ type: "AUDIO", mediaId: "audio-1", deposeLe: deposeLe.toISOString() }));
+    expect(r.body.evenements.some((e: { type: string; mediaId?: string }) => e.type === "PHOTO" && e.mediaId === "audio-1")).toBe(false);
+    vi.mocked(prisma.mediaObservation.findMany).mockResolvedValue([]);
+  });
+
+  it("ne rattache au projet que les documents des tronçons liés explicitement, et les date comme documents", async () => {
+    const { prisma } = await import("../lib/prisma");
+    vi.mocked(prisma.chantierSection.findMany).mockResolvedValue([{ tronconId: "t2" }] as never);
+    vi.mocked(prisma.document.findMany).mockResolvedValue([{
+      id: "doc-1", titre: "Cahier des charges", type: "CAHIER_CHARGES", annee: 2024, mimeType: "application/pdf", createdAt: new Date("2026-05-03T00:00:00Z"),
+      troncon: { id: "t1", code: "RN1-02", nom: "Coyah–Kindia" },
+    }] as never);
+    const r = await request(app).get(`/api/v2/roadprogress/projets/${CH}/chronologie`);
+    expect(r.status).toBe(200);
+    expect(r.body.evenements).toContainEqual(expect.objectContaining({ type: "DOCUMENT", documentId: "doc-1", date: "2026-05-03T00:00:00.000Z", troncon: "RN1-02 · Coyah–Kindia" }));
+    expect(vi.mocked(prisma.document.findMany)).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ tronconId: { in: ["t1", "t2"] } }), take: 201 }));
+    vi.mocked(prisma.chantierSection.findMany).mockResolvedValue([]);
+    vi.mocked(prisma.document.findMany).mockResolvedValue([]);
+  });
+
   it("404 pour un projet inconnu", async () => {
     const r = await request(app).get("/api/v2/roadprogress/projets/inconnu/chronologie");
     expect(r.status).toBe(404);
+  });
+});
+
+describe("POST /projets/:id/export-pdf", () => {
+  it("refuse l'absence du module source et masque un chantier hors périmètre", async () => {
+    h.modulesAutorises = new Set(["documents"]);
+    const sansModule = await request(app).post(`/api/v2/roadprogress/projets/${CH}/export-pdf`).set("Content-Type", "application/pdf").send(Buffer.from("%PDF-1.4 x"));
+    expect(sansModule.status).toBe(403);
+    h.modulesAutorises = null;
+    h.regions = [7];
+    const horsZone = await request(app).post(`/api/v2/roadprogress/projets/${CH}/export-pdf`).set("Content-Type", "application/pdf").send(Buffer.from("%PDF-1.4 x"));
+    expect(horsZone.status).toBe(404);
+    expect(h.exports).toHaveLength(0);
+  });
+
+  it("recalcule l'empreinte, journalise dans la transaction et remet le PDF", async () => {
+    const pdf = Buffer.from("%PDF-1.4\nrapport de recette\n%%EOF");
+    const sha256 = createHash("sha256").update(pdf).digest("hex");
+    const r = await request(app).post(`/api/v2/roadprogress/projets/${CH}/export-pdf`).set("Content-Type", "application/pdf").send(pdf);
+    expect(r.status).toBe(200);
+    expect(r.headers["content-type"]).toContain("application/pdf");
+    expect(r.headers["x-export-empreinte-sha256"]).toBe(sha256);
+    expect(Buffer.from(r.body)).toEqual(pdf);
+    expect(h.exports[0]).toMatchObject({ type: "roadprogress:rapport-projet", format: "pdf", nbLignes: 1, tailleOctets: pdf.length, empreinteSha256: sha256, droitFinancier: false });
+    expect(h.audits.at(-1)).toMatchObject({ entityType: "ExportJournal", entityId: r.headers["x-export-id"] });
+  });
+
+  it("rejette un corps qui n'est pas un PDF", async () => {
+    const r = await request(app).post(`/api/v2/roadprogress/projets/${CH}/export-pdf`).set("Content-Type", "application/pdf").send(Buffer.from("not a pdf"));
+    expect(r.status).toBe(415);
+    expect(h.exports).toHaveLength(0);
   });
 });
 
@@ -503,8 +642,20 @@ describe("Presentations", () => {
     const dAutrui = await request(app)
       .patch("/api/v2/roadprogress/presentations/p1")
       .send({ titre: "Écrasée" });
-    expect(dAutrui.status).toBe(403);
-    expect(dAutrui.body.message).toContain("créateur");
+    expect(dAutrui.status).toBe(404);
+  });
+
+  it("un responsable régional ne lit, ne crée et ne modifie pas d’ancrage hors de sa région", async () => {
+    h.regions = [2];
+    h.presentation = { id: "p1", createurId: "u1", deletedAt: null, titre: "Hors région", chantierId: CH };
+    const base = "/api/v2/roadprogress/presentations";
+    expect((await request(app).get(base)).body.presentations).toEqual([]);
+    expect((await request(app).get(base + "/p1")).status).toBe(404);
+    expect((await request(app).post(base).send({ titre: "Ancrage", chantierId: CH })).status).toBe(422);
+    h.presentation.chantierId = null;
+    expect((await request(app).patch(base + "/p1").send({ chantierId: CH })).status).toBe(422);
+    h.versionFigee = { contenu: { presentation: { chantierId: CH, chantierLibelle: "Titre réservé" } } };
+    expect((await request(app).get(base + "/p1/versions/1")).status).toBe(404);
   });
 
   it("archive logiquement : DELETE pose deletedAt, il n'efface rien", async () => {
@@ -656,64 +807,22 @@ describe("chronologie : chaque borne s'applique seule (qualification Lot 0)", ()
   });
 });
 
-describe("presentations : l'ancrage suit le perimetre territorial (qualification Lot 0)", () => {
-  it("un compte regional n'ancrage pas une presentation sur un chantier d'une autre region, ni a la creation ni a la modification", async () => {
+// Ancrage territorial des presentations : la liste, la lecture, la creation et la modification d'ancrage hors region sont
+// eprouves par le test « un responsable régional ne lit, ne crée et ne modifie pas d'ancrage hors de sa région » (section
+// Presentations, mocks comportementaux). Ici le seul effet qui n'y figure pas : le FIGAGE d'une presentation ancrée hors
+// du perimetre est refuse comme une presentation introuvable, aucune version ne s'ecrit.
+describe("presentations : le figage suit l'ancrage territorial (qualification Lot 0)", () => {
+  it("un compte regional ne fige pas une presentation ancrée sur un chantier hors de sa region, et n'en écrit aucune version", async () => {
     const { prisma } = await import("../lib/prisma");
-    h.regions = [3];
+    h.presentation = { id: "p1", createurId: "u1", deletedAt: null, titre: "Comité", chantierId: CH };
+    h.sceneCreee = { id: "sc1", presentationId: "p1", titre: "Vue du tracé", ordre: 1 };
+    h.regions = [3]; // CH est en region 1
     try {
-      const creation = await request(app).post("/api/v2/roadprogress/presentations").send({ titre: "Comité", chantierId: CH });
-      expect(creation.status).toBe(422); // meme reponse qu'un identifiant inexistant
-      expect(prisma.presentation.create).not.toHaveBeenCalled();
-    } finally {
-      h.regions = [1];
-    }
-    const creation = await request(app).post("/api/v2/roadprogress/presentations").send({ titre: "Comité", chantierId: CH });
-    expect(creation.status).toBe(201);
-    h.regions = [3];
-    try {
-      const r = await request(app).patch("/api/v2/roadprogress/presentations/p1").send({ titre: "Comité", chantierId: CH });
-      expect(r.status).toBe(422);
+      const hors = await request(app).post("/api/v2/roadprogress/presentations/p1/figer").send({});
+      expect(hors.status).toBe(404);
+      expect(prisma.versionPresentation.create).not.toHaveBeenCalled();
     } finally {
       h.regions = null;
     }
-  });
-
-  it("la liste et la lecture filtrent par la region du chantier d'ancrage", async () => {
-    h.regions = [3];
-    try {
-      await request(app).get("/api/v2/roadprogress/presentations");
-      await request(app).get("/api/v2/roadprogress/presentations/p1");
-    } finally {
-      h.regions = null;
-    }
-    expect(h.wheresPresentations).toHaveLength(2);
-    for (const where of h.wheresPresentations) {
-      expect(JSON.stringify(where)).toContain('{"chantierId":null}');
-      expect(JSON.stringify(where)).toContain('{"chantier":{"regionId":{"in":[3]}}}');
-    }
-  });
-
-  it("le figage ne copie le libelle du chantier que s'il est dans le perimetre de qui fige", async () => {
-    const creation = await request(app).post("/api/v2/roadprogress/presentations").send({ titre: "Comité", chantierId: CH });
-    expect(creation.status).toBe(201);
-    const scene = await request(app)
-      .post("/api/v2/roadprogress/presentations/p1/scenes")
-      .send({ titre: "Vue du tracé", ordre: 1, vue: VUE });
-    expect(scene.status).toBe(201);
-    // Le double de presentation.findFirst ne filtre pas : on eprouve ici le SEUL effet qui depend de la base
-    // dans ce figage, la resolution du libelle du chantier par qui fige.
-    h.regions = [3];
-    try {
-      const horsPerimetre = await request(app).post("/api/v2/roadprogress/presentations/p1/figer").send({});
-      expect(horsPerimetre.status).toBe(201);
-      expect((h.versionFigee!.contenu as { presentation: { chantierLibelle: string | null } }).presentation.chantierLibelle).toBeNull();
-    } finally {
-      h.regions = null;
-    }
-    const national = await request(app).post("/api/v2/roadprogress/presentations/p1/figer").send({});
-    expect(national.status).toBe(201);
-    expect((h.versionFigee!.contenu as { presentation: { chantierLibelle: string | null } }).presentation.chantierLibelle).toBe(
-      "Réhabilitation Coyah–Kindia",
-    );
   });
 });

@@ -21,6 +21,7 @@ import {
  */
 
 const CENTRE_GUINEE: [number, number] = [10.4, -10.9];
+export interface VueCarteExplorer { centre: [number, number]; zoom: number }
 const echapper = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Repere d'une section : un compteur PAR ETAT (symbole + nombre), jamais un etat fusionne. */
@@ -42,14 +43,15 @@ export function styleSection(s: Pick<SectionCarte, "activites" | "activitesDocum
   return { color: selectionnee ? "#d4a017" : "#1a2942", weight: selectionnee ? 8 : 6, dashArray: undefined, opacity: 0.95 };
 }
 
-function Cadrage({ cible, cle }: { cible: [[number, number], [number, number]] | null; cle: string }) {
+function Cadrage({ cible, cle, vueInitiale }: { cible: [[number, number], [number, number]] | null; cle: string; vueInitiale?: { centre: [number, number]; zoom: number } }) {
   const map = useMap();
   useEffect(() => {
     const c = map.getContainer?.();
     if (c) { c.setAttribute("role", "region"); c.setAttribute("aria-label", "Carte de l'évolution des travaux"); }
   }, [map]);
   useEffect(() => {
-    if (cible) map.fitBounds(cible, { padding: [24, 24], maxZoom: ZOOM_CADRAGE_MAX });
+    if (vueInitiale) map.setView(vueInitiale.centre, vueInitiale.zoom, { animate: false });
+    else if (cible) map.fitBounds(cible, { padding: [24, 24], maxZoom: ZOOM_CADRAGE_MAX, animate: false });
   }, [cle]); // eslint-disable-line react-hooks/exhaustive-deps
   return null;
 }
@@ -64,7 +66,24 @@ function Coordonnees() {
   );
 }
 
+function EtatVue({ onChange }: { onChange: (vue: VueCarteExplorer) => void }) {
+  const carte = useMap();
+  useEffect(() => {
+    function relever() {
+      const centre = carte.getCenter?.();
+      const zoom = carte.getZoom?.();
+      if (centre && Number.isFinite(zoom)) onChange({ centre: [centre.lat, centre.lng], zoom });
+    }
+    relever();
+    carte.on?.("moveend zoomend", relever);
+    return () => { carte.off?.("moveend zoomend", relever); };
+  }, [carte, onChange]);
+  return null;
+}
+
+import { positionsSection, type SectionReseau } from "../../lib/reseauNational";
 export interface PropsCarteExplorer {
+  parcours?: SectionReseau[];
   fond: CleFond;
   projets: ProjetCarte[];
   projet: ReponseCarteProjet | null;
@@ -74,6 +93,8 @@ export interface PropsCarteExplorer {
   onChoisirProjet: (id: string) => void;
   onChoisirSection: (id: string) => void;
   onChoisirOuvrage: (id: string) => void;
+  vueInitiale?: VueCarteExplorer;
+  onVueChange?: (vue: VueCarteExplorer) => void;
 }
 
 export function CarteExplorer(p: PropsCarteExplorer) {
@@ -86,9 +107,11 @@ export function CarteExplorer(p: PropsCarteExplorer) {
 
   const cible = useMemo(() => {
     if (enProjet) return limites([...empriseProjet, ...lignesSections.flatMap((s) => s.lignes)]);
-    return limites(lignesProjets.flatMap((x) => x.lignes));
-  }, [enProjet, empriseProjet, lignesSections, lignesProjets]);
-  const cleCadrage = enProjet ? `projet-${p.projet!.projet.id}` : `national-${lignesProjets.length}`;
+    return limites([...lignesProjets.flatMap((x) => x.lignes), ...(p.parcours ?? []).flatMap(positionsSection)]);
+  }, [enProjet, empriseProjet, lignesSections, lignesProjets, p.parcours]);
+  const cleCadrage = enProjet
+    ? `projet-${p.projet!.projet.id}`
+    : `national-${p.parcours?.[0]?.id ?? ""}-${lignesProjets.map(({ projet }) => projet.id).join(",")}`;
 
   return (
     <div className="relative h-full min-h-[420px] w-full overflow-hidden rounded-xl border border-gray-200 bg-gray-100">
@@ -96,10 +119,12 @@ export function CarteExplorer(p: PropsCarteExplorer) {
         <ZoomControl position="bottomleft" />
         <ScaleControl position="bottomleft" imperial={false} />
         <TileLayer key={p.fond} attribution={`${f.attribution} · ${CREDIT_DONNEES}`} url={f.url} maxZoom={ZOOM_MAX} maxNativeZoom={f.maxNativeZoom} />
-        <Cadrage cible={cible} cle={cleCadrage} />
+        <Cadrage cible={cible} cle={p.vueInitiale ? `${cleCadrage}-${p.vueInitiale.centre.join(",")}-${p.vueInitiale.zoom}` : cleCadrage} vueInitiale={p.vueInitiale} />
+        {p.onVueChange && <EtatVue onChange={p.onVueChange} />}
         <Coordonnees />
         <ElementsCarteHorsTabulation />
 
+        {!enProjet && p.parcours?.map(s=>s.geometrie && <Polyline key={s.id} positions={positionsSection(s)} pathOptions={{color:"#0369a1",weight:5,opacity:0.7,dashArray:"6 4",interactive:false}} />)}
         {!enProjet && lignesProjets.map(({ projet, lignes }) => {
           const v = statutChantierVisuel(projet.statut);
           const choisi = p.selection?.type === "projet" && p.selection.id === projet.id;
