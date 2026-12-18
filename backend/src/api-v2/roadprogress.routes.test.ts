@@ -318,6 +318,29 @@ describe("GET /projets", () => {
   });
 });
 
+describe("GET /recherche", () => {
+  it("exige Chantiers et n'interroge pas les documents sans leur module", async () => {
+    const { prisma } = await import("../lib/prisma");
+    h.modulesAutorises = new Set(["chantiers"]);
+    const r = await request(app).get("/api/v2/roadprogress/recherche?texte=Kindia&page=0");
+    expect(r.status).toBe(200);
+    expect(prisma.document.findMany).not.toHaveBeenCalled();
+    h.modulesAutorises = new Set(["documents"]);
+    expect((await request(app).get("/api/v2/roadprogress/recherche?texte=Kindia")).status).toBe(403);
+  });
+
+  it("borne la page et applique le périmètre régional aux projets", async () => {
+    const { prisma } = await import("../lib/prisma");
+    h.regions = [1];
+    const r = await request(app).get("/api/v2/roadprogress/recherche?texte=Kindia&page=2");
+    expect(r.status).toBe(200);
+    expect(prisma.chantier.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      skip: 60, take: 31, where: expect.objectContaining({ regionId: { in: [1] } }),
+    }));
+    expect((await request(app).get("/api/v2/roadprogress/recherche?texte=K&page=101")).status).toBe(400);
+  });
+});
+
 describe("POST /projets/:id/activites", () => {
   const corps = { catalogueCode: "TERRASSEMENT", sectionId: S1, source: "saisie_console" };
 

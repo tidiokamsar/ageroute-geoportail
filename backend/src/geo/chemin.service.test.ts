@@ -13,6 +13,30 @@ const lignes = [
 }));
 
 describe("calcul interurbain par réseau national", () => {
+  it("essaie le corridor borné quand la boîte du réseau complémentaire dépasse le plafond", async () => {
+    const charges: (number | null)[] = [];
+    const query = vi.fn(async (sql: TemplateStringsArray, ...args: unknown[]) => {
+      const requete = sql.join("?");
+      if (requete.includes("ST_LineLocatePoint")) {
+        const depart = args[0] === a.lon;
+        const ligne = depart ? lignes[0] : lignes[1];
+        return [{ ...ligne, distanceM: 0, abscisseM: depart ? 0 : ligne.longueurM }];
+      }
+      if (requete.includes("ST_MakeEnvelope")) {
+        const perimetre = args[4] as string;
+        const largeur = args.find((x) => x === 40_000 || x === 90_000) as number | undefined;
+        charges.push(largeur ?? null);
+        if (perimetre === "national") return [lignes[0]];
+        if (!largeur) return Array.from({ length: 20_001 }, () => lignes[0]);
+      }
+      return lignes;
+    });
+    const trajet = await cheminEntrePoints({ $queryRaw: query as unknown as DepotChemin["$queryRaw"] }, a, b);
+    expect(trajet.troncons.map((t) => t.id)).toEqual(["rn-ouest", "rn-est"]);
+    expect(charges).toContain(40_000);
+    expect(charges).not.toContain(90_000);
+    expect(trajet.avertissements.join(" ")).toContain("corridor de 40 km");
+  });
   it("relie les deux villes sans charger les voies locales de toute l’emprise", async () => {
     const query = vi.fn(async (sql: TemplateStringsArray, ...args: unknown[]) => {
       const requete = sql.join("?");

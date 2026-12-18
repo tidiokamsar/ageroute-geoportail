@@ -195,13 +195,14 @@ export async function cheminEntrePoints(
   const distanceMaxM = Math.min(1_500_000, Math.max(60_000, droiteM * 3));
   const perimetres: PerimetreGraphe[] = droiteM >= 30_000 || passages.length
     ? ["national", "acces", "reference", "complet"] : ["acces", "reference", "complet"];
-  const essais = perimetres.flatMap((perimetre) => MARGES_DEG.map((marge) => ({ perimetre, marge })));
+  const essais = perimetres.flatMap((perimetre) => MARGES_DEG.flatMap((marge) =>
+    (droiteM >= 100_000 && perimetre !== "national" && !passages.length
+      ? [40_000, 90_000, undefined] : [undefined]).map((corridorM) => ({ perimetre, marge, corridorM }))));
   const accrochesParPerimetre = new Map<PerimetreGraphe, Accroche[][]>();
   const perimetresTropLarges = new Map<PerimetreGraphe, EmpriseTropLarge>();
   let dernierRefus: RefusChemin | undefined;
   let trajetIndicatif: ResultatChemin | undefined;
-  for (const { perimetre, marge } of essais) {
-    if (perimetresTropLarges.has(perimetre)) continue;
+  for (const { perimetre, marge, corridorM } of essais) {
     if (!accrochesParPerimetre.has(perimetre)) {
       const candidats = await Promise.all(etapes.map(async (p, j) => {
         const passage = j > 0 && j < etapes.length - 1;
@@ -222,7 +223,7 @@ export async function cheminEntrePoints(
       ouest: Math.min(e.ouest, p.lon - marge), est: Math.max(e.est, p.lon + marge),
       sud: Math.min(e.sud, p.lat - marge), nord: Math.max(e.nord, p.lat + marge),
     }), emprise(a, b, marge));
-    try { charge = await chargerGraphe(depot, boite, tolerance, perimetre, true, { depart: a, arrivee: b }); }
+    try { charge = await chargerGraphe(depot, boite, tolerance, perimetre, true, { depart: a, arrivee: b }, corridorM); }
     catch (e) {
       if (e instanceof EmpriseTropLarge) { perimetresTropLarges.set(perimetre, e); continue; }
       throw e;
@@ -297,6 +298,7 @@ export async function cheminEntrePoints(
       continue;
     }
     const avertissements: string[] = [];
+    if (corridorM) avertissements.push(`Calcul réalisé dans un corridor de ${Math.round(corridorM / 1000)} km autour des localités. Un détour plus éloigné peut exister dans le référentiel.`);
     if (accrochageA.distanceM > 1_000 || accrochageB.distanceM > 1_000) {
       avertissements.push(`Le réseau connu commence à ${Math.round(accrochageA.distanceM)} m du départ et se termine à ${Math.round(accrochageB.distanceM)} m de l’arrivée. Ces distances ne font pas partie du tracé.`);
     }

@@ -42,7 +42,7 @@ La matrice initiale décrit le point de départ. Les résultats suivants la comp
 | 3 | Rechercher un titre, une année ou un tronçon dans les archives du projet, consulter les sources datées et les pièces jointes | Vidéo et transcription absentes du contrat. Les pièces du tronçon gardent cette provenance |
 | 4 | Comparer deux photos, situer chaque position, lire les écarts GPS et de cap. Choisir une date de séparation pour comparer les volumes documentés par type | Aucune déduction d’avancement ou de géométrie ancienne |
 | 5 | Présenter la sélection nationale ou régionale, ouvrir un projet, enregistrer une scène et relire ses filtres. Cocher Film historique puis Lire la chronologie. Exporter le PDF | Diaporama interactif. Les données sont relues avec les droits courants |
-| 6 | Essayer « Quelles photos en 2026 ? ». Vérifier les effectifs, dates, pièces et le résultat vide | Recherche par mots et résumé chiffré des sources chargées, sans index interprojets ni analyse du contenu binaire |
+| 6 | Essayer « Quelles photos en 2026 ? ». Vérifier les effectifs, dates, pièces et le résultat vide | Recherche par mots et résumé chiffré des sources chargées, recherche interprojets paginée par titres de chantiers et documents autorisés, sans analyse du contenu binaire |
 | 7 | Activer Atlas des réalisations, filtrer par région, période et axe, présenter la sélection | Consultation interne, publication institutionnelle distincte à définir. Les limites de la liste de projets restent affichées |
 | 8 | Tests de droits, carte, exports, navigation, écran tablette simulé, HD et 4K | Les données synthétiques ne couvrent pas la recette physique et les comptes métier réels |
 
@@ -54,3 +54,9 @@ Mesure locale du filtre lexical avec 10 000 métadonnées synthétiques de plans
 - Interface, 36 tests réussis dans 7 fichiers avec les sélecteurs roadprogress et reseauNational. ESLint a réussi sur les pages RoadProgress et le client API modifié.
 - Playwright, trois parcours réussis via playwright.roadprogress.config.ts avec Chrome et des réponses synthétiques. La recette couvre le filtre des archives, les deux périodes, le film et les scènes. À 1920 × 1080 elle vérifie aussi le briefing, le retrait du projet en cours dans l’Atlas, une RN sans chantier, le lien tronçon et le téléchargement PDF.
 - Avant publication, la santé du serveur a répondu HTTP 200. Les routes des projets cartographiques, sections RN et documents ont renvoyé HTTP 401 sans authentification. Aucune migration ajoutée par la livraison.
+
+## Contrôle national complémentaire du 18 décembre 2026
+
+Le catalogue local OSM contient 12 433 localités ponctuelles. Un sondage de 13 liaisons entre villes de plusieurs régions a répondu en production avant le présent correctif. Deux couples, Kankan–Nzérékoré et Nzérékoré–Kissidougou, ont renvoyé `EMPRISE_TROP_LARGE`. Mamou–Labé, Labé–Boké et Faranah–Kankan ont renvoyé des détours importants et/ou une distance de raccordement supérieure à 1 km. Un appel a rencontré la limite de débit. Ce sondage ne prouve pas la couverture de toutes les localités.
+
+Le moteur conserve le plafond de 20 000 tronçons chargés. Les longs trajets essaient désormais deux corridors bornés avant la zone complète. Une réponse n'est rendue que si tous les segments sont raccordés dans le graphe et sur leurs géométries. Les trous du référentiel exigent une source routière vérifiée avant correction. La disponibilité des vidéos et le circuit de publication Atlas restent à documenter avec les responsables métier.

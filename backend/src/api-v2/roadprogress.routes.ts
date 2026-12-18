@@ -181,6 +181,33 @@ roadprogressV2Router.get("/portefeuille", requireAuth, async (req, res, next) =>
 
 // ===================== PROJETS (CHANTIERS) =====================
 
+/** Recherche paginée dans les métadonnées autorisées. Les pièces restent liées au
+ * tronçon et chaque projet proposé doit appartenir au périmètre du lecteur. */
+roadprogressV2Router.get("/recherche", requireAuth, requireModuleAccess("chantiers"), async (req, res, next) => {
+  try {
+    const q = z.object({ texte: z.string().trim().min(2).max(100), page: z.coerce.number().int().min(0).max(100).default(0) }).parse(req.query);
+    const limite = 30;
+    const territoire = await filtreRegion(req.user!);
+    const modules = await modulesAutorisesDe(req.user!);
+    const projets = await prisma.chantier.findMany({
+      where: { deletedAt: null, ...territoire, intitule: { contains: q.texte, mode: "insensitive" } },
+      select: { id: true, intitule: true, regionId: true, statut: true },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: q.page * limite, take: limite + 1,
+    });
+    const documents = moduleAutorise(modules, "documents") && moduleAutorise(modules, "troncons")
+      ? await prisma.document.findMany({
+          where: { deletedAt: null, titre: { contains: q.texte, mode: "insensitive" },
+            troncon: { deletedAt: null, ...territoire, chantiers: { some: { deletedAt: null, ...territoire } } } },
+          select: { id: true, titre: true, annee: true, createdAt: true,
+            troncon: { select: { code: true, chantiers: { where: { deletedAt: null, ...territoire }, select: { id: true, intitule: true }, take: 10 } } } },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: q.page * limite, take: limite + 1,
+        }) : [];
+    res.json({ projets: projets.slice(0, limite), documents: documents.slice(0, limite),
+      pageSuivante: projets.length > limite || documents.length > limite ? q.page + 1 : null,
+      note: "Les documents appartiennent aux tronçons. Leur présence ne mesure pas l'avancement d'un chantier." });
+  } catch (err) { next(err); }
+});
+
 /**
  * @openapi
  * /api/v2/roadprogress/projets:

@@ -154,6 +154,18 @@ export async function lirePortefeuille(): Promise<IndicateursRp> {
   }
 }
 
+export interface RechercheRoadprogress {
+  projets: { id: string; intitule: string; regionId: number; statut: string }[];
+  documents: { id: string; titre: string; annee: number | null; createdAt: string;
+    troncon: { code: string; chantiers: { id: string; intitule: string }[] } | null }[];
+  pageSuivante: number | null;
+  note: string;
+}
+
+export async function rechercherRoadprogress(texte: string, page: number): Promise<RechercheRoadprogress> {
+  return (await api.get<RechercheRoadprogress>("/v2/roadprogress/recherche", { params: { texte, page } })).data;
+}
+
 export async function lireProjets(params: { regionId?: number; statut?: string; limite?: number } = {}): Promise<{ projets: ProjetRp[]; curseurSuivant: string | null }> {
   try {
     return (await api.get<{ projets: ProjetRp[]; curseurSuivant: string | null }>("/v2/roadprogress/projets", { params })).data;

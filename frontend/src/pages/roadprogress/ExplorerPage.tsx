@@ -12,6 +12,7 @@ import { PanneauFiltres } from "./PanneauFiltres";
 import { GalerieChronologie } from "./GalerieChronologie";
 import { PresentationProjet } from "./PresentationProjet";
 import { ExportProjet } from "./ExportProjet";
+import { RechercheTransversale } from "./RechercheTransversale";
 
 import { useQuery } from "@tanstack/react-query";
 import { lireSections, MENTION_NON_VERIFIE } from "../../lib/reseauNational";
@@ -137,6 +138,7 @@ export function ExplorerPage() {
             </dialog>
           </>}
           <LegendeExplorer modeProjet={projetId !== null} />
+          {!projetId && <RechercheTransversale onProjet={choisirProjet} />}
         </aside>
 
         <section aria-label="Carte" className="h-[min(78vh,760px)] min-h-[420px]">

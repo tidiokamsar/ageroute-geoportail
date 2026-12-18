@@ -38,6 +38,7 @@ export async function chargerGraphe(
   perimetre: PerimetreGraphe = "complet",
   eviterCoupuresPubliees = false,
   acces?: { depart: { lon: number; lat: number }; arrivee: { lon: number; lat: number } },
+  corridorM?: number,
 ): Promise<{ graphe: Graphe; nbTroncons: number; traces: Map<string, TraceTronconCharge>; facteurParTroncon: Map<string, number> }> {
   const lignes = await depot.$queryRaw<{ id: string; longueurM: number; geojson: string; classe: string; sourceReference: string | null }[]>`
     SELECT t."id", ST_Length(t."geom"::geography) AS "longueurM", ST_AsGeoJSON(t."geom") AS "geojson",
@@ -52,6 +53,11 @@ export async function chargerGraphe(
            OR t."geom" && ST_Expand(ST_SetSRID(ST_MakePoint(${acces?.arrivee.lon ?? 0}::float8, ${acces?.arrivee.lat ?? 0}::float8), 4326), 0.08)
          )))
        ${eviterCoupuresPubliees ? SANS_COUPURE_PUBLIEE : Prisma.empty}
+       AND (${corridorM ?? null}::float8 IS NULL OR ST_DWithin(
+         t."geom"::geography,
+         ST_MakeLine(ST_SetSRID(ST_MakePoint(${acces?.depart.lon ?? 0}::float8, ${acces?.depart.lat ?? 0}::float8), 4326),
+                     ST_SetSRID(ST_MakePoint(${acces?.arrivee.lon ?? 0}::float8, ${acces?.arrivee.lat ?? 0}::float8), 4326))::geography,
+         ${corridorM ?? 0}::float8))
      LIMIT ${MAX_TRONCONS_GRAPHE + 1}`;
   if (lignes.length > MAX_TRONCONS_GRAPHE) throw new EmpriseTropLarge(lignes.length);
 
