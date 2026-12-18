@@ -2,6 +2,8 @@ import path from "path";
 import { prisma } from "../../lib/prisma";
 import { createCrudService, type ListParams } from "../../lib/crud-factory";
 import type { DocumentCreateInput } from "./documents.schema";
+import type { Prisma } from "@prisma/client";
+import { ApiError } from "../../middleware/error.middleware";
 
 /**
  * Migre a l'audit transactionnel (ADR 11). La mutation et sa trace reussissent ou sont
@@ -51,8 +53,14 @@ async function create(data: DocumentCreateInput, file: UploadedFile, userId: str
   );
 }
 
-async function getDownloadInfo(id: string) {
-  const doc = await base.getById(id) as { fileName: string; filePath: string; mimeType: string };
+async function getById(id: string, perimetre: Prisma.DocumentWhereInput = {}) {
+  const doc = await prisma.document.findFirst({ where: { id, deletedAt: null, ...perimetre }, include: { troncon: true } });
+  if (!doc) throw new ApiError(404, "Document introuvable");
+  return doc;
+}
+
+async function getDownloadInfo(id: string, perimetre: Prisma.DocumentWhereInput = {}) {
+  const doc = await getById(id, perimetre);
   return {
     absolutePath: path.join(process.cwd(), "uploads", "documents", doc.filePath),
     fileName: doc.fileName,
@@ -60,4 +68,4 @@ async function getDownloadInfo(id: string) {
   };
 }
 
-export const documentsService = { ...base, list, create, getDownloadInfo };
+export const documentsService = { ...base, list, create, getById, getDownloadInfo };

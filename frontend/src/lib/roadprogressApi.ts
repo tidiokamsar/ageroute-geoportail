@@ -79,15 +79,18 @@ export interface FicheProjetRp {
 export type EvenementRp =
   | { type: "ACTIVITE"; date: string | null; id: string; activite: string; code: string; sectionId: string | null; statutValidation?: StatutValidationRp; debutLe?: string | null; finLe?: string | null }
   | { type: "OBSERVATION"; date: string; id: string; statut: string; nature: string }
-  | { type: "PHOTO"; date: string | null; mediaId: string; fichier: string; observationId: string; lat?: number | null; lon?: number | null }
-  | { type: "PHOTO_OT"; date: string; mediaId: string; fichier: string; prise: string; otId: string }
+  | { type: "PHOTO"; date: string | null; deposeLe?: string; mimeType?: string; mediaId: string; fichier: string; observationId: string; lat?: number | null; lon?: number | null; precisionM?: number | null; cap?: number | null }
+  | { type: "AUDIO"; date: string | null; deposeLe: string; mimeType: string; mediaId: string; fichier: string; observationId: string; lat?: number | null; lon?: number | null; precisionM?: number | null }
+  | { type: "PHOTO_OT"; date: string; mediaId: string; fichier: string; prise: string; otId: string; lat?: number | null; lon?: number | null }
+  | { type: "DOCUMENT"; date: string; documentId: string; titre: string; categorie: string; annee: number | null; mimeType: string; tronconId: string; troncon: string }
   | { type: "TRANSITION_OT"; date: string; otId: string; action: string; de: string | null; vers: string | null }
   | { type: "MISSION"; date: string | null; id: string; code: string; intitule?: string };
 
 export interface ChronologieRp {
   bornes: { debut: string | null; fin: string | null };
   evenements: EvenementRp[];
-  sansDate: { activites: number; photos: number; missions: number };
+  sansDate: { activites: number; photos: number; audios?: number; missions: number };
+  tronqueDocuments?: boolean;
   note: string;
 }
 

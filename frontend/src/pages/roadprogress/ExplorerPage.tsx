@@ -5,10 +5,22 @@ import {
   ecrireFiltres, filtresActivitesActifs, lireFiltres, phraseEtats, statutChantierVisuel, type FiltresExplorer,
 } from "../../lib/roadprogressCarte";
 import { messageErreur, useCarteProjet, useCarteProjets, useCatalogueActivites, useOuvragesProjet, useRegions } from "../../lib/roadprogressCarteApi";
-import { CarteExplorer } from "./CarteExplorer";
+import { CarteExplorer, type VueCarteExplorer } from "./CarteExplorer";
 import { LegendeExplorer, ResumeEtatsActivites } from "./Etats";
 import { FicheOuvrage, FicheProjet, FicheSection } from "./Fiches";
 import { PanneauFiltres } from "./PanneauFiltres";
+import { GalerieChronologie } from "./GalerieChronologie";
+import { PresentationProjet } from "./PresentationProjet";
+import { ExportProjet } from "./ExportProjet";
+
+function axeInventaire(reference: string | null) {
+  const match = reference?.trim().match(/^RN\s*(\d+)(?=$|\s|#)/i);
+  return match ? `RN${Number(match[1])}` : null;
+}
+
+function normaliserRecherche(texte: string) {
+  return texte.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+}
 
 /**
  * RoadProgress Visualizer, mode EXPLORER (Lot 2) : `/chantiers/evolution`, espace « Travaux et budget ».
@@ -25,9 +37,12 @@ export function ExplorerPage() {
   const projetId = params.get("projet");
   const sectionId = params.get("section");
   const ouvrageId = params.get("ouvrage");
+  const focusLat = Number(params.get("focusLat"));
+  const focusLon = Number(params.get("focusLon"));
   const fondParam = params.get("fond");
   const fond: CleFond = fondParam && fondParam in FONDS ? (fondParam as CleFond) : FOND_PAR_DEFAUT;
   const [recherche, setRecherche] = useState("");
+  const [vueCarte, setVueCarte] = useState<VueCarteExplorer>();
 
   const maj = useCallback((modif: (p: URLSearchParams) => void) => {
     const n = new URLSearchParams(params);
@@ -41,20 +56,40 @@ export function ExplorerPage() {
   const projet = useCarteProjet(projetId, filtres);
   const ouvrages = useOuvragesProjet(projetId);
 
-  const choisirProjet = (id: string) => maj((p) => { p.set("projet", id); p.delete("section"); p.delete("ouvrage"); });
-  const choisirSection = (id: string) => maj((p) => { p.set("section", id); p.delete("ouvrage"); });
+  const choisirProjet = (id: string) => maj((p) => { p.set("projet", id); p.delete("section"); p.delete("ouvrage"); p.delete("focusLat"); p.delete("focusLon"); });
+  const choisirSection = (id: string) => maj((p) => { p.set("section", id); p.delete("ouvrage"); p.delete("focusLat"); p.delete("focusLon"); });
   const choisirOuvrage = (id: string) => maj((p) => { p.set("ouvrage", id); p.delete("section"); });
-  const fermerProjet = () => maj((p) => { p.delete("projet"); p.delete("section"); p.delete("ouvrage"); });
+  const fermerProjet = () => maj((p) => { p.delete("projet"); p.delete("section"); p.delete("ouvrage"); p.delete("focusLat"); p.delete("focusLon"); });
   const fermerDetail = () => maj((p) => { p.delete("section"); p.delete("ouvrage"); });
   const changerFiltres = (f: FiltresExplorer) => setParams(ecrireFiltres(params, f));
 
   const projets = carte.data?.projets ?? [];
-  const visibles = recherche.trim()
-    ? projets.filter((x) => x.intitule.toLowerCase().includes(recherche.trim().toLowerCase()) || (x.referenceReseauNational ?? "").toLowerCase().includes(recherche.trim().toLowerCase()))
-    : projets;
+  const axe = params.get("axe") ?? "";
+  const pkTexte = params.get("pk") ?? "";
+  const pk = /^\d+(?:[.,]\d+)?$/.test(pkTexte.trim()) ? Number(pkTexte.replace(",", ".")) : null;
+  const terme = normaliserRecherche(recherche);
+  const axes = [...new Set(projets.map((x) => axeInventaire(x.referenceReseauNational)).filter((a): a is string => a !== null))]
+    .sort((a, b) => Number(a.slice(2)) - Number(b.slice(2)));
+  const visibles = projets.filter((x) => {
+    if (terme && !normaliserRecherche(`${x.intitule} ${x.referenceReseauNational ?? ""}`).includes(terme)) return false;
+    if (axe && axeInventaire(x.referenceReseauNational) !== axe) return false;
+    if (!axe || pk === null) return true;
+    if (x.pkDebut === null || x.pkFin === null) return false;
+    return pk >= Math.min(x.pkDebut, x.pkFin) && pk <= Math.max(x.pkDebut, x.pkFin);
+  });
   const nonLocalises = projets.filter((x) => x.geometrie === null);
   const ouvrage = ouvrageId ? ouvrages.data?.ouvrages.find((o) => o.id === ouvrageId) ?? null : null;
   const selection = sectionId ? { type: "section" as const, id: sectionId } : ouvrageId ? { type: "ouvrage" as const, id: ouvrageId } : projetId ? { type: "projet" as const, id: projetId } : null;
+  const vueInitiale = Number.isFinite(focusLat) && Number.isFinite(focusLon) && params.has("focusLat") && params.has("focusLon")
+    ? { centre: [focusLat, focusLon] as [number, number], zoom: 14 }
+    : undefined;
+  const localiserEvenement = (evenement: import("../../lib/roadprogressApi").EvenementRp) => maj((p) => {
+    if (evenement.type === "ACTIVITE" && evenement.sectionId) {
+      p.set("section", evenement.sectionId); p.delete("ouvrage"); p.delete("focusLat"); p.delete("focusLon");
+    } else if ("lat" in evenement && evenement.lat != null && evenement.lon != null) {
+      p.set("focusLat", String(evenement.lat)); p.set("focusLon", String(evenement.lon)); p.delete("section"); p.delete("ouvrage");
+    }
+  });
 
   return (
     <div className="flex flex-col gap-3">
@@ -86,6 +121,8 @@ export function ExplorerPage() {
             ouvrages={ouvrages.data?.ouvrages ?? []}
             filtreActivitesActif={filtresActivitesActifs(filtres)}
             selection={selection}
+            vueInitiale={vueInitiale}
+            onVueChange={setVueCarte}
             onChoisirProjet={choisirProjet}
             onChoisirSection={choisirSection}
             onChoisirOuvrage={choisirOuvrage}
@@ -111,6 +148,20 @@ export function ExplorerPage() {
                   </p>
                   <label htmlFor="rp-recherche" className="mt-2 block font-medium text-gray-900">Rechercher un chantier</label>
                   <input id="rp-recherche" type="search" value={recherche} onChange={(e) => setRecherche(e.target.value)} placeholder="Intitulé ou référence (RN1#2)" className="mt-1 min-h-11 w-full rounded border border-gray-300 px-2" />
+                  <div className="my-2 grid grid-cols-2 gap-2">
+                    <label className="text-xs font-medium">Axe national
+                      <select value={axe} onChange={(e) => maj((p) => { if (e.target.value) p.set("axe", e.target.value); else p.delete("axe"); p.delete("pk"); })} className="mt-1 block min-h-11 w-full rounded border border-gray-300 px-2 text-sm">
+                        <option value="">Tous les axes</option>
+                        {axe && !axes.includes(axe) && <option value={axe}>{axe}</option>}
+                        {axes.map((a) => <option key={a} value={a}>{a}</option>)}
+                      </select>
+                    </label>
+                    {axe && <label className="text-xs font-medium">PK déclaré (km)
+                      <input inputMode="decimal" value={pkTexte} onChange={(e) => { const p = new URLSearchParams(params); if (e.target.value) p.set("pk", e.target.value); else p.delete("pk"); setParams(p, { replace: true }); }} className="mt-1 block min-h-11 w-full rounded border border-gray-300 px-2 text-sm" />
+                    </label>}
+                  </div>
+                  {axe && <p className="mb-1 text-xs text-gray-700">Le filtre PK utilise les bornes déclarées des chantiers de l’axe.</p>}
+                  {axe && pkTexte.trim() && pk === null && <p role="status" className="text-xs text-amber-900">Saisissez un PK en kilomètres, par exemple 12,4.</p>}
                   {visibles.length === 0 ? <p className="mt-2 text-gray-700">Aucun chantier avec ces critères.</p> : (
                     <ul className="mt-2 divide-y divide-gray-100 rounded border border-gray-200" aria-label="Chantiers">
                       {visibles.map((x) => (
@@ -160,6 +211,9 @@ export function ExplorerPage() {
               projet.data.sections.reduce((r, s) => { for (const k of Object.keys(r) as (keyof typeof r)[]) r[k] += s.etats[k]; return r; }, { A_VALIDER: 0, VALIDE: 0, A_CORRIGER: 0, REJETE: 0 }),
             )}`}</p>
           )}
+          {projetId && projet.data && !sectionId && !ouvrage && <GalerieChronologie projetId={projetId} onLocaliser={localiserEvenement} />}
+          {projetId && projet.data && <PresentationProjet key={projetId} projet={projet.data} fond={fond} projets={carte.data?.projets ?? []} ouvrages={ouvrages.data?.ouvrages ?? []} vueCarte={vueCarte} dateReference={filtres.au ?? filtres.du} filtreActivitesActif={filtresActivitesActifs(filtres)} selection={selection && (selection.type === "section" || selection.type === "ouvrage") ? selection : null} />}
+          {projetId && projet.data && !sectionId && !ouvrage && <ExportProjet projet={projet.data} ouvrages={ouvrages.data?.ouvrages ?? []} />}
         </aside>
       </div>
     </div>

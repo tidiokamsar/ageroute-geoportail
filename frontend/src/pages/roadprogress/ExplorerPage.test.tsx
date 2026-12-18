@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
@@ -20,6 +20,8 @@ vi.mock("../../lib/api", () => ({
     get: vi.fn(async (url: string, cfg?: { params?: Record<string, string> }) => {
       h.appels.push({ url, params: cfg?.params });
       if (h.statut[url]) throw Object.assign(new Error("refus"), { response: { status: h.statut[url] } });
+      if (url.endsWith("/chronologie")) return { data: h.reponses[url] ?? { bornes: { debut: null, fin: null }, evenements: [], sansDate: { activites: 0, photos: 0, missions: 0 }, note: "Aucun événement" } };
+      if (url === "/v2/roadprogress/presentations") return { data: { presentations: [] } };
       return { data: h.reponses[url] };
     }),
   },
@@ -92,6 +94,18 @@ function rendre(url: string) {
 beforeEach(() => { h.appels = []; h.statut = {}; donnees(); });
 
 describe("vue nationale", () => {
+  it("restreint les interventions à un axe et à ses PK déclarés", async () => {
+    rendre("/chantiers/evolution?axe=RN1&pk=12%2C4");
+    const liste = await screen.findByRole("list", { name: "Chantiers" });
+    expect(within(liste).getAllByRole("button")).toHaveLength(1);
+    expect(within(liste).getByRole("button")).toHaveTextContent("Reconstruction de la RN1");
+    const champ = screen.getByLabelText("PK déclaré (km)");
+    await userEvent.clear(champ);
+    await userEvent.type(champ, "40");
+    expect(await screen.findByText("Aucun chantier avec ces critères.")).toBeVisible();
+    expect(adresse).toContain("pk=40");
+  });
+
   it("dessine les chantiers localises, liste aussi le non localise sans le placer", async () => {
     rendre("/chantiers/evolution");
     const liste = await screen.findByRole("list", { name: "Chantiers" });
@@ -130,6 +144,9 @@ describe("vue d'un projet", () => {
     expect(screen.getByText(/Localisation non disponible : le tronçon n'a pas de tracé/)).toBeInTheDocument();
     expect(within(screen.getByRole("complementary", { name: "Fiche" })).getByText(/Renvoyée en correction/)).toBeInTheDocument();
     expect(screen.getByText(/ne dit pas que l'ouvrage est dans l'emprise/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Médias et chronologie documentée/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Présenter ce projet/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Exporter le rapport du projet/ })).toBeInTheDocument();
     // La fiche ne montre aucun champ financier (l'en-tete de page, lui, dit qu'aucun montant n'est montre).
     expect(screen.getByRole("complementary", { name: "Fiche" }).textContent).not.toMatch(/entreprise|bailleur|montant|GNF|contrat/i);
   });
@@ -157,6 +174,19 @@ describe("vue d'un projet", () => {
     await userEvent.click(screen.getByRole("button", { name: "Chercher" }));
     expect(await screen.findByText(/est dans l'intervalle déclaré du chantier/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Pont de Kolente \(PK 12,4\)/ })).toBeInTheDocument();
+  });
+
+  it("filtre la chronologie sur une période et transmet les bornes au serveur", async () => {
+    const url = "/v2/roadprogress/projets/c1/chronologie";
+    h.reponses[url] = { bornes: { debut: "2026-04-01T00:00:00.000Z", fin: "2026-04-01T23:59:59.999Z" }, evenements: [{ type: "ACTIVITE", date: "2026-04-01T12:00:00.000Z", id: "a1", activite: "Terrassement", code: "TERRASSEMENT", sectionId: "s1" }], sansDate: { activites: 0, photos: 0, missions: 0 }, note: "Événements documentés." };
+    rendre("/chantiers/evolution?projet=c1");
+    await screen.findByRole("heading", { name: /Médias et chronologie documentée/ });
+    fireEvent.change(await screen.findByLabelText("Chronologie — du"), { target: { value: "2026-04-01" } });
+    fireEvent.change(await screen.findByLabelText("Chronologie — au"), { target: { value: "2026-04-01" } });
+    await waitFor(() => expect(h.appels.some((a) => a.url === url && a.params?.debut === "2026-04-01T00:00:00.000Z" && a.params?.fin === "2026-04-01T23:59:59.999Z")).toBe(true));
+    expect(await screen.findByText(/Événement 1\/1 · ACTIVITE/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Localiser sur la carte" }));
+    expect(adresse).toContain("section=s1");
   });
 
   it("projet hors perimetre : message, retour possible", async () => {
