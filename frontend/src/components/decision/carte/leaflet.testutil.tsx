@@ -29,6 +29,12 @@ export const mapDouble = {
   fitBounds: vi.fn(),
   panTo: vi.fn(),
   invalidateSize: vi.fn(),
+  // RoadProgress (Lot 2) : CapteVue lit le centre et ecoute moveend/zoomend pour
+  // enregistrer la scene sous la vue COURANTE de l'utilisateur. Le double memorise
+  // les abontements ; le test peut les declencher.
+  getCenter: () => ({ lat: 9.6, lng: -13.7 }),
+  on: vi.fn(),
+  off: vi.fn(),
 };
 
 export function reinitialiserCarte() {
@@ -41,6 +47,8 @@ export function reinitialiserCarte() {
   mapDouble.fitBounds.mockReset();
   mapDouble.panTo.mockReset();
   mapDouble.invalidateSize.mockReset();
+  mapDouble.on.mockReset();
+  mapDouble.off.mockReset();
 }
 
 type Gestionnaires = { click?: () => void };

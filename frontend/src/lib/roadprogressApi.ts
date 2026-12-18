@@ -69,7 +69,8 @@ export interface FicheProjetRp {
   sections: SectionRp[];
   activites: ActiviteRp[];
   comptages: {
-    missions: number;
+    // Null = « pas dans votre perimetre de modules », pas « aucun » (convention serveur).
+    missions: number | null;
     observations: Record<string, number>;
     mediasObservation: number;
     photosOrdresTravaux: number | null;
@@ -157,6 +158,21 @@ export async function lireProjets(params: { regionId?: number; statut?: string; 
   }
 }
 
+/**
+ * Traces des projets georeferences -- LA source du visualiseur. L'agregateur v2 sert
+ * le meme perimetre que la liste (regions du compte) et ne PEUT PAS servir un champ
+ * financier : le select du serveur n'en demande aucun (teste). La v1 /chantiers/geo,
+ * elle, les sert aux comptes qui ont le droit financier : le visualiseur ne l'appelle
+ * plus.
+ */
+export async function lireGeoProjets(): Promise<GeoJSON.FeatureCollection> {
+  try {
+    return (await api.get<GeoJSON.FeatureCollection>("/v2/roadprogress/projets/geo")).data;
+  } catch (e) {
+    return extraireErreur(e);
+  }
+}
+
 export async function lireFicheProjet(id: string): Promise<FicheProjetRp> {
   try {
     return (await api.get<FicheProjetRp>(`/v2/roadprogress/projets/${id}`)).data;
@@ -168,6 +184,49 @@ export async function lireFicheProjet(id: string): Promise<FicheProjetRp> {
 export async function lireChronologie(id: string, bornes?: { debut?: string; fin?: string }): Promise<ChronologieRp> {
   try {
     return (await api.get<ChronologieRp>(`/v2/roadprogress/projets/${id}/chronologie`, { params: bornes })).data;
+  } catch (e) {
+    return extraireErreur(e);
+  }
+}
+
+export interface MediaProjetRp {
+  id: string;
+  fichier: string;
+  type: string;
+  captureLe: string | null;
+  deposeLe: string;
+  lat: number | null;
+  lon: number | null;
+  precisionM: number | null;
+  cap: number | null;
+  observationId: string;
+  source: "observation";
+}
+
+export interface PhotoOtRp {
+  id: string;
+  fichier: string;
+  prise: "AVANT" | "PENDANT" | "APRES";
+  captureLe: string;
+  lat: number | null;
+  lon: number | null;
+  otId: string;
+  source: "ordre_travaux";
+}
+
+export interface MediasProjetRp {
+  photos: MediaProjetRp[];
+  photosOrdresTravaux: PhotoOtRp[];
+  ordresTravauxVisibles: boolean;
+  note: string;
+}
+
+export async function lireMediasProjet(
+  projetId: string,
+  params: { prise?: "AVANT" | "PENDANT" | "APRES"; limite?: number } = {},
+): Promise<MediasProjetRp> {
+  try {
+    return (await api.get<MediasProjetRp>(`/v2/roadprogress/projets/${projetId}/medias`, { params })).data;
   } catch (e) {
     return extraireErreur(e);
   }

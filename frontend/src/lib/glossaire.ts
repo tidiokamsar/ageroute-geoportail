@@ -34,6 +34,7 @@ export const GLOSSAIRE = {
   "/troncons/audit": { libelle: "Audit du référentiel", description: "Les anomalies relevées dans le référentiel des tronçons et les corrections proposées." },
   // ---- Travaux et budget ----
   "/chantiers": { libelle: "Chantiers", description: "Les chantiers en cours et terminés, leur avancement et leurs délais." },
+  "/roadprogress": { libelle: "Évolution des travaux", description: "Où en sont les chantiers sur la carte et dans le temps : sections, activités, photos et chronologie, en consultation et en présentation." },
   "/ordres-travaux": { libelle: "Ordres de travaux", description: "Les ordres de travaux émis et leur suivi." },
   "/marches": { libelle: "Marchés", description: "Les marchés de travaux et leur exécution." },
   "/programmation": { libelle: "Programmation", description: "La programmation budgétaire des travaux, par année et par bailleur." },

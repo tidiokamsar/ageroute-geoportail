@@ -273,10 +273,14 @@ describe("Deux points d'entrée, deux niveaux d'ouverture — et c'est délibér
     h.demandeur = { id: "lecteur-1", role: "LECTEUR", peutDeleguerValidation: false, actif: true };
     const r = await request(app()).get("/api/gouvernance/domaines");
     expect(r.status).toBe(200);
-    // PORTION est entre le 13/10/2026 avec `/api/v2/portions/:id/validation`. Cette liste
-    // est un FAIT, pas une preference : l'ecran de gouvernance s'en sert pour ne pas
-    // inviter a designer un validateur dans un domaine ou ce serait sans effet.
-    expect(r.body.actifs).toEqual(["DEFAUT", "OBSERVATION", "PORTION"]);
+    // PORTION est entre le 13/10/2026 avec `/api/v2/portions/:id/validation` ;
+    // ACTIVITE_CHANTIER le 13/12/2026 avec `/api/v2/roadprogress/activites/:id/decision`.
+    // Cette liste est un FAIT, pas une preference : l'ecran de gouvernance s'en sert
+    // pour ne pas inviter a designer un validateur dans un domaine ou ce serait sans
+    // effet.
+    expect(r.body.actifs).toEqual(["DEFAUT", "OBSERVATION", "PORTION", "ACTIVITE_CHANTIER"]);
+    // 9 domaines - 4 chemins : le compte ne bouge pas parce que le Lot 1 a ajoute
+    // le domaine ET son chemin de validation le meme jour.
     expect(r.body.sansChemindeValidation).toHaveLength(5);
   });
 

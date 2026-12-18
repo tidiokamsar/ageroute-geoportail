@@ -55,7 +55,23 @@ const h = vi.hoisted(() => {
     perimetreObservations: {} as Record<string, unknown>,
     modulesAutorises: null as Set<string> | null,
     delegationPermise: true,
+    geoBrut: [
+      { id: "11111111-1111-4111-8111-111111111111", intitule: "Coyah–Kindia", statut: "EN_COURS", avancementPct: 35, statutValidation: null, geometry: '{"type":"LineString","coordinates":[[-13.5,9.6],[-13.4,9.7]]}' },
+    ],
+    medias: [
+      { id: "m1", chemin: "ph1.jpg", type: "PHOTO", capturedA: new Date("2026-10-05"), createdAt: new Date("2026-10-06"), lat: 9.6, lon: -13.5, precisionM: 8, cap: null, observationId: "o1" },
+    ],
+    photosOt: [
+      { id: "ot-p1", fileName: "avant.jpg", type: "AVANT", priseLe: new Date("2026-10-01"), lat: 9.6, lon: -13.5, otId: "ot1" },
+    ],
     dernierNumero: 0,
+    // Perimetres du compte, parametres comme les modules : le territoire a SES tests
+    // (territoire/*.test.ts) ; ici on regle seulement ce que le visualiseur en recoit.
+    // Null = compte national (regle du module territoire.lecture).
+    perimetreDefauts: {} as Record<string, unknown>,
+    regionsVisibles: null as readonly number[] | null,
+    dernierSql: null as unknown,
+    dernierWhereChantiers: null as Record<string, unknown> | null,
   };
 });
 
@@ -82,13 +98,34 @@ vi.mock("./observations.routes", () => ({
   // parametre seulement ce que le visualiseur en recoit.
   perimetreObservations: vi.fn(async () => h.perimetreObservations),
 }));
+vi.mock("./defauts.routes", () => ({
+  // Idem defauts : le perimetre exporte pour le comptage portefeuille.
+  perimetreDefauts: vi.fn(async () => h.perimetreDefauts),
+}));
+vi.mock("../territoire/territoire.lecture", () => ({
+  // Compte national par defaut : le commentaire du module original impose que les
+  // tests de routes declarent explicitement le perimetre qu'ils simulent.
+  regionsVisibles: vi.fn(async () => h.regionsVisibles),
+  filtreRegion: vi.fn(async (_u: unknown, colonne: string | undefined) =>
+    h.regionsVisibles === null ? {} : { [colonne ?? "regionId"]: { in: [...h.regionsVisibles] } }),
+}));
 vi.mock("../lib/prisma", () => ({
   prisma: {
     chantier: {
-      findFirst: vi.fn(async ({ where }: { where: { id?: string } }) =>
-        where.id ? (h.chantiers.find((c) => c.id === where.id && !c.deletedAt) ?? null) : null),
-      findMany: vi.fn(async (args: { select?: Record<string, unknown> } = {}) => {
+      findFirst: vi.fn(
+        async ({ where }: { where: { id?: string; regionId?: { in?: number[] } } }) =>
+          where.id
+            ? (h.chantiers.find(
+                (c) =>
+                  c.id === where.id &&
+                  !c.deletedAt &&
+                  (!where.regionId?.in || where.regionId.in.includes(c.regionId)),
+              ) ?? null)
+            : null,
+      ),
+      findMany: vi.fn(async (args: { select?: Record<string, unknown>; where?: Record<string, unknown> } = {}) => {
         h.dernierSelectChantier = args.select ?? null;
+        h.dernierWhereChantiers = args.where ?? null;
         return [...h.chantiers];
       }),
       count: vi.fn(async () => h.chantiers.length),
@@ -118,8 +155,10 @@ vi.mock("../lib/prisma", () => ({
     },
     mission: { count: vi.fn(async () => 2), findMany: vi.fn(async () => []) },
     observation: { findMany: vi.fn(async () => []), groupBy: vi.fn(async () => [{ statut: "VALIDEE", _count: { _all: 3 } }]) },
-    mediaObservation: { count: vi.fn(async () => 5), findMany: vi.fn(async () => []) },
-    otPhoto: { count: vi.fn(async () => 4), findMany: vi.fn(async () => []) },
+    mediaObservation: { count: vi.fn(async () => 5), findMany: vi.fn(async () => h.medias) },
+    mediaDefaut: { count: vi.fn(async () => 3) },
+    otPhoto: { count: vi.fn(async () => 4), findMany: vi.fn(async (args?: { where?: { type?: string } }) =>
+      args?.where?.type ? h.photosOt.filter((p) => p.type === args.where?.type) : h.photosOt) },
     otHistorique: { findMany: vi.fn(async () => []) },
     presentation: {
       findMany: vi.fn(async () => (h.presentation ? [h.presentation] : [])),
@@ -174,21 +213,26 @@ vi.mock("../lib/prisma", () => ({
         },
       }),
     ),
-    $queryRaw: vi.fn(async () =>
-      [
+    // La requete brute est distinguee par sa forme : le portefeuille compte, la geo
+    // retourne des traces. Deux appels, deux reponses, un seul mock. La derniere
+    // requete est gardee : le test regional y lit son predicat territorial.
+    $queryRaw: vi.fn(async (sql: unknown) => {
+      h.dernierSql = sql;
+      if (sql && typeof sql === "object" && "strings" in (sql as Record<string, unknown>)) {
+        const texte = ((sql as { strings: string[] }).strings ?? []).join("?");
+        if (texte.includes("ST_AsGeoJSON")) return h.geoBrut;
+      }
+      return [
         {
           projetsReferences: 2,
           projetsCartographies: 1,
           projetsAvecSections: 1,
           activitesDocumentees: 4,
           ouvragesReferences: 9,
-          photosObservations: 30,
-          photosDefauts: 5,
-          photosOrdresTravaux: 4,
           projetsAvecHistorique: 2,
         },
-      ] as unknown as never,
-    ),
+      ] as unknown as never;
+    }),
   },
 }));
 vi.mock("../governance/delegation.service", () => ({
@@ -207,6 +251,19 @@ import { errorHandler } from "../middleware/error.middleware";
 
 const CH = h.ids.ch1;
 const S1 = h.ids.s1;
+
+/**
+ * Texte complet d'un Prisma.sql, fragments imbriques compris : les predicats
+ * construits par Prisma.sql/Prisma.join sont des VALEURS de la requete externe, leurs
+ * chaines ne sont donc pas dans `strings` au premier niveau.
+ */
+function texteSql(x: unknown): string {
+  if (x === null || typeof x !== "object") return "";
+  const o = x as { strings?: unknown[]; values?: unknown[] };
+  const litteral = Array.isArray(o.strings) ? o.strings.join("?") : "";
+  const imbrique = Array.isArray(o.values) ? o.values.map((v) => (v && typeof v === "object" ? texteSql(v) : String(v))).join(" ") : "";
+  return `${litteral} ${imbrique}`;
+}
 
 const app = express();
 app.use(express.json());
@@ -237,7 +294,20 @@ beforeEach(() => {
   h.validations = [];
   h.audits = [];
   h.perimetreObservations = {};
+  h.perimetreDefauts = {};
+  h.regionsVisibles = null; // compte national, sauf si le test le dit autrement
+  h.dernierSql = null;
+  h.dernierWhereChantiers = null;
   h.delegationPermise = true;
+  h.geoBrut = [
+    { id: "11111111-1111-4111-8111-111111111111", intitule: "Coyah–Kindia", statut: "EN_COURS", avancementPct: 35, statutValidation: null, geometry: '{"type":"LineString","coordinates":[[-13.5,9.6],[-13.4,9.7]]}' },
+  ];
+  h.medias = [
+    { id: "m1", chemin: "ph1.jpg", type: "PHOTO", capturedA: new Date("2026-10-05"), createdAt: new Date("2026-10-06"), lat: 9.6, lon: -13.5, precisionM: 8, cap: null, observationId: "o1" },
+  ];
+  h.photosOt = [
+    { id: "ot-p1", fileName: "avant.jpg", type: "AVANT", priseLe: new Date("2026-10-01"), lat: 9.6, lon: -13.5, otId: "ot1" },
+  ];
   h.modulesAutorises = null; // ADMIN-like par defaut dans les mocks : moduleAutorise(null, x) = true
   h.dernierNumero = 0;
   vi.clearAllMocks();
@@ -248,9 +318,26 @@ describe("GET /portefeuille", () => {
     const r = await request(app).get("/api/v2/roadprogress/portefeuille");
     expect(r.status).toBe(200);
     expect(r.body.indicateurs.projetsReferences).toBe(2);
+    // 5 photos d'observations + 3 de defauts + 4 d'OT : les perimetres du compte,
+    // pas la couverture documentaire du pays.
+    expect(r.body.indicateurs.mediasDisponibles).toBe(12);
     expect(r.body.methodes.projetsCartographies).toContain("géométrie");
     expect(r.body.methodes.mediasDisponibles).toContain("n'est pas un avancement");
     expect(r.body.avertissement).toContain("couverture documentaire");
+  });
+
+  it("les photos se comptent dans le perimetre du compte : sans le module ordres-travaux, ses photos ne comptent pas", async () => {
+    h.modulesAutorises = new Set(["inspections"]);
+    const r = await request(app).get("/api/v2/roadprogress/portefeuille");
+    expect(r.status).toBe(200);
+    expect(r.body.indicateurs.mediasDisponibles).toBe(8);
+  });
+
+  it("un compte regional ne compte que ses regions : le SQL porte le predicat territorial", async () => {
+    h.regionsVisibles = [2, 3];
+    const r = await request(app).get("/api/v2/roadprogress/portefeuille");
+    expect(r.status).toBe(200);
+    expect(texteSql(h.dernierSql)).toContain('regionId" IN');
   });
 });
 
@@ -269,6 +356,43 @@ describe("GET /projets", () => {
   it("refuse un statut hors enum", async () => {
     const r = await request(app).get("/api/v2/roadprogress/projets?statut=NIMPORTE");
     expect(r.status).toBe(400);
+  });
+
+  it("un compte regional ne recoit que les chantiers de ses regions", async () => {
+    h.regionsVisibles = [2];
+    const r = await request(app).get("/api/v2/roadprogress/projets");
+    expect(r.status).toBe(200);
+    expect(h.dernierWhereChantiers?.regionId).toEqual({ in: [2] });
+  });
+
+  it("le filtre de requete n'elargit pas le perimetre : equals et in se cumulent sur la colonne", async () => {
+    h.regionsVisibles = [2, 3];
+    const r = await request(app).get("/api/v2/roadprogress/projets?regionId=2");
+    expect(r.status).toBe(200);
+    expect(h.dernierWhereChantiers?.regionId).toEqual({ equals: 2, in: [2, 3] });
+  });
+});
+
+describe("GET /projets/:id", () => {
+  it("sert la fiche avec ses comptages ; missions et photos d'OT exigent leurs modules", async () => {
+    const r = await request(app).get(`/api/v2/roadprogress/projets/${CH}`);
+    expect(r.status).toBe(200);
+    expect(r.body.projet.id).toBe(CH);
+    expect(r.body.comptages.missions).toBe(2);
+    expect(r.body.comptages.photosOrdresTravaux).toBe(4);
+  });
+
+  it("sans le module inspections, missions est null : « pas dans votre perimetre », pas « aucune »", async () => {
+    h.modulesAutorises = new Set(["chantiers"]);
+    const r = await request(app).get(`/api/v2/roadprogress/projets/${CH}`);
+    expect(r.status).toBe(200);
+    expect(r.body.comptages.missions).toBeNull();
+  });
+
+  it("un chantier hors des regions du compte est introuvable -- meme reponse que l'inconnu", async () => {
+    h.regionsVisibles = [2]; // le chantier du harnas est en region 1
+    const r = await request(app).get(`/api/v2/roadprogress/projets/${CH}`);
+    expect(r.status).toBe(404);
   });
 });
 
@@ -413,6 +537,59 @@ describe("GET /projets/:id/chronologie", () => {
 
   it("404 pour un projet inconnu", async () => {
     const r = await request(app).get("/api/v2/roadprogress/projets/inconnu/chronologie");
+    expect(r.status).toBe(404);
+  });
+
+  it("un projet hors des regions du compte n'a pas de chronologie", async () => {
+    h.regionsVisibles = [2]; // le chantier du harnas est en region 1
+    const r = await request(app).get(`/api/v2/roadprogress/projets/${CH}/chronologie`);
+    expect(r.status).toBe(404);
+  });
+});
+
+describe("GET /projets/geo", () => {
+  it("sert les traces GeoJSON sans AUCUN champ financier", async () => {
+    const r = await request(app).get("/api/v2/roadprogress/projets/geo");
+    expect(r.status).toBe(200);
+    expect(r.body.type).toBe("FeatureCollection");
+    expect(r.body.features).toHaveLength(1);
+    expect(r.body.features[0].geometry.type).toBe("LineString");
+    const props = r.body.features[0].properties as Record<string, unknown>;
+    expect(props).toHaveProperty("id");
+    expect(props).not.toHaveProperty("montantGnf");
+    expect(props).not.toHaveProperty("entreprise");
+    expect(props).not.toHaveProperty("bailleur");
+    expect(props).not.toHaveProperty("numContrat");
+  });
+});
+
+describe("GET /projets/:id/medias", () => {
+  it("sert l'index des medias : capture distincte du depot, photos d'OT selon le module", async () => {
+    const r = await request(app).get(`/api/v2/roadprogress/projets/${CH}/medias`);
+    expect(r.status).toBe(200);
+    expect(r.body.photos[0].captureLe).toContain("2026-10-05");
+    expect(r.body.photos[0].deposeLe).toContain("2026-10-06");
+    expect(r.body.ordresTravauxVisibles).toBe(true);
+    expect(r.body.photosOrdresTravaux[0].prise).toBe("AVANT");
+    expect(r.body.note).toContain("/api/photos/");
+  });
+
+  it("sans le module ordres-travaux : photos d'OT absentes et drapeau null, pas 'aucun'", async () => {
+    h.modulesAutorises = new Set(["inspections"]);
+    const r = await request(app).get(`/api/v2/roadprogress/projets/${CH}/medias`);
+    expect(r.status).toBe(200);
+    expect(r.body.photosOrdresTravaux).toEqual([]);
+    expect(r.body.ordresTravauxVisibles).toBe(false);
+  });
+
+  it("404 pour un projet inconnu", async () => {
+    const r = await request(app).get("/api/v2/roadprogress/projets/00000000-0000-4000-8000-000000000000/medias");
+    expect(r.status).toBe(404);
+  });
+
+  it("un projet hors des regions du compte n'a pas de galerie", async () => {
+    h.regionsVisibles = [2]; // le chantier du harnas est en region 1
+    const r = await request(app).get(`/api/v2/roadprogress/projets/${CH}/medias`);
     expect(r.status).toBe(404);
   });
 });

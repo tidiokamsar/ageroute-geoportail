@@ -79,6 +79,11 @@ export const ESPACES: readonly Espace[] = [
     onglets: [
       { to: "/chantiers" }, { to: "/ordres-travaux" }, { to: "/marches" }, { to: "/programmation" }, { to: "/decision" },
       { to: "/programmation/moteur", roles: AG }, { to: "/projets-voirie" },
+      // RoadProgress : la carte d'evolution des travaux. Dans l'espace Travaux -- aux cotes
+      // des chantiers qu'il visualise -- et non dans Rapports : il se navigue en continu, il
+      // ne se consomme pas comme un document. Toute role y a acces : l'agregateur applique
+      // les droits par objet, le LECTEUR consulte et projette, il ne prepare pas de scenes.
+      { to: "/roadprogress" },
     ],
   },
   {
