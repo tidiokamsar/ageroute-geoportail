@@ -715,7 +715,7 @@ export function PublicCartePage() {
           )}
         </MapContainer>
 
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-[1000] p-3">
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-[1050] p-3">
           <div className="pointer-events-auto mx-auto max-w-md sm:mx-0 sm:ml-3 sm:max-w-sm">
             <RechercheRoute routes={routesIndexees} onChoisir={allerVersRoute} />
             <div className="mt-2 rounded-lg bg-white/95 px-2 py-1.5 shadow-lg backdrop-blur">

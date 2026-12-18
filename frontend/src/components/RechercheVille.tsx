@@ -62,7 +62,7 @@ export function RechercheVille({
           value={valeur}
           id={suggestionsId + "-" + cote}
           role="combobox"
-          aria-controls={suggestionsId + "-" + cote}
+          aria-controls={actif && !selection ? suggestionsId + "-" + cote + "-liste" : undefined}
           aria-label={cote === "a" ? "Localité de départ" : "Localité d’arrivée"}
           aria-autocomplete="list"
           aria-expanded={actif && !selection}
@@ -82,7 +82,7 @@ export function RechercheVille({
           </button>
         )}
         {actif && valeur.trim().length >= 2 && !selection && (
-          <ul id={suggestionsId + "-" + cote} role="listbox" aria-label="Suggestions de localités" className="absolute z-30 mt-1 max-h-64 w-full overflow-y-auto rounded-lg border border-gray-100 bg-white py-1 shadow-lg">
+          <ul id={suggestionsId + "-" + cote + "-liste"} role="listbox" aria-label="Suggestions de localités" className="absolute z-30 mt-1 max-h-64 w-full overflow-y-auto rounded-lg border border-gray-100 bg-white py-1 shadow-lg">
             {suggestionsChamp.map((v) => (
               <li key={cleVille(v)} role="presentation">
                 <button
