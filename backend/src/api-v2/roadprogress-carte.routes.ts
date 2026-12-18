@@ -6,7 +6,8 @@ import { regionsVisibles } from "../territoire/territoire.lecture";
 import { moduleAutorise, modulesAutorisesDe } from "../lib/access";
 import { BORNES, CLASSES_ROUTE, STATUTS_VALIDATION, type FiltreActivites } from "../roadprogress/carte.regles";
 import {
-  carteProjet, carteProjets, catalogueActivites, ficheSection, ouvragesProjet, ouvragesReferentiel, referentielCarte,
+  activiteDetail, carteProjet, carteProjets, catalogueActivites, ficheSection, ordresTravauxOuvrage, ouvragesProjet,
+  ouvragesReferentiel, referentielCarte,
 } from "../roadprogress/carte.service";
 
 /**
@@ -160,6 +161,48 @@ roadprogressCarteV2Router.get("/sections/:id", requireAuth, requireModuleAccess(
     const id = z.string().min(1).max(64).parse(req.params.id);
     const r = await ficheSection({ id, regions: await regionsVisibles(req.user!), voitInventaire: await voitInventaire(req) });
     if (!r) return res.status(404).json({ message: "Section introuvable" });
+    return res.json(r);
+  } catch (err) { return next(err); }
+});
+
+/**
+ * @openapi
+ * /api/v2/roadprogress/activites/{id}:
+ *   get:
+ *     summary: Fiche de consultation d'une activite (lecture seule) avec l'historique de sa validation
+ *     description: >
+ *       Vue detaillee d'un enregistrement ActiviteChantier (§6.4) : catalogue, dates metier, auteur, provenance,
+ *       statut de validation et son historique (validations). Ce n'est pas un formulaire de gestion : toute
+ *       modification passe par le module Chantiers. L'activite est retrouvee avec le perimetre regional de SON
+ *       chantier (404 uniforme hors perimetre, meme reponse qu'un identifiant inconnu).
+ *     tags: [Roadprogress v2]
+ */
+roadprogressCarteV2Router.get("/activites/:id", requireAuth, requireModuleAccess("chantiers"), async (req, res, next) => {
+  try {
+    const id = z.string().min(1).max(64).parse(req.params.id);
+    const r = await activiteDetail({ id, regions: await regionsVisibles(req.user!) });
+    if (!r) return res.status(404).json({ message: "Activité introuvable" });
+    return res.json(r);
+  } catch (err) { return next(err); }
+});
+
+/**
+ * @openapi
+ * /api/v2/roadprogress/ouvrages/{id}/ordres-travaux:
+ *   get:
+ *     summary: Ordres de travaux rattaches a un ouvrage par la cle metier ouvrageId (§6.3)
+ *     description: >
+ *       Interventions associees d'un ouvrage : le lien confirme `ordres_travaux.ouvrageId` du module source, jamais
+ *       une proximite spatiale. Le module `ordres-travaux` est exige (regle de sa propre route) et le perimetre
+ *       territorial DU MODULE s'applique : un OT sans region est invisible d'un compte regional. Aucun champ
+ *       financier n'est servi. 404 uniforme si l'ouvrage est inconnu ou archive.
+ *     tags: [Roadprogress v2]
+ */
+roadprogressCarteV2Router.get("/ouvrages/:id/ordres-travaux", requireAuth, requireModuleAccess("ordres-travaux"), async (req, res, next) => {
+  try {
+    const id = z.string().min(1).max(64).parse(req.params.id);
+    const r = await ordresTravauxOuvrage({ id, regions: await regionsVisibles(req.user!) });
+    if (!r) return res.status(404).json({ message: "Ouvrage introuvable" });
     return res.json(r);
   } catch (err) { return next(err); }
 });

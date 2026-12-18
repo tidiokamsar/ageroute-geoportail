@@ -442,11 +442,21 @@ roadprogressV2Router.get("/projets/:id/chronologie", requireAuth, async (req, re
 
     const observations = !voitMissions ? [] : await prisma.observation.findMany({
       where: { chantierId: chantier.id, deletedAt: null, ...perimetreObs },
-      select: { id: true, observeA: true, statut: true, type: true },
+      // Lot 2 dossiers 360 : la mission et l'auteur accompagnent l'evenement, pour la lecture
+      // « Inspections et observations » de la fiche projet (§6.1). Le detail complet (GPS, precision,
+      // historique de validation) reste servi par /api/v2/observations/:id, qui refait les memes gardes.
+      select: {
+        id: true, observeA: true, statut: true, type: true, missionId: true,
+        mission: { select: { code: true, intitule: true } }, agent: { select: { nomComplet: true } },
+      },
     });
     for (const o of observations) {
       if (dansFenetre(o.observeA)) {
-        evenements.push({ type: "OBSERVATION", date: o.observeA, id: o.id, statut: o.statut, nature: o.type });
+        evenements.push({
+          type: "OBSERVATION", date: o.observeA, id: o.id, statut: o.statut, nature: o.type,
+          missionId: o.missionId, missionCode: o.mission?.code ?? null, missionIntitule: o.mission?.intitule ?? null,
+          agent: o.agent?.nomComplet ?? null,
+        });
       }
     }
 

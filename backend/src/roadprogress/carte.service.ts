@@ -282,6 +282,9 @@ const CHAMPS_PROJET = {
   id: true, intitule: true, regionId: true, tronconId: true, pkDebut: true, pkFin: true, avancementPct: true, statut: true,
   statutLocalisation: true, statutValidation: true, dateDebutPrevue: true, dateFinPrevue: true, dateDebutReelle: true, dateFinReelle: true,
   referenceReseauNational: true, region: { select: { id: true, nom: true } },
+  // Fraicheur du dossier (§6.1 Qualite) : la derniere mise a jour du projet dans son module source. Date systeme,
+  // DISTINCTE des dates metier ; l'ecran la libelle comme telle.
+  updatedAt: true,
 } as const;
 
 export async function carteProjet(o: { id: string; regions: readonly number[] | null; filtre: FiltreActivites; voitInventaire: boolean; zoom?: number }) {
@@ -294,8 +297,16 @@ export async function carteProjet(o: { id: string; regions: readonly number[] | 
 
   const [emprise] = await prisma.$queryRaw<{ geometrie: string | null }[]>`
     SELECT ST_AsGeoJSON(ST_SimplifyPreserveTopology(geom, ${tol}), 6) AS geometrie FROM chantiers WHERE id = ${projet.id}`;
-  const lignes = await lireSections(Prisma.sql`s."chantierId" = ${projet.id} AND s."retireLe" IS NULL`, tol, BORNES.sectionsParProjet + 1);
+  // Sections en vigueur ET sections RETIREES (§6.1 du cahier : « liste des sections en vigueur et retirees »). Une section
+  // retiree reste lisible (suppression logique), avec son motif ; l'ecran la liste sans la dessiner.
+  const [lignes, lignesRetirees] = await Promise.all([
+    lireSections(Prisma.sql`s."chantierId" = ${projet.id} AND s."retireLe" IS NULL`, tol, BORNES.sectionsParProjet + 1),
+    lireSections(Prisma.sql`s."chantierId" = ${projet.id} AND s."retireLe" IS NOT NULL`, tol, BORNES.sectionsRetirees + 1),
+  ]);
   const sectionsTronquees = lignes.length > BORNES.sectionsParProjet;
+  // Garde defensive : la requete ne rend que des retireLe NOT NULL ; une ligne sans retrait n'entre jamais dans cette liste.
+  const retirees = lignesRetirees.filter((l) => l.retireLe !== null);
+  const sectionsRetireesTronquees = retirees.length > BORNES.sectionsRetirees;
 
   const brutes = await prisma.activiteChantier.findMany({
     where: { chantierId: projet.id, deletedAt: null },
@@ -323,15 +334,17 @@ export async function carteProjet(o: { id: string; regions: readonly number[] | 
     },
     emprise: emprise?.geometrie ? JSON.parse(emprise.geometrie) : null,
     sections,
+    sectionsRetirees: retirees.slice(0, BORNES.sectionsRetirees).map(presenterSection),
     activitesHorsSection,
     comptes: {
       sections: sections.length,
+      sectionsRetirees: Math.min(retirees.length, BORNES.sectionsRetirees),
       sectionsSansGeometrie: sections.filter((s) => s.geometrie === null).length,
       activitesDocumentees: toutes.length,
       activitesRetenues: retenues.length,
       activitesNonDateesEcartees: nonDatees,
     },
-    tronque: { sections: sectionsTronquees, activites: activitesTronquees },
+    tronque: { sections: sectionsTronquees, sectionsRetirees: sectionsRetireesTronquees, activites: activitesTronquees },
   };
 }
 
@@ -414,6 +427,94 @@ export async function catalogueActivites() {
     orderBy: [{ ordre: "asc" }, { code: "asc" }],
     take: 200,
   });
+}
+
+// ============================ DOSSIERS 360 (Lot 2 IQ : fiches, §6 du cahier) ============================
+
+/**
+ * Fiche d'une ACTIVITE (§6.4) : vue detaillee en LECTURE SEULE d'un enregistrement ActiviteChantier -- catalogue, dates,
+ * auteur, provenance, statut de validation et son HISTORIQUE (table `validations`, gouvernance commune). Ce n'est pas un
+ * second formulaire de gestion : l'ecran renvoie au module Chantiers pour toute modification.
+ *
+ * Droits : le module source `chantiers` est verifie par la route ; ici, le PERIMETRE TERRITORIAL du chantier porteur
+ * (404 uniforme hors perimetre ou chantier archive, comme la fiche d'un projet). SELECT nomme colonne par colonne :
+ * aucun champ financier n'existe sur l'activite, et rien d'ailleurs n'est lu.
+ */
+export async function activiteDetail(o: { id: string; regions: readonly number[] | null }) {
+  const a = await prisma.activiteChantier.findFirst({
+    where: {
+      id: o.id,
+      deletedAt: null,
+      chantier: { deletedAt: null, ...(o.regions === null ? {} : { regionId: { in: [...o.regions] } }) },
+    },
+    select: {
+      id: true, chantierId: true, sectionId: true, debutLe: true, finLe: true, source: true, notes: true,
+      statutValidation: true, version: true, createdAt: true,
+      catalogue: { select: { code: true, libelle: true, ordre: true } },
+      constatePar: { select: { nomComplet: true } },
+      chantier: { select: { id: true, intitule: true, statut: true, regionId: true } },
+      section: { select: { id: true, debutM: true, finM: true, retireLe: true, troncon: { select: { id: true, code: true, nom: true } } } },
+    },
+  });
+  if (!a) return null;
+  // L'historique de validation vit dans la table commune `validations` (ecrite par la route de decision) : chaque ligne
+  // porte l'etat avant/apres, le decideur, sa date et son motif. Lecture seule ici ; les dates de DECISION restent
+  // distinctes des dates metier de l'activite.
+  const validations = await prisma.validation.findMany({
+    where: { entityType: "ActiviteChantier", entityId: a.id },
+    select: {
+      id: true, statutAvant: true, statutApres: true, decideA: true, commentaire: true, source: true,
+      decidePar: { select: { nomComplet: true } },
+    },
+    orderBy: { decideA: "asc" },
+    take: 100,
+  });
+  return {
+    activite: {
+      ...presenterActivite(a),
+      version: a.version,
+    },
+    chantier: a.chantier,
+    section: a.section
+      ? {
+          id: a.section.id, debutM: a.section.debutM, finM: a.section.finM, retireLe: a.section.retireLe,
+          troncon: a.section.troncon,
+        }
+      : null,
+    validations: validations.map((v) => ({
+      id: v.id, statutAvant: v.statutAvant, statutApres: v.statutApres, decideA: v.decideA,
+      decidePar: v.decidePar?.nomComplet ?? null, commentaire: v.commentaire, source: v.source,
+    })),
+    // Aucune mecanique de rattachement d'un media a une activite n'existe dans le schema (constat du Lot 3) : l'ecran
+    // le dit plutot que de proposer une association inventee.
+    pieces: { disponible: false, raison: "Aucune pièce rattachée : le schéma ne porte pas de lien média-activité (rattachement prévu par un lot ultérieur)." },
+  };
+}
+
+/**
+ * Ordres de travaux d'un OUVRAGE (§6.3 « interventions associées ») : la cle metier `ordres_travaux.ouvrageId` du module
+ * source. Le module ne propose aucune lecture filtree par ouvrage : cette route reprend SA regle (module `ordres-travaux`,
+ * verifie par la route) et y ajoute le perimetre territorial DU MODULE (region de l'OT ; un OT sans region est invisible
+ * d'un compte regional, meme regle que la liste du module). SELECT nomme colonne par colonne : numero, titre, types,
+ * statuts et dates -- AUCUN champ financier (coutEstimeGnf, coutReelGnf, entreprise ne sont pas lus).
+ */
+export async function ordresTravauxOuvrage(o: { id: string; regions: readonly number[] | null }) {
+  const ouvrage = await prisma.ouvrage.findFirst({ where: { id: o.id, deletedAt: null }, select: { id: true, nom: true } });
+  if (!ouvrage) return null;
+  const lignes = await prisma.ordreTravaux.findMany({
+    where: { ouvrageId: o.id, deletedAt: null, ...(o.regions === null ? {} : { regionId: { in: [...o.regions] } }) },
+    select: {
+      id: true, numero: true, titre: true, typeIntervention: true, statut: true, priorite: true,
+      dateEcheance: true, dateDebutReel: true, dateFinReelle: true, createdAt: true,
+    },
+    orderBy: { createdAt: "desc" },
+    take: BORNES.ordresTravauxParOuvrage + 1,
+  });
+  return {
+    ouvrage: { id: ouvrage.id, nom: ouvrage.nom },
+    ordres: lignes.slice(0, BORNES.ordresTravauxParOuvrage),
+    tronque: lignes.length > BORNES.ordresTravauxParOuvrage,
+  };
 }
 
 // ============================ COUCHES DE REFERENCE (Lot 1 : unification, cahier 5.3) ============================

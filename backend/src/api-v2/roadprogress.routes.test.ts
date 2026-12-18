@@ -529,6 +529,21 @@ describe("GET /projets/:id/chronologie", () => {
     expect(r.body).toHaveProperty("sansDate");
   });
 
+  it("chaque evenement observation porte sa mission et son auteur (Lot 2 dossiers 360)", async () => {
+    const { prisma } = await import("../lib/prisma");
+    h.modulesAutorises = new Set(["chantiers", "inspections"]);
+    vi.mocked(prisma.observation.findMany).mockResolvedValueOnce([
+      {
+        id: "obs-1", observeA: new Date("2026-04-03T00:00:00Z"), statut: "VALIDEE", type: "DEGRADATION", missionId: "m1",
+        mission: { code: "M-2026-04", intitule: "Tournée Kindia" }, agent: { nomComplet: "Agent synthétique" },
+      },
+    ] as never);
+    const r = await request(app).get(`/api/v2/roadprogress/projets/${CH}/chronologie`);
+    expect(r.status).toBe(200);
+    const obs = r.body.evenements.find((e: { type: string }) => e.type === "OBSERVATION");
+    expect(obs).toMatchObject({ id: "obs-1", missionCode: "M-2026-04", missionIntitule: "Tournée Kindia", agent: "Agent synthétique" });
+  });
+
   it("n'expose que les photos image dans la galerie et garde capture, dépôt et GPS distincts", async () => {
     const { prisma } = await import("../lib/prisma");
     const deposeLe = new Date("2026-04-02T00:00:00Z");

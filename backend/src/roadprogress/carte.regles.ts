@@ -121,13 +121,15 @@ export function toleranceSimplification(zoom: number | undefined): number {
   return 0.001;
 }
 
-/** Bornes du contrat (section 6), completees par le Lot 1 pour les couches de reference. */
+/** Bornes du contrat (section 6), completees par le Lot 1 (couches de reference) et le Lot 2 fiches (dossiers 360). */
 export const BORNES = {
   projetsParDefaut: 300,
   projetsMax: 500,
   sectionsParProjet: 500,
+  sectionsRetirees: 100,
   activitesParProjet: 2000,
   ouvragesParProjet: 300,
+  ordresTravauxParOuvrage: 50,
   referentielParDefaut: 1000,
   referentielMax: 2500,
   ouvragesReferentielParDefaut: 500,
