@@ -53,11 +53,14 @@ const h = vi.hoisted(() => {
     audits: [] as Record<string, unknown>[],
     dernierSelectChantier: null as Record<string, unknown> | null,
     perimetreObservations: {} as Record<string, unknown>,
+    perimetreDefauts: {} as Record<string, unknown>,
     modulesAutorises: null as Set<string> | null,
     delegationPermise: true,
     dernierNumero: 0,
     /** Regions visibles du compte : null = compte national. */
     regions: null as number[] | null,
+    /** Derniers filtres `where` transmis a Presentation (liste et lecture) : le perimetre d'ancrage s'y lit. */
+    wheresPresentations: [] as (Record<string, unknown> | null)[],
   };
 });
 
@@ -91,6 +94,10 @@ vi.mock("./observations.routes", () => ({
   // Le perimetre des observations a SES tests (observations.routes.test.ts) ; ici on
   // parametre seulement ce que le visualiseur en recoit.
   perimetreObservations: vi.fn(async () => h.perimetreObservations),
+}));
+vi.mock("./defauts.routes", () => ({
+  // Idem defauts : perimetre exporte pour le comptage du portefeuille.
+  perimetreDefauts: vi.fn(async () => h.perimetreDefauts),
 }));
 vi.mock("../lib/prisma", () => ({
   prisma: {
@@ -133,11 +140,18 @@ vi.mock("../lib/prisma", () => ({
     mission: { count: vi.fn(async () => 2), findMany: vi.fn(async () => []) },
     observation: { findMany: vi.fn(async () => []), groupBy: vi.fn(async () => [{ statut: "VALIDEE", _count: { _all: 3 } }]) },
     mediaObservation: { count: vi.fn(async () => 5), findMany: vi.fn(async () => []) },
+    mediaDefaut: { count: vi.fn(async () => 3) },
     otPhoto: { count: vi.fn(async () => 4), findMany: vi.fn(async () => []) },
     otHistorique: { findMany: vi.fn(async () => []) },
     presentation: {
-      findMany: vi.fn(async () => (h.presentation ? [h.presentation] : [])),
-      findFirst: vi.fn(async () => h.presentation),
+      findMany: vi.fn(async (args: { where?: Record<string, unknown> } = {}) => {
+        h.wheresPresentations.push(args.where ?? null);
+        return h.presentation ? [h.presentation] : [];
+      }),
+      findFirst: vi.fn(async (args: { where?: Record<string, unknown> } = {}) => {
+        h.wheresPresentations.push(args.where ?? null);
+        return h.presentation;
+      }),
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         h.presentationCreee = { id: "p1", createurId: "u1", deletedAt: null, ...data };
         h.presentation = h.presentationCreee;
@@ -251,6 +265,8 @@ beforeEach(() => {
   h.validations = [];
   h.audits = [];
   h.perimetreObservations = {};
+  h.perimetreDefauts = {};
+  h.wheresPresentations.length = 0;
   h.delegationPermise = true;
   h.modulesAutorises = null; // ADMIN-like par defaut dans les mocks : moduleAutorise(null, x) = true
   h.dernierNumero = 0;
@@ -559,5 +575,145 @@ describe("sections et activites suivent le module chantiers (correctif du Lot 2,
     h.modulesAutorises = null;
     const r2 = await request(app).get(`/api/v2/roadprogress/projets/${CH}/chronologie`);
     expect(r2.body.evenements.filter((e: { type: string }) => e.type === "ACTIVITE")).toHaveLength(1);
+  });
+});
+
+/**
+ * Qualification Lot 0 du cahier RoadProgress Intelligence (18/12/2026) : quatre ecarts P0 trouves dans
+ * l'agregateur du Lot 1, tous dans roadprogress.routes.ts. Exigence (a) « un utilisateur sans acces a un
+ * module source ne doit pas recevoir ses donnees via l'agregateur » ; exigence (b) « un compte regional ne
+ * recoit pas les donnees hors de son perimetre ».
+ */
+describe("observations, photos et missions suivent le module inspections (qualification Lot 0)", () => {
+  it("sans le module inspections, la fiche ne compte ni missions, ni observations, ni medias : null, et n'interroge pas ces tables", async () => {
+    h.modulesAutorises = new Set(["chantiers"]);
+    const { prisma } = await import("../lib/prisma");
+    const r = await request(app).get(`/api/v2/roadprogress/projets/${CH}`);
+    expect(r.status).toBe(200);
+    expect(r.body.comptages.missions).toBeNull();
+    expect(r.body.comptages.observations).toBeNull();
+    expect(r.body.comptages.mediasObservation).toBeNull();
+    expect(prisma.mission.count).not.toHaveBeenCalled();
+    expect(prisma.observation.groupBy).not.toHaveBeenCalled();
+    expect(prisma.mediaObservation.count).not.toHaveBeenCalled();
+  });
+
+  it("avec le module inspections, la fiche les compte", async () => {
+    h.modulesAutorises = new Set(["inspections"]);
+    const r = await request(app).get(`/api/v2/roadprogress/projets/${CH}`);
+    expect(r.body.comptages.missions).toBe(2);
+    expect(r.body.comptages.observations).toEqual({ VALIDEE: 3 });
+    expect(r.body.comptages.mediasObservation).toBe(5);
+  });
+
+  it("sans le module inspections, la chronologie n'interroge ni observations, ni photos, ni missions", async () => {
+    h.modulesAutorises = new Set(["chantiers"]);
+    const { prisma } = await import("../lib/prisma");
+    const r = await request(app).get(`/api/v2/roadprogress/projets/${CH}/chronologie`);
+    expect(r.status).toBe(200);
+    expect(prisma.observation.findMany).not.toHaveBeenCalled();
+    expect(prisma.mediaObservation.findMany).not.toHaveBeenCalled();
+    expect(prisma.mission.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("portefeuille : chaque photo se compte dans le perimetre et le module de sa route (qualification Lot 0)", () => {
+  it("compte les trois sources quand leurs modules sont ouverts", async () => {
+    const r = await request(app).get("/api/v2/roadprogress/portefeuille");
+    expect(r.body.indicateurs.mediasDisponibles).toBe(12); // 5 observations + 3 defauts + 4 ordres de travaux
+  });
+
+  it("sans le module ordres-travaux, ses photos ne comptent pas", async () => {
+    h.modulesAutorises = new Set(["inspections"]);
+    const r = await request(app).get("/api/v2/roadprogress/portefeuille");
+    expect(r.body.indicateurs.mediasDisponibles).toBe(8);
+    expect(r.body.methodes.mediasDisponibles).toContain("Inspections");
+  });
+
+  it("sans le module inspections, ni les photos d'observations ni celles de defauts ne comptent", async () => {
+    h.modulesAutorises = new Set(["ordres-travaux"]);
+    const { prisma } = await import("../lib/prisma");
+    const r = await request(app).get("/api/v2/roadprogress/portefeuille");
+    expect(r.body.indicateurs.mediasDisponibles).toBe(4);
+    expect(prisma.mediaObservation.count).not.toHaveBeenCalled();
+    expect(prisma.mediaDefaut.count).not.toHaveBeenCalled();
+  });
+});
+
+describe("chronologie : chaque borne s'applique seule (qualification Lot 0)", () => {
+  const activiteDeMars = () => ({
+    id: "a9", chantierId: CH, sectionId: null, debutLe: new Date("2026-03-01T00:00:00Z"), finLe: null,
+    statutValidation: "A_VALIDER", catalogue: { code: "TERRASSEMENT", libelle: "Terrassement", ordre: 3 }, section: null,
+  });
+  const activites = (r: { body: { evenements: { type: string }[] } }) => r.body.evenements.filter((e) => e.type === "ACTIVITE").length;
+
+  it("`?debut=` sans `fin` ne rend que le posterieur ; `?fin=` sans `debut` ne rend que l'anterieur", async () => {
+    h.activite = activiteDeMars();
+    expect(activites(await request(app).get(`/api/v2/roadprogress/projets/${CH}/chronologie?debut=2026-06-01T00:00:00Z`))).toBe(0);
+    expect(activites(await request(app).get(`/api/v2/roadprogress/projets/${CH}/chronologie?debut=2026-02-01T00:00:00Z`))).toBe(1);
+    expect(activites(await request(app).get(`/api/v2/roadprogress/projets/${CH}/chronologie?fin=2026-02-01T00:00:00Z`))).toBe(0);
+    expect(activites(await request(app).get(`/api/v2/roadprogress/projets/${CH}/chronologie?fin=2026-06-01T00:00:00Z`))).toBe(1);
+  });
+});
+
+describe("presentations : l'ancrage suit le perimetre territorial (qualification Lot 0)", () => {
+  it("un compte regional n'ancrage pas une presentation sur un chantier d'une autre region, ni a la creation ni a la modification", async () => {
+    const { prisma } = await import("../lib/prisma");
+    h.regions = [3];
+    try {
+      const creation = await request(app).post("/api/v2/roadprogress/presentations").send({ titre: "Comité", chantierId: CH });
+      expect(creation.status).toBe(422); // meme reponse qu'un identifiant inexistant
+      expect(prisma.presentation.create).not.toHaveBeenCalled();
+    } finally {
+      h.regions = [1];
+    }
+    const creation = await request(app).post("/api/v2/roadprogress/presentations").send({ titre: "Comité", chantierId: CH });
+    expect(creation.status).toBe(201);
+    h.regions = [3];
+    try {
+      const r = await request(app).patch("/api/v2/roadprogress/presentations/p1").send({ titre: "Comité", chantierId: CH });
+      expect(r.status).toBe(422);
+    } finally {
+      h.regions = null;
+    }
+  });
+
+  it("la liste et la lecture filtrent par la region du chantier d'ancrage", async () => {
+    h.regions = [3];
+    try {
+      await request(app).get("/api/v2/roadprogress/presentations");
+      await request(app).get("/api/v2/roadprogress/presentations/p1");
+    } finally {
+      h.regions = null;
+    }
+    expect(h.wheresPresentations).toHaveLength(2);
+    for (const where of h.wheresPresentations) {
+      expect(JSON.stringify(where)).toContain('{"chantierId":null}');
+      expect(JSON.stringify(where)).toContain('{"chantier":{"regionId":{"in":[3]}}}');
+    }
+  });
+
+  it("le figage ne copie le libelle du chantier que s'il est dans le perimetre de qui fige", async () => {
+    const creation = await request(app).post("/api/v2/roadprogress/presentations").send({ titre: "Comité", chantierId: CH });
+    expect(creation.status).toBe(201);
+    const scene = await request(app)
+      .post("/api/v2/roadprogress/presentations/p1/scenes")
+      .send({ titre: "Vue du tracé", ordre: 1, vue: VUE });
+    expect(scene.status).toBe(201);
+    // Le double de presentation.findFirst ne filtre pas : on eprouve ici le SEUL effet qui depend de la base
+    // dans ce figage, la resolution du libelle du chantier par qui fige.
+    h.regions = [3];
+    try {
+      const horsPerimetre = await request(app).post("/api/v2/roadprogress/presentations/p1/figer").send({});
+      expect(horsPerimetre.status).toBe(201);
+      expect((h.versionFigee!.contenu as { presentation: { chantierLibelle: string | null } }).presentation.chantierLibelle).toBeNull();
+    } finally {
+      h.regions = null;
+    }
+    const national = await request(app).post("/api/v2/roadprogress/presentations/p1/figer").send({});
+    expect(national.status).toBe(201);
+    expect((h.versionFigee!.contenu as { presentation: { chantierLibelle: string | null } }).presentation.chantierLibelle).toBe(
+      "Réhabilitation Coyah–Kindia",
+    );
   });
 });

@@ -148,8 +148,11 @@ function typeDefaut(c: {
  * que les defauts de ses regions. Le responsable regional n'etait filtre que par son role : il lisait les defauts
  * de toutes les regions. La region d'un defaut est celle de son troncon, de son ouvrage, de sa mission, a defaut
  * de son observation, comme pour les ecritures (`territoire.v2.regionDefaut`).
+ *
+ * Exporte pour l'agregateur roadprogress (comptage des photos de defauts au portefeuille) : la couverture
+ * documentaire se mesure dans le perimetre du compte -- meme fonction que la route qui liste les defauts.
  */
-async function perimetreDefauts(user: { id: string; role: string }): Promise<Prisma.DefautWhereInput> {
+export async function perimetreDefauts(user: { id: string; role: string }): Promise<Prisma.DefautWhereInput> {
   const affectation = await perimetreAffectation(user);
   const regions = await regionsVisibles(user);
   return (regions === null ? affectation : et(affectation, filtreRegionDefaut(regions))) as Prisma.DefautWhereInput;
