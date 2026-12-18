@@ -58,6 +58,10 @@ ARCHIVE_LOCALE="${3:-}"
 # Precedente : releves (validation avec nouvel etat du troncon, releves tranches hors de la carte, clic
 # sur une trace) et fiche des ouvrages modifiable. Frontend et backend, AUCUNE migration. Production relevee apres 0ea3446 : 114
 # appliquees, toutes presentes ici. En attente = 0.
+# Livraison du 18/12/2026 a 12 h 41 (commit 423667a) : Lots 0 (qualification) et 1 (unification) de RoadProgress Intelligence --
+# correctifs de droits de l'agregateur, couches de reference (reseau routier, ouvrages) avec perimetre territorial, garde
+# territoriale du prefixe /api/v2/roadprogress. Production relevee avant : 114 appliquees, 0 en attente ; aucune migration.
+# Sauvegarde d'avant deploiement : 20261218-123233. Controles d'apres : compteurs identiques, 0 echec d'audit, .env inchanges.
 ATTENDUES_EN_ATTENTE=0
 # Seuil de disque libre en %. Defaut 15. L'operateur peut le passer consciemment
 # (ex. SEUIL_DISQUE=13) quand il a verifie le besoin transient du build (~1,6 Go :
