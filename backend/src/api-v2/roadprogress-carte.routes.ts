@@ -179,6 +179,7 @@ roadprogressCarteV2Router.get("/sections/:id", requireAuth, requireModuleAccess(
 roadprogressCarteV2Router.get("/carte/referentiel", requireAuth, async (req, res, next) => {
   try {
     const q = z.object({
+      regionId: z.coerce.number().int().positive().optional(),
       classe: liste(CLASSES_ROUTE),
       prefecture: z.string().min(1).max(120).optional(),
       zoom: z.coerce.number().min(1).max(22).optional(),
@@ -186,6 +187,7 @@ roadprogressCarteV2Router.get("/carte/referentiel", requireAuth, async (req, res
     }).strict().parse(req.query);
     const r = await referentielCarte({
       regions: await regionsVisibles(req.user!),
+      regionId: q.regionId,
       classes: q.classe,
       prefecture: q.prefecture,
       zoom: q.zoom,
@@ -208,11 +210,13 @@ roadprogressCarteV2Router.get("/carte/referentiel", requireAuth, async (req, res
 roadprogressCarteV2Router.get("/carte/ouvrages", requireAuth, async (req, res, next) => {
   try {
     const q = z.object({
+      regionId: z.coerce.number().int().positive().optional(),
       zoom: z.coerce.number().min(1).max(22).optional(),
       limite: z.coerce.number().int().min(1).max(BORNES.ouvragesReferentielMax).optional(),
     }).strict().parse(req.query);
     const r = await ouvragesReferentiel({
       regions: await regionsVisibles(req.user!),
+      regionId: q.regionId,
       zoom: q.zoom,
       limite: q.limite,
     });

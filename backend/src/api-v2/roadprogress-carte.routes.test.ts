@@ -326,11 +326,12 @@ describe("GET /carte/referentiel (Lot 1)", () => {
   });
 
   it("filtre par classe reelle du referentiel et par prefecture ; refuse une classe inconnue et un parametre inconnu", async () => {
-    await request(app).get("/api/v2/roadprogress/carte/referentiel?classe=RN,RR&prefecture=Coyah").expect(200);
+    await request(app).get("/api/v2/roadprogress/carte/referentiel?classe=RN,RR&prefecture=Coyah&regionId=3").expect(200);
     const page = h.sql.find((x) => x.texte.includes("ST_SimplifyPreserveTopology(t.geom"))!;
     expect(page.texte).toContain("t.classe::text IN (?,?)");
     expect(page.texte).toContain("lower(t.prefecture) = lower(?)");
-    expect(page.valeurs).toEqual(expect.arrayContaining(["RN", "RR", "Coyah"]));
+    expect(page.texte).toContain(`t."regionId" = ?`);
+    expect(page.valeurs).toEqual(expect.arrayContaining(["RN", "RR", "Coyah", 3]));
     expect((await request(app).get("/api/v2/roadprogress/carte/referentiel?classe=RP")).status).toBe(400);
     expect((await request(app).get("/api/v2/roadprogress/carte/referentiel?inconnu=1")).status).toBe(400);
   });
@@ -369,8 +370,10 @@ describe("GET /carte/ouvrages (Lot 1 : couche du referentiel)", () => {
     expect(h.sql.find((x) => x.texte.includes("count(*) FILTER (WHERE o.geom IS NULL"))!.texte).toContain(`o."regionId" IN (?)`);
   });
 
-  it("borne la limite au plafond de la couche", async () => {
+  it("borne la limite au plafond de la couche et accepte la region choisie de l'ecran", async () => {
     expect((await request(app).get("/api/v2/roadprogress/carte/ouvrages?limite=1501")).status).toBe(400);
+    await request(app).get("/api/v2/roadprogress/carte/ouvrages?regionId=3&limite=1").expect(200);
+    expect(h.sql.find((x) => x.texte.includes('ST_AsGeoJSON(o."geomLigne"'))!.texte).toContain(`o."regionId" = ?`);
     const r = await request(app).get("/api/v2/roadprogress/carte/ouvrages?limite=1");
     expect(r.body.ouvrages).toHaveLength(1);
     expect(r.body.tronque).toBe(true);

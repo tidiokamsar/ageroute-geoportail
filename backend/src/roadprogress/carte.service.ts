@@ -437,6 +437,8 @@ export const PROVENANCE_OUVRAGES =
 
 export interface OptionsReferentiel {
   regions: readonly number[] | null;
+  /** Region CHOISIE dans l'ecran (filtre d'adresse) : elle restreint encore le perimetre, jamais l'inverse. */
+  regionId?: number;
   classes?: readonly string[];
   prefecture?: string;
   zoom?: number;
@@ -461,6 +463,7 @@ interface FiltreReferentiel { where: Prisma.Sql; whereAvecTrace: Prisma.Sql }
 
 function filtreReferentiel(o: OptionsReferentiel, avecTrace: boolean): FiltreReferentiel {
   const base = Prisma.sql`t."deletedAt" IS NULL ${perimetreRegional(o.regions, "t")}
+    ${o.regionId ? Prisma.sql`AND t."regionId" = ${o.regionId}` : Prisma.empty}
     ${o.classes?.length ? Prisma.sql`AND t.classe::text IN (${Prisma.join([...o.classes])})` : Prisma.empty}
     ${o.prefecture ? Prisma.sql`AND lower(t.prefecture) = lower(${o.prefecture})` : Prisma.empty}`;
   return { where: base, whereAvecTrace: avecTrace ? Prisma.sql`${base} AND t.geom IS NOT NULL` : base };
@@ -501,6 +504,7 @@ export async function referentielCarte(o: OptionsReferentiel) {
   const prefectures = await prisma.$queryRaw<{ prefecture: string }[]>`
     SELECT DISTINCT t.prefecture AS prefecture FROM troncons t
      WHERE t."deletedAt" IS NULL AND t.prefecture IS NOT NULL ${perimetreRegional(o.regions, "t")}
+     ${o.regionId ? Prisma.sql`AND t."regionId" = ${o.regionId}` : Prisma.empty}
      ORDER BY 1 LIMIT 200
   `;
 
@@ -523,6 +527,8 @@ export type ReponseReferentiel = Awaited<ReturnType<typeof referentielCarte>>;
 
 export interface OptionsOuvragesReferentiel {
   regions: readonly number[] | null;
+  /** Region CHOISIE dans l'ecran : restreint encore le perimetre, jamais l'inverse. */
+  regionId?: number;
   zoom?: number;
   limite?: number;
 }
@@ -534,7 +540,8 @@ export interface OptionsOuvragesReferentiel {
  */
 export async function ouvragesReferentiel(o: OptionsOuvragesReferentiel) {
   const limite = Math.min(o.limite ?? BORNES.ouvragesReferentielParDefaut, BORNES.ouvragesReferentielMax);
-  const perimetre = perimetreRegional(o.regions, "o");
+  const perimetre = Prisma.sql`${perimetreRegional(o.regions, "o")}
+    ${o.regionId ? Prisma.sql`AND o."regionId" = ${o.regionId}` : Prisma.empty}`;
 
   const lignes = await prisma.$queryRaw<
     { id: string; nom: string; type: string; etat: string; pk: number | null; code: string | null; tronconId: string | null;
