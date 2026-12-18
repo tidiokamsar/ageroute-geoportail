@@ -3,7 +3,8 @@ import { documentsService } from "./documents.service";
 import { documentCreateSchema } from "./documents.schema";
 import { parseListQuery } from "../../lib/list-query";
 import { ApiError } from "../../middleware/error.middleware";
-import { filtreRegionDuTroncon } from "../../territoire/territoire.lecture";
+import { prisma } from "../../lib/prisma";
+import { filtreRegion, filtreRegionDuTroncon } from "../../territoire/territoire.lecture";
 
 export async function listHandler(req: Request, res: Response, next: NextFunction) {
   try {
@@ -35,6 +36,15 @@ export async function createHandler(req: Request, res: Response, next: NextFunct
     if (!req.user) throw new ApiError(401, "Authentification requise");
     if (!req.file) throw new ApiError(400, "Fichier manquant");
     const data = documentCreateSchema.parse(req.body);
+    const territoire = await filtreRegion(req.user);
+    if (data.tronconId) {
+      const cible = await prisma.troncon.findFirst({
+        where: { id: data.tronconId, deletedAt: null, ...territoire }, select: { id: true },
+      });
+      if (!cible) throw new ApiError(404, "Tronçon introuvable");
+    } else if (Object.keys(territoire).length) {
+      throw new ApiError(403, "Un tronçon de votre périmètre est requis");
+    }
     res.status(201).json(await documentsService.create(data, req.file, req.user.id));
   } catch (err) { next(err); }
 }

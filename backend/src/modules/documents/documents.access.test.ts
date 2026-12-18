@@ -3,6 +3,7 @@ import request from "supertest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
+  cible: vi.fn(async () => null),
   autorise: true,
   regions: [1] as number[] | null,
   doc: { id: "doc-a", deletedAt: null, tronconId: "t2", troncon: { regionId: 2 }, filePath: "fichier-test.pdf", fileName: "dossier.pdf" },
@@ -10,7 +11,7 @@ const h = vi.hoisted(() => ({
   findMany: vi.fn(async () => []),
   count: vi.fn(async () => 0),
 }));
-vi.mock("../../lib/prisma", () => ({ prisma: { document: { findFirst: h.findFirst, findMany: h.findMany, count: h.count } } }));
+vi.mock("../../lib/prisma", () => ({ prisma: { troncon: { findFirst: h.cible }, document: { findFirst: h.findFirst, findMany: h.findMany, count: h.count } } }));
 vi.mock("../../middleware/auth.middleware", () => ({
   requireAuth: (req: express.Request, _res: express.Response, next: express.NextFunction) => {
     Object.assign(req, { user: { id: "u1", role: "GESTIONNAIRE" } });
@@ -26,6 +27,12 @@ vi.mock("../../territoire/territoire.service", () => ({
   perimetreDe: async () => h.regions === null ? { national: true } : { national: false, regions: new Set(h.regions) },
 }));
 
+vi.mock("../../middleware/upload-document.middleware", () => ({
+  uploadDocument: (req: express.Request, _res: express.Response, next: express.NextFunction) => {
+    Object.assign(req,{file:{filename:"test"},body:{titre:"test", type:"AUTRE", tronconId:"t2"}});
+    next();
+  },
+}));
 import { documentsRouter } from "./documents.routes";
 import { ApiError } from "../../middleware/error.middleware";
 
@@ -44,6 +51,10 @@ describe("accès aux documents routiers", () => {
       where.id === h.doc.id && (!where.troncon || where.troncon.regionId.in.includes(h.doc.troncon.regionId)) ? h.doc : null);
   });
 
+  it("refuse le rattachement hors région avant création", async ()=>{
+    expect((await request(app).post("/documents")).status).toBe(404);
+    expect(h.cible).toHaveBeenCalledWith({where:{id:"t2",deletedAt:null,regionId:{in:[1]}},select:{id:true}});
+  });
   it.each(["", "/doc-a", "/doc-a/download"])("exige le droit Documents avant de consulter %s", async (suffixe) => {
     h.autorise = false;
     expect((await request(app).get("/documents" + suffixe)).status).toBe(403);

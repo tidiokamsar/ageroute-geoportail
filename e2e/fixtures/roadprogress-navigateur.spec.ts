@@ -24,11 +24,12 @@ const evenements = [
   { type: "TRANSITION_OT", date: "2026-12-03T09:00:00Z", otId: "ot1", action: "DEMARRER", de: "PLANIFIE", vers: "EN_COURS" },
   evenementPhoto("apres", dates[2]),
 ];
-const scene = (ordre: number, titre: string) => ({ id: "sc" + ordre, ordre, titre, vue: { centre: [9.64, -13.58], zoom: 10, selection: { type: "section", id: "s1" } } });
+const scene = (ordre: number, titre: string) => ({ id: "sc" + ordre, ordre, titre, vue: { fond:"osm", filtres:{du:"2026-01-01"}, centre: [9.64, -13.58], zoom: 10, selection: { type: "section", id: "s1" } } });
 const presentation = { id: "p1", titre: "Comité synthétique", chantierId: "c1", scenes: [scene(1, "État initial"), scene(2, "Travaux") ] };
 const rp = "/api/v2/roadprogress";
 const json: Record<string, unknown> = {
   "/api/regions": [region],
+  "/api/v2/reseau-national/sections": {sections:[{id:"rn8",route:"RN8",rang:1,origine:"Point A",extremite:"Point B",source:"Recette",dateReference:"2026-01-01",situation:"SANS_INFORMATION",correspondance:"PARTIELLE",tronconIds:["t1"],geometrie:{type:"MultiLineString",coordinates:[ligne.coordinates]}}]},
   [rp + "/catalogue-activites"]: { activites: [] },
   [rp + "/carte/projets"]: { projets: [projet], total: 1, nonLocalises: 0, tronque: false, limite: 300 },
   [rp + "/carte/projets/c1"]: {
@@ -60,6 +61,19 @@ for (const viewport of [{ width: 768, height: 1024 }, { width: 1920, height: 108
       }
       return pathname in json ? route.fulfill({ json: json[pathname] }) : route.fulfill({ status: 404 });
     });
+    if (viewport.width===1920) {
+      await page.goto("/roadprogress-recette");
+      await page.getByRole("button",{name:"Présenter la sélection"}).click();
+      await expect(page.getByRole("dialog",{name:"Briefing géographique"})).toBeVisible();
+      await page.keyboard.press("Escape");
+      await page.getByLabel("Atlas des réalisations").check();
+      await expect(page.getByText("Aucun chantier avec ces critères.")).toBeVisible();
+      await page.getByLabel("Atlas des réalisations").uncheck();
+      await page.getByLabel("Inclure les RN sans chantier").check();
+      await page.getByLabel("Axe national").selectOption("RN8");
+      await page.getByText(/Point A → Point B/).click();
+      await expect(page.getByRole("link",{name:"Tronçon 1"})).toHaveAttribute("href","/geoportail?select=troncon&id=t1");
+    }
     await page.goto("/roadprogress-recette?projet=c1");
     await expect(page.getByRole("heading", { name: intitule })).toBeVisible({ timeout: 25_000 });
     await expect(page.getByRole("region", { name: "Carte de l'évolution des travaux" })).toBeVisible();
@@ -69,6 +83,17 @@ for (const viewport of [{ width: 768, height: 1024 }, { width: 1920, height: 108
     const apercu = page.getByRole("img", { name: /^Travaux/ }).first();
     await apercu.scrollIntoViewIfNeeded();
     await expect.poll(() => apercu.evaluate((e: HTMLImageElement) => e.naturalWidth)).toBeGreaterThan(0);
+    const recherche = page.getByLabel("Rechercher dans les archives du projet");
+    await recherche.fill("Quelles photos en 2025 ?");
+    await expect(page.getByText(/Aucun événement accessible pour cette recherche/)).toBeVisible();
+    await recherche.fill("Quelles photos en 2026 ?");
+    await page.getByText("Comparer deux périodes documentaires").click();
+    await page.getByLabel(/Début de la seconde période/).fill("2026-12-03");
+    await expect(page.getByRole("row",{name:"PHOTO 1 1"})).toBeVisible();
+    await page.getByLabel(/Film historique/).check();
+    await expect(page.getByText(/2 résultat/)).toBeVisible();
+    await page.getByLabel(/Film historique/).uncheck();
+    await recherche.clear();
     await expect(page.getByText(/Historique incomplet/)).toBeVisible();
     await page.getByRole("combobox", { name: /^Événements/ }).selectOption("SUIVI");
     await expect(page.getByRole("group", { name: "Événements sur la période sélectionnée" }).getByRole("button", { name: /TRANSITION OT/ })).toBeVisible();

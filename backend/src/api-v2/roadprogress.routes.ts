@@ -56,6 +56,13 @@ export const roadprogressV2Router = Router();
 const vueSchema = z.object({
   centre: z.tuple([z.number().min(-90).max(90), z.number().min(-180).max(180)]),
   zoom: z.number().min(3).max(20),
+  fond: z.enum(["clair","osm","satellite"]).optional(),
+  filtres: z.object({
+    du: z.string().date().optional(),
+    au: z.string().date().optional(),
+    activite: z.array(z.string().max(100)).max(200).optional(),
+    statutValidation: z.array(z.enum(["A_VALIDER","VALIDE","A_CORRIGER","REJETE"])).max(4).optional(),
+  }).optional(),
   dateReference: z.string().datetime().nullish(),
   couches: z
     .object({
@@ -276,23 +283,25 @@ roadprogressV2Router.get("/projets/:id", requireAuth, async (req, res, next) => 
     // Les comptages d'observations et de photos respectent le perimetre du compte : le
     // meme que la route qui les liste. Un agent ne voit pas, parce qu'il ouvre une fiche
     // de projet, les relevés des autres.
-    const perimetreObs = await perimetreObservations(user);
+    const inspections = moduleAutorise(modules, "inspections");
+    const perimetreObs = inspections ? await perimetreObservations(user) : {};
+    const territoire = await filtreRegion(user);
     const [missions, observations, medias] = await Promise.all([
-      prisma.mission.count({ where: { chantierId: chantier.id, deletedAt: null } }),
-      prisma.observation.groupBy({
+      inspections ? prisma.mission.count({ where: { chantierId: chantier.id, deletedAt: null, ...territoire } }) : null,
+      inspections ? prisma.observation.groupBy({
         by: ["statut"],
         where: { chantierId: chantier.id, deletedAt: null, ...perimetreObs },
         _count: { _all: true },
-      }),
-      prisma.mediaObservation.count({
+      }) : null,
+      inspections ? prisma.mediaObservation.count({
         where: { observation: { chantierId: chantier.id, deletedAt: null, ...perimetreObs } },
-      }),
+      }) : null,
     ]);
 
     // Les photos d'OT ne sont comptées que si le compte a le module : le perimetre du
     // module source s'applique a l'agregateur comme a sa propre route.
     const photosOt = moduleAutorise(modules, "ordres-travaux")
-      ? await prisma.otPhoto.count({ where: { ot: { chantierId: chantier.id }, deletedAt: null } })
+      ? await prisma.otPhoto.count({ where: { ot: { chantierId: chantier.id, deletedAt: null, ...territoire }, deletedAt: null } })
       : null;
 
     return res.json({
@@ -301,7 +310,7 @@ roadprogressV2Router.get("/projets/:id", requireAuth, async (req, res, next) => 
       activites,
       comptages: {
         missions,
-        observations: Object.fromEntries(observations.map((o) => [o.statut, o._count._all])),
+        observations: observations && Object.fromEntries(observations.map((o) => [o.statut, o._count._all])),
         mediasObservation: medias,
         photosOrdresTravaux: photosOt,
         // Null dit « pas dans votre perimetre de modules », pas « aucun ».

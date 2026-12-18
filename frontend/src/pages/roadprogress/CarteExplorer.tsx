@@ -81,7 +81,9 @@ function EtatVue({ onChange }: { onChange: (vue: VueCarteExplorer) => void }) {
   return null;
 }
 
+import { positionsSection, type SectionReseau } from "../../lib/reseauNational";
 export interface PropsCarteExplorer {
+  parcours?: SectionReseau[];
   fond: CleFond;
   projets: ProjetCarte[];
   projet: ReponseCarteProjet | null;
@@ -105,11 +107,11 @@ export function CarteExplorer(p: PropsCarteExplorer) {
 
   const cible = useMemo(() => {
     if (enProjet) return limites([...empriseProjet, ...lignesSections.flatMap((s) => s.lignes)]);
-    return limites(lignesProjets.flatMap((x) => x.lignes));
-  }, [enProjet, empriseProjet, lignesSections, lignesProjets]);
+    return limites([...lignesProjets.flatMap((x) => x.lignes), ...(p.parcours ?? []).flatMap(positionsSection)]);
+  }, [enProjet, empriseProjet, lignesSections, lignesProjets, p.parcours]);
   const cleCadrage = enProjet
     ? `projet-${p.projet!.projet.id}`
-    : `national-${lignesProjets.map(({ projet }) => projet.id).join(",")}`;
+    : `national-${p.parcours?.[0]?.id ?? ""}-${lignesProjets.map(({ projet }) => projet.id).join(",")}`;
 
   return (
     <div className="relative h-full min-h-[420px] w-full overflow-hidden rounded-xl border border-gray-200 bg-gray-100">
@@ -122,6 +124,7 @@ export function CarteExplorer(p: PropsCarteExplorer) {
         <Coordonnees />
         <ElementsCarteHorsTabulation />
 
+        {!enProjet && p.parcours?.map(s=>s.geometrie && <Polyline key={s.id} positions={positionsSection(s)} pathOptions={{color:"#0369a1",weight:5,opacity:0.7,dashArray:"6 4",interactive:false}} />)}
         {!enProjet && lignesProjets.map(({ projet, lignes }) => {
           const v = statutChantierVisuel(projet.statut);
           const choisi = p.selection?.type === "projet" && p.selection.id === projet.id;

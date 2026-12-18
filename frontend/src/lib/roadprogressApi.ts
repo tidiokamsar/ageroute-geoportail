@@ -69,9 +69,9 @@ export interface FicheProjetRp {
   sections: SectionRp[];
   activites: ActiviteRp[];
   comptages: {
-    missions: number;
-    observations: Record<string, number>;
-    mediasObservation: number;
+    missions: number | null;
+    observations: Record<string, number> | null;
+    mediasObservation: number | null;
     photosOrdresTravaux: number | null;
   };
 }
@@ -102,6 +102,8 @@ export interface SceneRp {
   vue: {
     centre: [number, number];
     zoom: number;
+    fond?: import("../components/decision/carte/fonds").CleFond;
+    filtres?: import("./roadprogressCarte").FiltresExplorer;
     dateReference?: string | null;
     couches?: Record<string, boolean | undefined>;
     selection?: { type: string; id: string } | null;

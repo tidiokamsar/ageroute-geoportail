@@ -29,3 +29,28 @@ Trois options ont été envisagées pour le passage à la V2. Un nouveau portail
 - Géoportail en production : santé HTTP 200. Les trajets Labé–Kankan (451 km), Labé–Siguiri (475 km) et Kamsar–Fria dans les deux sens répondent HTTP 200 et fournissent les références et géométries nécessaires aux fiches. Le commit cartographique `982d6e8` corrige le recouvrement de la liste des tronçons par le panneau de statistiques. Le déploiement a terminé avec 114 migrations appliquées et aucune en attente. Une fiche de Labé–Kankan a été ouverte dans Chromium sur le site public après la bascule.
 - RoadProgress local : 52 tests API de chronologie, présentations, droits médias et documents réussis. Le test PDF sur un jeu long vérifie notamment que le dernier événement est présent et que des ouvrages localisés sont reportés sur la carte.
 - Recette Chromium sur données synthétiques : trois parcours réussis à 768 × 1024, 1920 × 1080 et 3840 × 2160. Ils couvrent les fiches, la carte Leaflet, la comparaison photographique, la frise, la navigation en présentation et le téléchargement PDF à 1920 × 1080. La config `e2e/playwright.roadprogress.config.ts` lance cette recette indépendante de la production.
+
+## Rapport par lot du 18 décembre 2026
+
+La matrice initiale décrit le point de départ. Les résultats suivants la complètent. Voir également [la décision d’architecture](../architecture/ADR-ROADPROGRESS-V2.md).
+
+| Lot | Parcours à vérifier | Limites |
+|---|---|---|
+| 0 | Matrice de départ, contrat réseau et contrôle des droits de lecture | Volumes réels à mesurer sous compte habilité |
+| 1 | Activer « Inclure les RN sans chantier », choisir une RN, ouvrir une section par rang. La carte cadre la géométrie disponible | Le PK filtre les chantiers. Le référentiel RN ne fournit pas de calibration |
+| 2 | Passeport d’axe, tronçons du géoportail, fiches projet, section, ouvrage et sources | Les liens dépendent des correspondances du référentiel |
+| 3 | Rechercher un titre, une année ou un tronçon dans les archives du projet, consulter les sources datées et les pièces jointes | Vidéo et transcription absentes du contrat. Les pièces du tronçon gardent cette provenance |
+| 4 | Comparer deux photos, situer chaque position, lire les écarts GPS et de cap. Choisir une date de séparation pour comparer les volumes documentés par type | Aucune déduction d’avancement ou de géométrie ancienne |
+| 5 | Présenter la sélection nationale ou régionale, ouvrir un projet, enregistrer une scène et relire ses filtres. Cocher Film historique puis Lire la chronologie. Exporter le PDF | Diaporama interactif. Les données sont relues avec les droits courants |
+| 6 | Essayer « Quelles photos en 2026 ? ». Vérifier les effectifs, dates, pièces et le résultat vide | Recherche par mots et résumé chiffré des sources chargées, sans index interprojets ni analyse du contenu binaire |
+| 7 | Activer Atlas des réalisations, filtrer par région, période et axe, présenter la sélection | Consultation interne, publication institutionnelle distincte à définir. Les limites de la liste de projets restent affichées |
+| 8 | Tests de droits, carte, exports, navigation, écran tablette simulé, HD et 4K | Les données synthétiques ne couvrent pas la recette physique et les comptes métier réels |
+
+Mesure locale du filtre lexical avec 10 000 métadonnées synthétiques de plans réparties entre dix axes. La requête « Quels plans sur RN8 en 2026 ? » a renvoyé 1 000 éléments à chaque passage en 142,5 ms, 86,7 ms et 98,5 ms. Cette mesure exclut le réseau, le rendu et la base de données.
+
+### Preuves locales du 18 décembre
+
+- API et règles métier, 111 tests réussis dans 10 fichiers avec les sélecteurs Vitest roadprogress, documents.access, photos.access et reseau-national. Le contrôle TypeScript du serveur a réussi.
+- Interface, 36 tests réussis dans 7 fichiers avec les sélecteurs roadprogress et reseauNational. ESLint a réussi sur les pages RoadProgress et le client API modifié.
+- Playwright, trois parcours réussis via playwright.roadprogress.config.ts avec Chrome et des réponses synthétiques. La recette couvre le filtre des archives, les deux périodes, le film et les scènes. À 1920 × 1080 elle vérifie aussi le briefing, le retrait du projet en cours dans l’Atlas, une RN sans chantier, le lien tronçon et le téléchargement PDF.
+- Avant publication, la santé du serveur a répondu HTTP 200. Les routes des projets cartographiques, sections RN et documents ont renvoyé HTTP 401 sans authentification. Aucune migration ajoutée par la livraison.

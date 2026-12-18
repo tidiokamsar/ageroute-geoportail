@@ -3,15 +3,20 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ajouterScene, creerPresentation, figerPresentation, lirePresentations, type PresentationRp, type SceneRp } from "../../lib/roadprogressApi";
 import type { ProjetCarte, ReponseCarteProjet, ReponseOuvrages } from "../../lib/roadprogressCarte";
 import type { CleFond } from "../../components/decision/carte/fonds";
+import { useCarteProjet } from "../../lib/roadprogressCarteApi";
+import { filtresActivitesActifs, type FiltresExplorer } from "../../lib/roadprogressCarte";
 import { CarteExplorer, type VueCarteExplorer } from "./CarteExplorer";
 import { GalerieChronologie } from "./GalerieChronologie";
 
-export function PresentationProjet({ projet, fond, selection, projets, ouvrages, vueCarte, dateReference, filtreActivitesActif = false }: { projet: ReponseCarteProjet; fond: CleFond; selection: { type: "section" | "ouvrage"; id: string } | null; projets: ProjetCarte[]; ouvrages: ReponseOuvrages["ouvrages"]; vueCarte?: VueCarteExplorer; dateReference?: string; filtreActivitesActif?: boolean }) {
+export function PresentationProjet({ filtres, projet, fond, selection, projets, ouvrages, vueCarte, dateReference, filtreActivitesActif = false }: { filtres: FiltresExplorer; projet: ReponseCarteProjet; fond: CleFond; selection: { type: "section" | "ouvrage"; id: string } | null; projets: ProjetCarte[]; ouvrages: ReponseOuvrages["ouvrages"]; vueCarte?: VueCarteExplorer; dateReference?: string; filtreActivitesActif?: boolean }) {
   const qc = useQueryClient();
   const liste = useQuery({ queryKey: ["roadprogress", "presentations"], queryFn: lirePresentations });
   const [titre, setTitre] = useState(`Présentation · ${projet.projet.intitule}`);
   const [presentationId, setPresentationId] = useState("");
   const [sceneActive, setSceneActive] = useState<SceneRp | null>(null);
+  const contexte = sceneActive?.vue.filtres;
+  const relecture = useCarteProjet(contexte ? projet.projet.id : null, contexte ?? {});
+  const carteScene = contexte ? relecture.data : projet;
   const [message, setMessage] = useState("");
   const [mediasOuverts, setMediasOuverts] = useState(false);
   const fermerRef = useRef<HTMLButtonElement>(null);
@@ -29,7 +34,7 @@ export function PresentationProjet({ projet, fond, selection, projets, ouvrages,
         titre: projet.projet.intitule,
         ordre: (presentation.scenes?.length ?? 0) + 1,
         commentaire: "Scène enregistrée depuis Explorer.",
-        vue: { ...vue, dateReference: dateReference ? `${dateReference}T00:00:00.000Z` : null, couches: { chantiers: true, sections: true, activites: true, ouvrages: true, medias: true }, selection: selection ? { ...selection } : { type: "chantier", id: projet.projet.id } },
+        vue: { ...vue, fond, filtres, dateReference: dateReference ? `${dateReference}T00:00:00.000Z` : null, couches: { chantiers: true, sections: true, activites: true, ouvrages: true, medias: true }, selection: selection ? { ...selection } : { type: "chantier", id: projet.projet.id } },
       });
       return { presentation, scene };
     },
@@ -75,7 +80,7 @@ export function PresentationProjet({ projet, fond, selection, projets, ouvrages,
     {sceneActive && <div className="fixed inset-0 z-[2000] flex flex-col bg-white" role="dialog" aria-modal="true" aria-label={`Présentation : ${sceneActive.titre}`}>
       <header className="flex items-center justify-between gap-3 bg-navy px-4 py-3 text-white"><div><h2 className="text-lg font-semibold">{sceneActive.titre}</h2><p className="text-xs">{projet.projet.intitule} · mêmes autorisations · données source consultées en direct</p></div><div className="flex flex-wrap justify-end gap-2"><button type="button" onClick={() => setMediasOuverts((x) => !x)} className="min-h-11 rounded border border-white px-3">{mediasOuverts ? "Masquer chronologie" : "Chronologie et médias"}</button>{scenes.length > 1 && <><button type="button" disabled={indexScene <= 0} onClick={() => setSceneActive(scenes[indexScene - 1])} className="min-h-11 rounded border border-white px-3 disabled:opacity-50" aria-label="Scène précédente">←</button><span className="self-center text-sm">{indexScene + 1}/{scenes.length}</span><button type="button" disabled={indexScene < 0 || indexScene >= scenes.length - 1} onClick={() => setSceneActive(scenes[indexScene + 1])} className="min-h-11 rounded border border-white px-3 disabled:opacity-50" aria-label="Scène suivante">→</button></>}<button ref={fermerRef} type="button" onClick={() => setSceneActive(null)} className="min-h-11 rounded border border-white px-3">Quitter la présentation</button></div></header>
       <p className="px-4 py-1 text-sm text-gray-700">La géométrie affichée est celle du référentiel courant; l’archive de version ne fige pas le tracé historique.</p>
-      <div className="min-h-0 flex-1 p-2"><CarteExplorer fond={fond} projets={projets} projet={projet} ouvrages={ouvrages} filtreActivitesActif={filtreActivitesActif} selection={sceneActive.vue.selection ? { type: sceneActive.vue.selection.type === "chantier" ? "projet" : sceneActive.vue.selection.type as "section" | "ouvrage" | "projet", id: sceneActive.vue.selection.id } : null} vueInitiale={{ centre: sceneActive.vue.centre, zoom: sceneActive.vue.zoom }} onChoisirProjet={() => undefined} onChoisirSection={() => undefined} onChoisirOuvrage={() => undefined} /></div>
+      <div className="min-h-0 flex-1 p-2">{carteScene ? <CarteExplorer key={sceneActive.id} fond={sceneActive.vue.fond ?? fond} projets={projets} projet={carteScene} ouvrages={sceneActive.vue.couches?.ouvrages === false ? [] : ouvrages} filtreActivitesActif={contexte ? filtresActivitesActifs(contexte) : filtreActivitesActif} selection={sceneActive.vue.selection ? { type: sceneActive.vue.selection.type === "chantier" ? "projet" : sceneActive.vue.selection.type as "section" | "ouvrage" | "projet", id: sceneActive.vue.selection.id } : null} vueInitiale={{ centre: sceneActive.vue.centre, zoom: sceneActive.vue.zoom }} onChoisirProjet={() => undefined} onChoisirSection={() => undefined} onChoisirOuvrage={() => undefined} /> : <p role="status">{relecture.isError ? "Vue indisponible ou accès retiré." : "Chargement de la scène…"}</p>}</div>
       {mediasOuverts && <div className="max-h-[38vh] shrink-0 overflow-y-auto border-t border-gray-200 px-4 pb-4"><GalerieChronologie projetId={projet.projet.id} /></div>}
     </div>}
   </section>;

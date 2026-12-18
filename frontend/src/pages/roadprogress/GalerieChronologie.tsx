@@ -3,6 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../../lib/api";
 import { lireChronologie, type EvenementRp } from "../../lib/roadprogressApi";
 
+import { correspond, ecart } from "./archives";
+
 function dateLisible(date: string | null | undefined) {
   return date && Number.isFinite(Date.parse(date))
     ? new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(date))
@@ -99,7 +101,13 @@ export function GalerieChronologie({ projetId, onLocaliser }: { projetId: string
   const [pagePhotos, setPagePhotos] = useState(0);
   const [photoAvantId, setPhotoAvantId] = useState("");
   const [photoApresId, setPhotoApresId] = useState("");
-  const evenements = useMemo(() => q.data?.evenements ?? [], [q.data]);
+  const [question,setQuestion] = useState("");
+  const [pivot,setPivot] = useState("");
+  const [film,setFilm] = useState(false);
+  const evenements = useMemo(() => {
+    const resultats = (q.data?.evenements ?? []).filter(e=>!question.trim() || correspond(e,question));
+    return film ? resultats.filter(e=>e.date && Number.isFinite(Date.parse(e.date))).sort((a,b)=>Date.parse(a.date!)-Date.parse(b.date!)) : resultats;
+  }, [q.data,question,film]);
   const evenementsVisibles = useMemo(() => evenements.filter((e) => filtre === "TOUS" || (filtre === "TRAVAUX" && e.type === "ACTIVITE") || (filtre === "MEDIAS" && (e.type === "PHOTO" || e.type === "PHOTO_OT" || e.type === "AUDIO" || e.type === "DOCUMENT")) || (filtre === "SUIVI" && e.type !== "ACTIVITE" && e.type !== "PHOTO" && e.type !== "PHOTO_OT" && e.type !== "AUDIO" && e.type !== "DOCUMENT")), [evenements, filtre]);
   const photos = evenements.filter((e): e is Extract<EvenementRp, { type: "PHOTO" | "PHOTO_OT" }> => e.type === "PHOTO" || e.type === "PHOTO_OT");
   const photosDatees = photos.filter((p) => p.date && Number.isFinite(Date.parse(p.date)))
@@ -109,6 +117,11 @@ export function GalerieChronologie({ projetId, onLocaliser }: { projetId: string
   const comparerPhotos = debutPhotos && finPhotos && Date.parse(debutPhotos.date!) < Date.parse(finPhotos.date!);
   const photoAvant = photosDatees.find((p) => p.mediaId === photoAvantId && Date.parse(p.date!) < Date.parse(finPhotos!.date!)) ?? debutPhotos;
   const photoApres = photosDatees.find((p) => p.mediaId === photoApresId && photoAvant && Date.parse(p.date!) > Date.parse(photoAvant.date!)) ?? finPhotos;
+  const distance = photoAvant && photoApres && ecart(photoAvant,photoApres);
+  const proche = photoAvant && photosDatees.flatMap(p=>{
+    const d = ecart(photoAvant,p);
+    return d && d.angle != null && d.angle <= 30 && d.metres <= 100 && Date.parse(p.date!)>Date.parse(photoAvant.date!) ? [{p,d}] : [];
+  }).sort((a,b)=>a.d.metres-b.d.metres)[0];
   const nombrePages = Math.max(1, Math.ceil(photos.length / PHOTOS_PAR_PAGE));
   const page = Math.min(pagePhotos, nombrePages - 1);
   const photosVisibles = photos.slice(page * PHOTOS_PAR_PAGE, (page + 1) * PHOTOS_PAR_PAGE);
@@ -119,15 +132,36 @@ export function GalerieChronologie({ projetId, onLocaliser }: { projetId: string
   const finFrise = dates.reduce((a, b) => Math.max(a, b), dates.length ? -Infinity : 0);
   const reperesDates = evenementsVisibles.flatMap((e, index) => e.date && Number.isFinite(Date.parse(e.date)) ? [{ e, index }] : []);
   const pointsFrise = reperesDates.slice(0, 200);
-  useEffect(() => { setPosition(0); setLecture(false); }, [projetId, filtre, debut, fin]);
-  useEffect(() => { setPagePhotos(0); setPhotoAvantId(""); setPhotoApresId(""); }, [projetId, debut, fin]);
-  useEffect(() => { if (!lecture || evenementsVisibles.length < 2) return; const timer = window.setInterval(() => setPosition((p) => (p + 1) % evenementsVisibles.length), 1800); return () => window.clearInterval(timer); }, [lecture, evenementsVisibles.length]);
+  useEffect(() => { setPosition(0); setLecture(false); }, [projetId, filtre, debut, fin, question, film]);
+  useEffect(() => { setPagePhotos(0); setPhotoAvantId(""); setPhotoApresId(""); }, [projetId, debut, fin, question, film]);
+  useEffect(() => { if (!lecture || evenementsVisibles.length < 2) return; const timer = window.setInterval(() => setPosition((p) => (p + 1) % evenementsVisibles.length), film ? 5000 : 1800); return () => window.clearInterval(timer); }, [lecture, evenementsVisibles.length, film]);
   const courant = evenementsVisibles[position];
   return <section aria-labelledby="rp-medias-titre" className="mt-4 border-t border-gray-200 pt-3">
     <h2 id="rp-medias-titre" className="text-base font-semibold text-navy">Médias et chronologie documentée</h2>
     {q.isLoading && <p role="status" className="text-sm">Chargement des médias et événements…</p>}
     {q.isError && <p role="alert" className="text-sm text-red-700">{q.error instanceof Error ? q.error.message : "La chronologie est momentanément indisponible."}</p>}
     {q.data && <>
+      <label className="block text-sm">Rechercher dans les archives du projet
+        <input type="search" value={question} onChange={e=>setQuestion(e.target.value)} className="block min-h-11 w-full rounded border px-2" placeholder="Quelles photos en 2026 ?" />
+      </label>
+      <details className="my-2 rounded border p-2 text-xs">
+        <summary>Comparer deux périodes documentaires</summary>
+        <label>Début de la seconde période (UTC)
+          <input className="block min-h-11 rounded border px-2" type="date" value={pivot} min={debut} max={fin} onChange={e=>setPivot(e.target.value)} />
+        </label>
+        {pivot && ((debut && pivot<=debut) || (fin && pivot>fin) ? <p>Choisissez une date dans la période après le début.</p> :
+          <table className="w-full text-left"><caption>Événements datés de la sélection par source</caption>
+            <thead><tr><th>Source</th><th>Avant</th><th>À partir du {dateLisible(pivot)}</th></tr></thead>
+            <tbody>{[...new Set(reperesDates.map(({e})=>e.type))].map(type=>{
+              const groupe = reperesDates.filter(({e})=>e.type===type);
+              const avant = groupe.filter(({e})=>Date.parse(e.date!)<Date.parse(pivot)).length;
+              return <tr key={type}><th>{type.replaceAll("_"," ")}</th><td>{avant || "Aucun"}</td><td>{groupe.length-avant || "Aucun"}</td></tr>;
+            })}</tbody>
+          </table>)}
+      </details>
+      <label className="block py-2 text-sm"><input type="checkbox" checked={film} onChange={e=>setFilm(e.target.checked)} /> Film historique · événements datés uniquement</label>
+      {film && courant && (courant.type==="PHOTO" || courant.type==="PHOTO_OT") && <Photo key={courant.mediaId} evenement={courant} />}
+      <p role="status" className="text-xs">{evenementsVisibles.length ? `${evenementsVisibles.length} résultat(s) · ${dates.length ? dateLisible(new Date(debutFrise).toISOString())+" au "+dateLisible(new Date(finFrise).toISOString()) : "sans date"} · ${evenementsVisibles.length-dates.length} sans date` : "Aucun événement accessible pour cette recherche."}</p>
       <p className="mt-1 text-xs text-gray-700">{photos.length} photo(s), {audios.length} note(s) audio et {documents.length} document(s) de tronçons liés visibles selon vos droits. Les périodes sans événement restent vides; les médias ne mesurent pas l’avancement.</p>
       <div className="mt-2 grid gap-2 sm:grid-cols-3">
         <label className="text-xs">Chronologie — du<input type="date" value={debut} onChange={(e) => setDebut(e.target.value)} className="mt-1 block min-h-10 w-full rounded border border-gray-300 px-2" /></label>
@@ -159,6 +193,10 @@ export function GalerieChronologie({ projetId, onLocaliser }: { projetId: string
         {comparerPhotos && photoAvant && photoApres && <div className="mt-3 rounded border border-gray-200 p-2">
           <h3 className="text-sm font-semibold">Comparer deux prises de vue</h3>
           <p className="text-xs text-gray-700">Les dates, positions et précisions sont celles des sources. Les photos peuvent avoir des points de vue différents.</p>
+          {distance && <div className="text-xs">Écart GPS estimé {distance.metres} m · {distance.angle == null ? "orientation inconnue" : `écart de cap ${distance.angle}°`}
+            {onLocaliser && <div><button type="button" className="p-2 underline" onClick={()=>onLocaliser(photoAvant)}>Situer avant</button><button type="button" className="p-2 underline" onClick={()=>onLocaliser(photoApres)}>Situer après</button></div>}
+          </div>}
+          {proche && proche.p.mediaId!==photoApres.mediaId && <button type="button" className="p-2 underline" onClick={()=>setPhotoApresId(proche.p.mediaId)}>Comparer la prise proche ({proche.d.metres} m, {proche.d.angle}°)</button>}
           {photosDatees.length > 2 && <div className="mt-2 grid gap-2 sm:grid-cols-2">
             <label className="text-xs">Photo antérieure
               <select value={photoAvant.mediaId} onChange={(e) => setPhotoAvantId(e.target.value)} className="block min-h-10 w-full rounded border border-gray-300 px-1">

@@ -442,6 +442,13 @@ describe("POST /activites/:id/decision", () => {
   });
 });
 
+it("masque les volumes des modules retirés sur la fiche projet", async () => {
+  h.modulesAutorises = new Set(["chantiers"]);
+  const r = await request(app).get(`/api/v2/roadprogress/projets/${CH}`);
+  expect(r.status).toBe(200);
+  expect(r.body.comptages).toEqual({missions:null, observations:null, mediasObservation:null, photosOrdresTravaux:null});
+});
+
 describe("GET /projets/:id/chronologie", () => {
   it("applique même une borne finale seule, garde le compte des dates absentes et filtre les transitions OT", async () => {
     const { prisma } = await import("../lib/prisma");

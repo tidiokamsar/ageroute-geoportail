@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { FONDS, FOND_PAR_DEFAUT, type CleFond } from "../../components/decision/carte/fonds";
 import {
@@ -12,6 +12,9 @@ import { PanneauFiltres } from "./PanneauFiltres";
 import { GalerieChronologie } from "./GalerieChronologie";
 import { PresentationProjet } from "./PresentationProjet";
 import { ExportProjet } from "./ExportProjet";
+
+import { useQuery } from "@tanstack/react-query";
+import { lireSections, MENTION_NON_VERIFIE } from "../../lib/reseauNational";
 
 function axeInventaire(reference: string | null) {
   const match = reference?.trim().match(/^RN\s*(\d+)(?=$|\s|#)/i);
@@ -68,9 +71,17 @@ export function ExplorerPage() {
   const pkTexte = params.get("pk") ?? "";
   const pk = /^\d+(?:[.,]\d+)?$/.test(pkTexte.trim()) ? Number(pkTexte.replace(",", ".")) : null;
   const terme = normaliserRecherche(recherche);
-  const axes = [...new Set(projets.map((x) => axeInventaire(x.referenceReseauNational)).filter((a): a is string => a !== null))]
+  const briefing = useRef<HTMLDialogElement>(null);
+  const [presenter,setPresenter] = useState(false);
+  const [reseau, setReseau] = useState(false);
+  const catalogueRN = useQuery({queryKey:["rp","axes"], queryFn:()=>lireSections({}, false), enabled:reseau, retry:false});
+  const sectionsRN = useQuery({queryKey:["rp","axe",axe], queryFn:()=>lireSections({route:axe}), enabled:reseau && /^RN[0-9]{1,3}$/.test(axe), retry:false});
+  const parcours = reseau && axe ? [...(sectionsRN.data ?? [])].sort((a,b)=>a.rang-b.rang) : [];
+  const axes = [...new Set([...(reseau ? catalogueRN.data ?? [] : []).map(s=>s.route), ...projets.map((x) => axeInventaire(x.referenceReseauNational)).filter((a): a is string => a !== null)])]
     .sort((a, b) => Number(a.slice(2)) - Number(b.slice(2)));
+  const atlas = params.get("atlas")==="1";
   const visibles = projets.filter((x) => {
+    if (atlas && (x.statut!=="TERMINE" || !x.etatsActivites.VALIDE)) return false;
     if (terme && !normaliserRecherche(`${x.intitule} ${x.referenceReseauNational ?? ""}`).includes(terme)) return false;
     if (axe && axeInventaire(x.referenceReseauNational) !== axe) return false;
     if (!axe || pk === null) return true;
@@ -110,13 +121,28 @@ export function ExplorerPage() {
               {(Object.keys(FONDS) as CleFond[]).map((k) => <option key={k} value={k}>{FONDS[k].label}</option>)}
             </select>
           </div>
+          {!projetId && carte.data && <>
+            <button type="button" className="min-h-11 rounded bg-navy px-3 text-white" onClick={()=>{briefing.current?.showModal();setPresenter(true);}}>Présenter la sélection</button>
+            <dialog ref={briefing} aria-label="Briefing géographique" onClose={()=>setPresenter(false)} className="fixed inset-0 m-0 h-full max-h-full w-full max-w-full p-0">
+              {presenter && <div className="flex h-full flex-col">
+                <header className="flex items-center justify-between bg-navy p-3 text-white">
+                  <h2>{atlas ? "Atlas des réalisations" : "Évolution des travaux"} · {filtres.regionId ? visibles[0]?.region ?? "Sélection régionale" : "Guinée"} {axe} · {visibles.length} chantier(s) dont {visibles.filter(x=>!x.geometrie).length} sans tracé {carte.data.tronque && " · liste tronquée"}</h2>
+                  <button type="button" className="min-h-11 rounded border px-3" onClick={()=>briefing.current?.close()}>Quitter le briefing</button>
+                </header>
+                <div className="min-h-0 flex-1">
+                  <CarteExplorer fond={fond} projets={visibles} parcours={parcours} projet={null} ouvrages={[]} filtreActivitesActif={filtresActivitesActifs(filtres)} selection={null}
+                    onChoisirProjet={id=>{briefing.current?.close();choisirProjet(id);}} onChoisirSection={()=>undefined} onChoisirOuvrage={()=>undefined} />
+                </div>
+              </div>}
+            </dialog>
+          </>}
           <LegendeExplorer modeProjet={projetId !== null} />
         </aside>
 
         <section aria-label="Carte" className="h-[min(78vh,760px)] min-h-[420px]">
           <CarteExplorer
             fond={fond}
-            projets={visibles}
+            projets={visibles} parcours={parcours}
             projet={projetId ? projet.data ?? null : null}
             ouvrages={ouvrages.data?.ouvrages ?? []}
             filtreActivitesActif={filtresActivitesActifs(filtres)}
@@ -146,6 +172,10 @@ export function ExplorerPage() {
                     {carte.data.total} chantier(s) dans votre périmètre avec ces filtres{carte.data.tronque ? `, ${carte.data.projets.length} affichés (liste tronquée)` : ""} ;
                     {" "}{carte.data.nonLocalises} non localisé(s), listé(s) sans être placé(s) sur la carte.
                   </p>
+                  <label className="block py-2"><input type="checkbox" checked={atlas} onChange={e=>maj(p=>{if(e.target.checked)p.set("atlas","1");else p.delete("atlas");})} /> Atlas des réalisations</label>
+                  {atlas && <p className="text-xs">Chantiers terminés avec activité validée dans la sélection. Consultation interne uniquement.</p>}
+                  <label className="block py-2"><input type="checkbox" checked={reseau} onChange={e=>setReseau(e.target.checked)} /> Inclure les RN sans chantier</label>
+                  {reseau && (catalogueRN.isError || sectionsRN.isError) && <p role="alert">Réseau national indisponible ou accès refusé.</p>}
                   <label htmlFor="rp-recherche" className="mt-2 block font-medium text-gray-900">Rechercher un chantier</label>
                   <input id="rp-recherche" type="search" value={recherche} onChange={(e) => setRecherche(e.target.value)} placeholder="Intitulé ou référence (RN1#2)" className="mt-1 min-h-11 w-full rounded border border-gray-300 px-2" />
                   <div className="my-2 grid grid-cols-2 gap-2">
@@ -162,6 +192,16 @@ export function ExplorerPage() {
                   </div>
                   {axe && <p className="mb-1 text-xs text-gray-700">Le filtre PK utilise les bornes déclarées des chantiers de l’axe.</p>}
                   {axe && pkTexte.trim() && pk === null && <p role="status" className="text-xs text-amber-900">Saisissez un PK en kilomètres, par exemple 12,4.</p>}
+                    {axe && <details open className="rounded border p-2 text-xs">
+                      <summary>Passeport {axe} · {visibles.length} chantier(s)</summary>
+                      <p>PK déclarés par chantier. Aucun point interpolé.</p>
+                      {reseau && <p>Tracé bleu de référence hors filtre PK · {MENTION_NON_VERIFIE}</p>}
+                      {parcours.map(s=><details key={s.id} className="py-1">
+                        <summary>{s.rang} · {s.origine ?? "?"} → {s.extremite ?? "?"}</summary>
+                        <p>{s.situation.replaceAll("_"," ")} · {s.source} · {s.dateReference} · {s.correspondance}{!s.geometrie && " · tracé absent"}</p>
+                        {s.tronconIds.map((id,i)=><a key={id} className="mr-2 underline" href={`/geoportail?select=troncon&id=${encodeURIComponent(id)}`}>Tronçon {i+1}</a>)}
+                      </details>)}
+                    </details>}
                   {visibles.length === 0 ? <p className="mt-2 text-gray-700">Aucun chantier avec ces critères.</p> : (
                     <ul className="mt-2 divide-y divide-gray-100 rounded border border-gray-200" aria-label="Chantiers">
                       {visibles.map((x) => (
@@ -211,8 +251,8 @@ export function ExplorerPage() {
               projet.data.sections.reduce((r, s) => { for (const k of Object.keys(r) as (keyof typeof r)[]) r[k] += s.etats[k]; return r; }, { A_VALIDER: 0, VALIDE: 0, A_CORRIGER: 0, REJETE: 0 }),
             )}`}</p>
           )}
-          {projetId && projet.data && !sectionId && !ouvrage && <GalerieChronologie projetId={projetId} onLocaliser={localiserEvenement} />}
-          {projetId && projet.data && <PresentationProjet key={projetId} projet={projet.data} fond={fond} projets={carte.data?.projets ?? []} ouvrages={ouvrages.data?.ouvrages ?? []} vueCarte={vueCarte} dateReference={filtres.au ?? filtres.du} filtreActivitesActif={filtresActivitesActifs(filtres)} selection={selection && (selection.type === "section" || selection.type === "ouvrage") ? selection : null} />}
+          {projetId && projet.data && !sectionId && !ouvrage && <GalerieChronologie key={`archives-${projetId}`} projetId={projetId} onLocaliser={localiserEvenement} />}
+          {projetId && projet.data && <PresentationProjet filtres={filtres} key={projetId} projet={projet.data} fond={fond} projets={carte.data?.projets ?? []} ouvrages={ouvrages.data?.ouvrages ?? []} vueCarte={vueCarte} dateReference={filtres.au ?? filtres.du} filtreActivitesActif={filtresActivitesActifs(filtres)} selection={selection && (selection.type === "section" || selection.type === "ouvrage") ? selection : null} />}
           {projetId && projet.data && !sectionId && !ouvrage && <ExportProjet projet={projet.data} ouvrages={ouvrages.data?.ouvrages ?? []} />}
         </aside>
       </div>
