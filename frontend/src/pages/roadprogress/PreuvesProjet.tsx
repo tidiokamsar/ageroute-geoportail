@@ -19,10 +19,11 @@ import { lirePreuvesProjet, type FiltresPreuves, type PreuveRp } from "../../lib
  * LES « NON DISPONIBLES » SONT DITS, PAS COMBLÉS
  *
  * Vidéo : aucune source dans les modules (la raison est servie par l'API). Vignettes :
- * aucun dérivé n'existe, les originaux sont chargés, paginés et à la demande. Liens
- * « proposés » : la table n'existe pas, tout lien servi est confirmé ; une galerie par
- * section ou par activité n'existe pas non plus (aucun lien média-section ou
- * média-activité en base) : l'écran le dit au lieu d'en fabriquer une par proximité.
+ * dérivation légère tentée avant l'original, les deux par la chaîne de droits, le
+ * mécanisme est servi par l'API. Liens « proposés » : la table n'existe pas, tout lien
+ * servi est confirmé ; une galerie par section ou par activité n'existe pas non plus
+ * (aucun lien média-section ou média-activité en base) : l'écran le dit au lieu d'en
+ * fabriquer une par proximité.
  */
 
 const NON_RENSEIGNE = "Non renseigné";
@@ -91,8 +92,10 @@ const STATUTS_FILTRE: { groupe: string; valeurs: { cle: string; libelle: string 
 
 const PREUVES_PAR_PAGE = 12;
 
-/** Un aperçu servi par la chaîne authentifiée : blob local révoqué à la fermeture, JAMAIS d'URL en dur. */
-function ApercuPreuve({ fichier, alt }: { fichier: string; alt: string }) {
+/** Un aperçu servi par la chaîne authentifiée : blob local révoqué à la fermeture, JAMAIS d'URL en dur.
+ * Vignette d'abord (dérivation légère du même module), original ensuite si la dérivation manque :
+ * les deux chemins passent par les routes du serveur qui refont les droits. */
+function ApercuPreuve({ fichier, alt, vignettesDisponibles }: { fichier: string; alt: string; vignettesDisponibles: boolean }) {
   const [url, setUrl] = useState<string | null>(null);
   const [erreur, setErreur] = useState(false);
   useEffect(() => {
@@ -100,15 +103,19 @@ function ApercuPreuve({ fichier, alt }: { fichier: string; alt: string }) {
     let actif = true;
     let blobUrl: string | null = null;
     setErreur(false);
-    api.get(`/photos/${encodeURIComponent(fichier)}`, { responseType: "blob", signal: controle.signal })
-      .then(({ data }) => {
+    setUrl(null);
+    const charger = (chemin: string): Promise<void> =>
+      api.get(chemin, { responseType: "blob", signal: controle.signal }).then(({ data }) => {
         if (!actif) return;
         blobUrl = URL.createObjectURL(data as Blob);
         setUrl(blobUrl);
-      })
-      .catch(() => { if (actif) setErreur(true); });
+      });
+    const tache = vignettesDisponibles
+      ? charger(`/photos/vignettes/${encodeURIComponent(fichier)}`).catch(() => charger(`/photos/${encodeURIComponent(fichier)}`))
+      : charger(`/photos/${encodeURIComponent(fichier)}`);
+    tache.catch(() => { if (actif) setErreur(true); });
     return () => { actif = false; controle.abort(); if (blobUrl) URL.revokeObjectURL(blobUrl); setUrl(null); };
-  }, [fichier]);
+  }, [fichier, vignettesDisponibles]);
   if (erreur) return <div className="flex aspect-video items-center justify-center bg-gray-100 text-sm text-gray-700">Aperçu indisponible ou accès retiré.</div>;
   return url ? <img src={url} alt={alt} className="aspect-video w-full rounded object-cover" loading="lazy" /> : <div className="flex aspect-video items-center justify-center bg-gray-100 text-sm text-gray-700">Chargement de l'aperçu protégé…</div>;
 }
@@ -193,17 +200,15 @@ function MetadonneesPreuve({ preuve }: { preuve: PreuveRp }) {
       <dd>{preuve.auteur ?? NON_RENSEIGNE}{preuve.source === "ORDRE_TRAVAUX" && " (le module source n'expose pas l'auteur des photos d'ordres de travaux)"}</dd>
       <dt className="text-gray-700">Rattachement</dt>
       <dd>Lien confirmé -- {preuve.rattachement.detail} ({LIBELLES_SOURCE[preuve.source]})</dd>
-      <dt className="text-gray-700">État d'ouverture</dt>
-      <dd>{preuve.vignette ? "dérivé de vignette référencé par la source" : "aucun dérivé de vignette référencé par la source"}</dd>
     </dl>
   );
 }
 
-function CartePreuve({ preuve }: { preuve: PreuveRp }) {
+function CartePreuve({ preuve, vignettesDisponibles }: { preuve: PreuveRp; vignettesDisponibles: boolean }) {
   const estImage = preuve.type === "PHOTO" || preuve.type === "PHOTO_OT" || preuve.type === "DEFAUT" || preuve.type === "OUVRAGE";
   return (
     <figure className="min-w-0 rounded border border-gray-200 p-2">
-      {estImage && <ApercuPreuve fichier={preuve.fichier} alt={`${LIBELLES_TYPE[preuve.type]}, ${dateLisible(preuve.temps.captureLe)}`} />}
+      {estImage && <ApercuPreuve fichier={preuve.fichier} alt={`${LIBELLES_TYPE[preuve.type]}, ${dateLisible(preuve.temps.captureLe)}`} vignettesDisponibles={vignettesDisponibles} />}
       {preuve.type === "AUDIO" && <div><LectureAudio preuve={preuve} /><p className="mt-1 text-xs text-gray-700">La source ne fournit pas de transcription de cette note vocale.</p></div>}
       {preuve.type === "PIECE" && <TelechargerPiece preuve={preuve} />}
       <figcaption className="mt-2 text-xs text-gray-800">
@@ -307,7 +312,7 @@ export function PreuvesProjet({ projetId, ouvrages }: { projetId: string; ouvrag
         {visibles.length === 0
           ? <p className="mt-2 text-sm text-gray-700">Aucun média accessible avec ces filtres.</p>
           : <>
-            <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">{visibles.map((preuve) => <CartePreuve key={preuve.id} preuve={preuve} />)}</div>
+            <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">{visibles.map((preuve) => <CartePreuve key={preuve.id} preuve={preuve} vignettesDisponibles={c.capacites.vignettes.disponible} />)}</div>
             {nombrePages > 1 && (
               <nav aria-label="Pages de l'index des preuves" className="mt-2 flex items-center gap-2 text-xs">
                 <button type="button" className="min-h-10 rounded border px-2" disabled={pageCourante === 0} onClick={() => setPage(pageCourante - 1)}>Preuves précédentes</button>
@@ -321,7 +326,8 @@ export function PreuvesProjet({ projetId, ouvrages }: { projetId: string; ouvrag
           <summary className="cursor-pointer">Capacités non disponibles et règles de rattachement</summary>
           <ul className="mt-1 list-disc space-y-1 pl-4">
             <li>Lecture vidéo : {c.capacites.video.raison}</li>
-            <li>Vignettes : {c.capacites.vignettes.raison} Aperçus ici : originaux paginés, chargés par la même chaîne de droits.</li>
+            <li>Vignettes : {c.capacites.vignettes.raison} Les aperçus de cet index tentent la vignette puis retombent sur
+              l'original, tous deux paginés et chargés par la même chaîne de droits.</li>
             <li>Liens « proposés » : {c.capacites.liensProposes.raison}</li>
             <li>Galerie par section et par activité : non disponible -- aucun lien média-section ni média-activité n'existe en base ;
               les médias d'ouvrages se filtrent par leur clé métier ci-dessus. Une association par proximité ne serait qu'indicative,

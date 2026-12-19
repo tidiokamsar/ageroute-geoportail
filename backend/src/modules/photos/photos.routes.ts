@@ -11,6 +11,7 @@ import { EXTENSIONS_AUDIO } from "../../middleware/upload-audio.middleware";
 import { perimetreDe } from "../../territoire/territoire.service";
 import { verifierTerritoire } from "../../territoire/territoire.noyau";
 import { filtreRegionObservation } from "../../territoire/territoire.lecture";
+import { cheminVignetteDe, estImageTeleversee, genererVignette, typeMimeVignette } from "./vignettes.service";
 
 /** Lot G2 : une note vocale est servie avec SON type audio, fixe par le serveur a l'ecriture, pas deduit au hasard d'une table. */
 const TYPE_PAR_EXTENSION_AUDIO: Readonly<Record<string, string>> = Object.fromEntries(Object.entries(EXTENSIONS_AUDIO).map(([type, ext]) => [ext, type]));
@@ -87,6 +88,35 @@ export async function moduleProprietaire(
   ) return "inspections";
   return null;
 }
+
+/**
+ * GET /api/photos/vignettes/:fichier -- dérivation de vignette (Lot 3 IQ).
+ *
+ * LA MÊME CHAÎNE DE DROITS QUE L'ORIGINAL, LITTÉRALEMENT : `moduleProprietaire` est
+ * rappelée sur le nom de l'ORIGINAL (la vignette porte son nom, dans un dossier distinct),
+ * puis le module est exigé comme pour l'original. Aucune URL publique, aucun dossier
+ * statique, même `Cache-Control: private, no-store`. La première demande d'une vignette
+ * manquante la génère une fois ; l'original n'est jamais modifié et reste la référence.
+ */
+photosRouter.get("/vignettes/:filename", async (req, res, next) => {
+  try {
+    if (!req.user) throw new ApiError(401, "Authentification requise");
+    const fichier = req.params.filename;
+    if (!estImageTeleversee(fichier)) throw new ApiError(404, "Vignette introuvable");
+    const module = await moduleProprietaire(fichier, req.user);
+    if (!module) throw new ApiError(404, "Vignette introuvable");
+    const modules = await modulesAutorisesDe(req.user);
+    if (!moduleAutorise(modules, module)) throw new ApiError(404, "Vignette introuvable");
+    const cible = cheminVignetteDe(fichier);
+    if (!existsSync(cible)) {
+      const ok = await genererVignette(fichier);
+      if (!ok) throw new ApiError(404, "Vignette introuvable");
+    }
+    res.setHeader("Cache-Control", "private, no-store");
+    res.type(typeMimeVignette(fichier));
+    res.sendFile(cible);
+  } catch (err) { next(err); }
+});
 
 photosRouter.get("/:filename", async (req, res, next) => {
   try {

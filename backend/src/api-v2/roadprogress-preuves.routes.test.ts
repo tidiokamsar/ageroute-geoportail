@@ -462,11 +462,13 @@ describe("Sections en vigueur et plafonds", () => {
 });
 
 describe("Capacités du lot servies avec leur raison", () => {
-  it("vidéo, vignettes et liens proposés : indisponibles, chacune avec sa raison lisible", async () => {
+  it("vidéo et liens proposés indisponibles avec leur raison ; vignettes annoncées avec leur mécanisme", async () => {
     const r = await request(app).get("/api/v2/roadprogress/projets/c1/medias");
     expect(r.body.capacites.video.disponible).toBe(false);
     expect(r.body.capacites.video.raison).toMatch(/Aucune source vidéo/);
-    expect(r.body.capacites.vignettes.disponible).toBe(false);
+    expect(r.body.capacites.vignettes.disponible).toBe(true);
+    expect(r.body.capacites.vignettes.raison).toMatch(/vignettes/);
+    expect(r.body.capacites.vignettes.raison).toMatch(/regenerer-vignettes/);
     expect(r.body.capacites.liensProposes.disponible).toBe(false);
     expect(r.body.capacites.liensProposes.raison).toMatch(/proposés/);
   });

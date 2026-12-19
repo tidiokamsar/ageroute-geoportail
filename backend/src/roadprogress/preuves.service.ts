@@ -5,6 +5,7 @@ import { moduleAutorise, modulesAutorisesDe } from "../lib/access";
 import { filtreRegion, regionsVisibles } from "../territoire/territoire.lecture";
 import { perimetreObservations } from "../api-v2/observations.routes";
 import { perimetreDefauts } from "../api-v2/defauts.routes";
+import { planifierVignettes } from "../modules/photos/vignettes.service";
 
 /**
  * INDEX DES PREUVES (Lot 3 IQ, cahier v1.1 §8) -- une seule lecture qui recompose les médias
@@ -66,9 +67,9 @@ const SOURCE_POSITION_OT =
 export function capacitesPreuves() {
   return {
     vignettes: {
-      disponible: false,
+      disponible: true,
       raison:
-        "Aucune vignette n'est générée par le dépôt : la colonne cheminVignette des sources n'est jamais peuplée et aucun traitement d'image n'existe côté serveur ; la galerie charge les originaux par leur chaîne de droits.",
+        "Vignettes 480 px dérivées des originaux dans uploads/photos/vignettes (même nom, dossier distinct, original jamais modifié), générées en arrière-plan par l'index, à la première demande et par le script scripts/regenerer-vignettes.ts ; servies par GET /api/photos/vignettes/:fichier, qui refait la chaîne de droits de l'original.",
     },
     video: {
       disponible: false,
@@ -427,6 +428,16 @@ export async function lirePreuvesProjet(
     const db = b.temps.deposeLe?.getTime() ?? -1;
     return db - da || a.id.localeCompare(b.id);
   });
+
+  // GÉNÉRATION EN ARRIÈRE-PLAN (§8.1) : les originaux image listés sont confiés à la file
+  // des vignettes. Aucune attente, aucune exception remontée : la consultation ne paie
+  // jamais la dérivation, la vignette existe pour la consultation suivante ou la première
+  // demande d'aperçu. L'original reste la référence ; la dérivation est recalculable.
+  planifierVignettes(
+    medias
+      .filter((m) => m.type !== "AUDIO" && m.type !== "PIECE")
+      .map((m) => m.fichier),
+  );
 
   return {
     medias,

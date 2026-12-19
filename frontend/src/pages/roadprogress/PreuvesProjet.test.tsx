@@ -51,7 +51,7 @@ const reponse = (medias: PreuveRp[]): ReponsePreuvesRp => ({
   tronque: { observations: false, defauts: false, ordresTravaux: false, documents: false, ouvrages: false },
   modules: { inspections: true, "ordres-travaux": true, documents: true, ouvrages: true },
   capacites: {
-    vignettes: { disponible: false, raison: "Aucune vignette n'est générée par le dépôt." },
+    vignettes: { disponible: true, raison: "Vignettes 480 px dérivées des originaux dans uploads/photos/vignettes." },
     video: { disponible: false, raison: "Aucune source vidéo n'existe dans les modules." },
     liensProposes: { disponible: false, raison: "La table des liens « proposés » n'existe pas dans le dépôt." },
   },
@@ -132,7 +132,7 @@ describe("index des preuves d'un projet", () => {
     await waitFor(() => expect(lire).toHaveBeenLastCalledWith("c1", {}));
   });
 
-  it("pagine l'index et borne le chargement des aperçus", async () => {
+  it("pagine l'index, tente la vignette puis retombe sur l'original, les deux par la chaîne authentifiée", async () => {
     lire.mockResolvedValue(reponse(Array.from({ length: 14 }, (_, i) => ({ ...photo, id: `m${i}`, fichier: `p${i}.jpg` }))));
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -140,9 +140,16 @@ describe("index des preuves d'un projet", () => {
       </QueryClientProvider>,
     );
     await screen.findByText(/14 média\(s\) accessible\(s\)/);
-    expect(get).toHaveBeenCalledTimes(12); // chaque aperçu passe par la chaîne authentifiée, 12 par page
+    const appelsVignettes = () => get.mock.calls.filter(([u]) => String(u).includes("/photos/vignettes/")).length;
+    const appelsOriginaux = () => get.mock.calls.filter(([u]) => String(u).includes("/photos/vignettes/") === false && String(u).startsWith("/photos/")).length;
+    expect(appelsVignettes()).toBe(12); // 12 aperçus par page, chaque aperçu tente la dérivation d'abord
+    expect(appelsOriginaux()).toBe(12); // la fixture refuse tout : chaque aperçu retombe sur l'original
+    expect(get).toHaveBeenCalledWith("/photos/vignettes/p0.jpg", expect.objectContaining({ responseType: "blob" }));
+    expect(get).toHaveBeenCalledWith("/photos/p0.jpg", expect.objectContaining({ responseType: "blob" }));
     fireEvent.click(screen.getByRole("button", { name: "Preuves suivantes" }));
     expect(screen.getByText("Page 2 sur 2")).toBeVisible();
-    expect(get).toHaveBeenCalledTimes(14);
+    expect(appelsVignettes()).toBe(14);
+    // Le repli de chaque aperçu suit le refus de sa vignette : on attend les deux dernières.
+    await waitFor(() => expect(appelsOriginaux()).toBe(14));
   });
 });

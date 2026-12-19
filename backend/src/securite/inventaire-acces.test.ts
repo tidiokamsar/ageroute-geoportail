@@ -230,7 +230,7 @@ const SANS_MODULE: Exception[] = [
   // L'ancienne entree GET /api/documents (D-C1-3, « decision en attente ») a ete tranchee par la livraison du
   // 18/12/2026 : la consultation et le telechargement portent desormais requireModuleAccess("documents"), comme la
   // gestion. L'exception est retiree, la decision est dans le code.
-  { motif: /^GET \/api\/photos\/:filename$/, raison: "module du proprietaire du fichier, controle dans le handler, 404 uniforme" },  { motif: /^\w+ \/api\/v2\/imports(\/|$)/, raison: "reserve ADMIN et GESTIONNAIRE (role) ; pas de module d'import dans lib/modules.ts" },
+  { motif: /^GET \/api\/photos(\/vignettes)?\/:filename$/, raison: "module du proprietaire du fichier, controle dans le handler, 404 uniforme ; la route vignettes (Lot 3 IQ) refait EXACTEMENT la meme chaine (moduleProprietaire rappelee sur le nom de l'original, puis module exigé) -- module non resolu, module interdit, note vocale et derivation impossible recevant le meme 404" },  { motif: /^\w+ \/api\/v2\/imports(\/|$)/, raison: "reserve ADMIN et GESTIONNAIRE (role) ; pas de module d'import dans lib/modules.ts" },
   { motif: /^\w+ \/api\/v2\/exploitation\//, raison: "D-C1-4 : exploitation (main courante, patrouilles, veille, info route) sans cle de module ; ecriture ouverte a tout compte par decision documentee, lecture a tout compte connecte" },
   { motif: /^POST \/api\/v2\/export\/selection$/, raison: "module de la table demandee, controle dans le handler (liste blanche des tables)" },
   { motif: /^GET \/api\/v2\/fiche-360\/troncons\/:id\/portions$/, raison: "portee territoriale (garde `requireTerritoire`) ; les portions sont un volet du referentiel de troncon" },

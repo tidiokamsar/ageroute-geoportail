@@ -54,6 +54,7 @@
     "otplib": "^13.4.1",
     "pg": "^8.13.0",
     "prisma": "^5.20.0",
+    "sharp": "0.35.6",
     "swagger-jsdoc": "^6.2.8",
     "swagger-ui-express": "^5.0.1",
     "tsx": "^4.19.1",
