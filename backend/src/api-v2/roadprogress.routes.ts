@@ -15,6 +15,7 @@ import { verdictDelegation } from "../governance/delegation.service";
 import { autoriteDeValidation, marqueAutoValidationAdmin } from "../governance/super-admin";
 import { validationPermise, EXPLICATIONS as EXPLICATIONS_VALIDATION } from "../governance/validation";
 import { activiteDocumentable, EXPLICATIONS as EXPLICATIONS_ACTIVITE } from "../roadprogress/activites.regles";
+import { lirePreuvesProjet, STATUTS_PREUVES, TYPES_PREUVES } from "../roadprogress/preuves.service";
 import {
   EXPLICATIONS as EXPLICATIONS_PRESENTATION,
   peutCreerPresentation,
@@ -576,6 +577,73 @@ roadprogressV2Router.get("/projets/:id/chronologie", requireAuth, async (req, re
       note:
         "Les événements portent leur date métier (constat, capture, transition). Les périodes sans événement restent vides : aucune progression n'est interpolée entre deux observations.",
     });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /api/v2/roadprogress/projets/{id}/medias:
+ *   get:
+ *     summary: Index des preuves d'un projet (Lot 3 IQ, cahier §8)
+ *     description: >
+ *       Une seule lecture qui recompose photos et notes d'observations, photos de défauts,
+ *       photos d'ordres de travaux, pièces de tronçons liés et photos d'ouvrages, avec leurs
+ *       métadonnées (identité, temps séparés capture/dépôt/validation, position déclarée,
+ *       auteur tel que le module source l'expose, rattachement confirmé). Le fichier ne passe
+ *       JAMAIS par ici : GET /api/photos/:fichier et GET /api/documents/:id/download refont
+ *       leurs gardes à chaque demande. Aucun champ financier, aucune association par proximité.
+ *     tags: [Roadprogress v2]
+ */
+roadprogressV2Router.get("/projets/:id/medias", requireAuth, async (req, res, next) => {
+  try {
+    const q = z
+      .object({
+        type: z.string().max(120).optional(),
+        captureDu: z.string().date().optional(),
+        captureAu: z.string().date().optional(),
+        deposeDu: z.string().date().optional(),
+        deposeAu: z.string().date().optional(),
+        statut: z.string().max(120).optional(),
+        ouvrage: z.string().max(64).optional(),
+      })
+      .parse(req.query);
+
+    const types: (typeof TYPES_PREUVES)[number][] = q.type
+      ? (q.type.split(",").map((t) => t.trim()).filter(Boolean) as (typeof TYPES_PREUVES)[number][])
+      : [...TYPES_PREUVES];
+    for (const t of types) {
+      if (!(TYPES_PREUVES as readonly string[]).includes(t)) {
+        return res.status(422).json({ message: `Type de preuve inconnu : ${t} (types servis : ${TYPES_PREUVES.join(", ")})` });
+      }
+    }
+    const statuts = q.statut ? q.statut.split(",").map((s) => s.trim()).filter(Boolean) : [];
+    for (const s of statuts) {
+      if (!(STATUTS_PREUVES as readonly string[]).includes(s)) {
+        return res.status(422).json({ message: `Statut inconnu : ${s} (les statuts gardent le vocabulaire de leur module source)` });
+      }
+    }
+    const enDate = (v: string | undefined, fin: boolean) =>
+      v === undefined ? undefined : new Date(`${v}T${fin ? "23:59:59.999" : "00:00:00.000"}Z`);
+
+    const user = req.user!;
+    const chantier = await prisma.chantier.findFirst({
+      where: { id: req.params.id, deletedAt: null, ...(await filtreRegion(user)) },
+      select: { id: true, tronconId: true },
+    });
+    if (!chantier) return res.status(404).json({ message: "Projet introuvable" });
+
+    const reponse = await lirePreuvesProjet(user, chantier, {
+      types,
+      captureDu: enDate(q.captureDu, false),
+      captureAu: enDate(q.captureAu, true),
+      deposeDu: enDate(q.deposeDu, false),
+      deposeAu: enDate(q.deposeAu, true),
+      statuts,
+      ouvrageId: q.ouvrage,
+    });
+    return res.json(reponse);
   } catch (err) {
     return next(err);
   }

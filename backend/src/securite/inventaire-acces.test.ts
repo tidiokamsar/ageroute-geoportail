@@ -289,6 +289,7 @@ const SANS_GARDE_TERRITORIALE: Exception[] = [
   // Routes du Lot 3 (livrees par Codex sur main, fusionnees au Lot 1) : le perimetre est applique DANS le handler.
   { motif: /^GET \/api\/v2\/roadprogress\/recherche$/, raison: "recherche paginee de projets et de pieces : chaque requete porte le filtreRegion du compte (projets, troncons des documents, chantiers lies) ; roadprogress.routes.test.ts" },
   { motif: /^POST \/api\/v2\/roadprogress\/projets\/:id\/export-pdf$/, raison: "le projet exporte est retrouve avec filtreRegion (404 uniforme) et le module chantiers verifie dans le handler ; le journal d'export enregistre le perimetre du compte ; roadprogress.routes.test.ts" },
+  { motif: /^GET \/api\/v2\/roadprogress\/projets\/:id\/medias$/, raison: "index des preuves (Lot 3 IQ, cahier §8) : le projet est retrouve avec filtreRegion (404 uniforme) ; chaque source porte son module recalculé dans le service (inspections : perimetreObservations/perimetreDefauts ; ordres-travaux : filtreRegion dans le where, OT sans region invisible d'un compte regional ; documents : region du troncon ; ouvrages : region de l'ouvrage) et les comptes derivent des lectures filtrees ; roadprogress-preuves.routes.test.ts" },
 ];
 
 describe("Consultation des releves en roulage (/api/v2/roulage)", () => {
