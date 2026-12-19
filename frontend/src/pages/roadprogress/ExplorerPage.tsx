@@ -11,13 +11,17 @@ import {
 } from "../../lib/roadprogressCarteApi";
 import { CarteExplorer, type VueCarteExplorer } from "./CarteExplorer";
 import { LegendeExplorer, ResumeEtatsActivites } from "./Etats";
-import { FicheOuvrage, FicheProjet, FicheSection } from "./Fiches";
+import { FicheActivite, FicheOuvrage, FicheProjet, FicheSection } from "./Fiches";
+import { OngletChronologie, OngletDocuments, useChronologiePartagee } from "./ChronologieOnglet";
 import { PanneauCouches, type EtatVoirieLocale } from "./PanneauCouches";
 import { PanneauFiltres } from "./PanneauFiltres";
 import { GalerieChronologie } from "./GalerieChronologie";
 import { PresentationProjet } from "./PresentationProjet";
 import { ExportProjet } from "./ExportProjet";
+import { QualiteProjet } from "./QualiteProjet";
 import { RechercheTransversale } from "./RechercheTransversale";
+import { TerrainProjet } from "./TerrainProjet";
+import { lireOnglet, type OngletProjet } from "../../lib/roadprogressCarte";
 
 import { useQuery } from "@tanstack/react-query";
 import { lireSections, MENTION_NON_VERIFIE } from "../../lib/reseauNational";
@@ -46,6 +50,10 @@ export function ExplorerPage() {
   const projetId = params.get("projet");
   const sectionId = params.get("section");
   const ouvrageId = params.get("ouvrage");
+  // Lot 2 dossiers 360 : l'onglet ouvert de la fiche projet et l'activite consultee vivent dans l'ADRESSE (§5.4 :
+  // ouvrir une fiche puis revenir conserve le projet, la section, les filtres et la periode).
+  const onglet = lireOnglet(params);
+  const activiteId = params.get("activite");
   const focusLat = Number(params.get("focusLat"));
   const focusLon = Number(params.get("focusLon"));
   const fondParam = params.get("fond");
@@ -64,6 +72,9 @@ export function ExplorerPage() {
   const carte = useCarteProjets(filtres);
   const projet = useCarteProjet(projetId, filtres);
   const ouvrages = useOuvragesProjet(projetId);
+  // Chronologie partagee par la galerie, l'onglet Chronologie, l'onglet Documents, l'onglet Terrain et le bloc
+  // Qualite : une seule cle de requete, une seule reponse (cache react-query).
+  const chrono = useChronologiePartagee(projetId);
 
   // Lot 1 : les couches vivent dans l'adresse comme les filtres. La voirie locale (source externe, 262 000 objets) est
   // DESACTIVEE par defaut : elle se charge par emprise, a partir du zoom 12 seulement.
@@ -78,11 +89,14 @@ export function ExplorerPage() {
     setParams(ecrireOpacites(ecrireCouches(params, couches), o));
   };
 
-  const choisirProjet = (id: string) => maj((p) => { p.set("projet", id); p.delete("section"); p.delete("ouvrage"); p.delete("focusLat"); p.delete("focusLon"); });
-  const choisirSection = (id: string) => maj((p) => { p.set("section", id); p.delete("ouvrage"); p.delete("focusLat"); p.delete("focusLon"); });
-  const choisirOuvrage = (id: string) => maj((p) => { p.set("ouvrage", id); p.delete("section"); });
-  const fermerProjet = () => maj((p) => { p.delete("projet"); p.delete("section"); p.delete("ouvrage"); p.delete("focusLat"); p.delete("focusLon"); });
-  const fermerDetail = () => maj((p) => { p.delete("section"); p.delete("ouvrage"); });
+  const choisirProjet = (id: string) => maj((p) => { p.set("projet", id); p.delete("section"); p.delete("ouvrage"); p.delete("activite"); p.delete("focusLat"); p.delete("focusLon"); });
+  const choisirSection = (id: string) => maj((p) => { p.set("section", id); p.delete("ouvrage"); p.delete("activite"); p.delete("focusLat"); p.delete("focusLon"); });
+  const choisirOuvrage = (id: string) => maj((p) => { p.set("ouvrage", id); p.delete("section"); p.delete("activite"); });
+  const choisirActivite = (id: string) => maj((p) => { p.set("activite", id); });
+  const fermerActivite = () => maj((p) => { p.delete("activite"); });
+  const majOnglet = (o: OngletProjet) => maj((p) => { if (o === "synthese") p.delete("onglet"); else p.set("onglet", o); });
+  const fermerProjet = () => maj((p) => { p.delete("projet"); p.delete("section"); p.delete("ouvrage"); p.delete("activite"); p.delete("focusLat"); p.delete("focusLon"); });
+  const fermerDetail = () => maj((p) => { p.delete("section"); p.delete("ouvrage"); p.delete("activite"); });
   const changerFiltres = (f: FiltresExplorer) => setParams(ecrireFiltres(params, f));
 
   const projets = carte.data?.projets ?? [];
@@ -327,18 +341,29 @@ export function ExplorerPage() {
               <button type="button" onClick={fermerProjet} className="mt-1 min-h-11 rounded border border-gray-300 px-3 text-gray-900">Retour à la carte nationale</button>
             </div>
           )}
-          {projetId && projet.data && sectionId && <FicheSection id={sectionId} onFermer={fermerDetail} />}
-          {projetId && projet.data && !sectionId && ouvrage && <FicheOuvrage ouvrage={ouvrage} onFermer={fermerDetail} />}
-          {projetId && projet.data && !sectionId && !ouvrage && (
+          {projetId && projet.data && activiteId && <FicheActivite id={activiteId} onFermer={fermerActivite} />}
+          {projetId && projet.data && !activiteId && sectionId && <FicheSection id={sectionId} onFermer={fermerDetail} onChoisirActivite={choisirActivite} />}
+          {projetId && projet.data && !activiteId && !sectionId && ouvrage && <FicheOuvrage ouvrage={ouvrage} onFermer={fermerDetail} />}
+          {projetId && projet.data && !activiteId && !sectionId && !ouvrage && (
             <FicheProjet
               donnees={projet.data}
               ouvrages={ouvrages.data?.ouvrages ?? []}
               methodeOuvrages={ouvrages.data?.methode ?? null}
               filtreActif={filtresActivitesActifs(filtres)}
               sectionChoisie={sectionId}
+              onglet={onglet}
+              onOnglet={majOnglet}
               onChoisirSection={choisirSection}
               onChoisirOuvrage={choisirOuvrage}
+              onChoisirActivite={choisirActivite}
               onFermer={fermerProjet}
+              contenus={{
+                medias: <GalerieChronologie key={`archives-${projetId}`} projetId={projetId} onLocaliser={localiserEvenement} />,
+                terrain: <TerrainProjet evenements={chrono.data?.evenements ?? []} />,
+                documents: <OngletDocuments documents={(chrono.data?.evenements ?? []).filter((e): e is Extract<import("../../lib/roadprogressApi").EvenementRp, { type: "DOCUMENT" }> => e.type === "DOCUMENT")} tronque={chrono.data?.tronqueDocuments} />,
+                chronologie: <OngletChronologie evenements={chrono.data?.evenements ?? []} note={chrono.data?.note} />,
+                qualite: <QualiteProjet donnees={projet.data} chrono={chrono.data} ouvrages={ouvrages.data?.ouvrages ?? []} />,
+              }}
             />
           )}
           {projetId && projet.data && (
@@ -346,9 +371,8 @@ export function ExplorerPage() {
               projet.data.sections.reduce((r, s) => { for (const k of Object.keys(r) as (keyof typeof r)[]) r[k] += s.etats[k]; return r; }, { A_VALIDER: 0, VALIDE: 0, A_CORRIGER: 0, REJETE: 0 }),
             )}`}</p>
           )}
-          {projetId && projet.data && !sectionId && !ouvrage && <GalerieChronologie key={`archives-${projetId}`} projetId={projetId} onLocaliser={localiserEvenement} />}
-          {projetId && projet.data && <PresentationProjet filtres={filtres} key={projetId} projet={projet.data} fond={fond} projets={carte.data?.projets ?? []} ouvrages={ouvrages.data?.ouvrages ?? []} vueCarte={vueCarte} dateReference={filtres.au ?? filtres.du} filtreActivitesActif={filtresActivitesActifs(filtres)} selection={selection && (selection.type === "section" || selection.type === "ouvrage") ? selection : null} />}
-          {projetId && projet.data && !sectionId && !ouvrage && <ExportProjet projet={projet.data} ouvrages={ouvrages.data?.ouvrages ?? []} />}
+          {projetId && projet.data && !activiteId && <PresentationProjet filtres={filtres} key={projetId} projet={projet.data} fond={fond} projets={carte.data?.projets ?? []} ouvrages={ouvrages.data?.ouvrages ?? []} vueCarte={vueCarte} dateReference={filtres.au ?? filtres.du} filtreActivitesActif={filtresActivitesActifs(filtres)} selection={selection && (selection.type === "section" || selection.type === "ouvrage") ? selection : null} />}
+          {projetId && projet.data && !activiteId && !sectionId && !ouvrage && <ExportProjet projet={projet.data} ouvrages={ouvrages.data?.ouvrages ?? []} />}
         </aside>
       </div>
     </div>

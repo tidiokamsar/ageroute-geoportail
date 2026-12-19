@@ -64,7 +64,8 @@ function ApercuAudio({ evenement }: { evenement: Extract<EvenementRp, { type: "A
   return erreur ? <p role="alert" className="text-xs text-red-700">Note audio inaccessible ou droit retiré.</p> : url ? <><audio controls preload="none" src={url} aria-describedby={`audio-description-${evenement.mediaId}`} className="w-full">Votre navigateur ne peut pas lire cette note audio.</audio><p id={`audio-description-${evenement.mediaId}`} className="text-xs text-gray-700">La source ne fournit pas de transcription de cette note audio.</p></> : <p className="text-xs text-gray-700">Chargement de la note audio protégée…</p>;
 }
 
-function PieceTroncon({ evenement }: { evenement: Extract<EvenementRp, { type: "DOCUMENT" }> }) {
+/** Piece d'un troncon lie : telechargee par la route du module Documents, qui refait ses gardes. Reutilisee par l'onglet Documents de la fiche projet (Lot 2 dossiers 360). */
+export function PieceTroncon({ evenement }: { evenement: Extract<EvenementRp, { type: "DOCUMENT" }> }) {
   const [message, setMessage] = useState("");
   const [chargement, setChargement] = useState(false);
   async function telecharger() {
