@@ -54,16 +54,17 @@ function donnees() {
       total: 2, nonLocalises: 1, tronque: false, limite: 300, note: "",
     },
     "/v2/roadprogress/carte/projets/c1": {
-      projet: { id: "c1", intitule: "Reconstruction de la RN1 Coyah - Kindia (section 2)", regionId: 3, tronconId: "t1", pkDebut: 10, pkFin: 25, avancementSaisi: 40, statut: "EN_COURS", statutLocalisation: "NONE", statutValidation: null, dateDebutPrevue: null, dateFinPrevue: null, dateDebutReelle: "2026-02-01T00:00:00Z", dateFinReelle: null, referenceReseauNational: "RN1#2", region: { id: 3, nom: "Kindia" } },
+      projet: { id: "c1", intitule: "Reconstruction de la RN1 Coyah - Kindia (section 2)", regionId: 3, tronconId: "t1", pkDebut: 10, pkFin: 25, avancementSaisi: 40, statut: "EN_COURS", statutLocalisation: "NONE", statutValidation: null, dateDebutPrevue: null, dateFinPrevue: null, dateDebutReelle: "2026-02-01T00:00:00Z", dateFinReelle: null, referenceReseauNational: "RN1#2", region: { id: 3, nom: "Kindia" }, updatedAt: "2026-12-10T00:00:00Z" },
       provenance: { systeme: "Inventaire du réseau routier national (module Chantiers)", inventaire: { reference: "RN1#2", sectionId: "x", situation: "RECONSTRUCTION_EN_COURS", situationMotif: null, mention: "Travaux en cours", dateReference: "2026-12-01T00:00:00Z", source: "RESEAU ROUTIER NATIONAL.xls" } },
       emprise: null,
       sections: [
         section("s1", { activites: [activite("a1", "s1", "VALIDE", "2026-03-05T00:00:00Z"), activite("a2", "s1", "A_VALIDER", null)], etats: etats(1, 1), activitesDocumentees: 2 }),
         section("s2", { troncon: { id: "t2", code: "RN1-03", nom: "Sans tracé" }, methode: "TRONCON_ENTIER", methodeLibelle: "Tronçon entier", debutM: null, finM: null, geometrie: null, repere: null, longueurM: null, sansGeometrie: "Localisation non disponible : le tronçon n'a pas de tracé." }),
       ],
+      sectionsRetirees: [section("s9", { troncon: { id: "t9", code: "RN1-09", nom: "Section fusionnée" }, geometrie: null, repere: null, longueurM: null, retireLe: "2026-11-30T00:00:00Z", motifRetrait: "Section fusionnée avec la section suivante" })],
       activitesHorsSection: [activite("a3", null, "A_CORRIGER", "2026-04-01T00:00:00Z")],
-      comptes: { sections: 2, sectionsSansGeometrie: 1, activitesDocumentees: 3, activitesRetenues: 3, activitesNonDateesEcartees: 0 },
-      tronque: { sections: false, activites: false },
+      comptes: { sections: 2, sectionsRetirees: 1, sectionsSansGeometrie: 1, activitesDocumentees: 3, activitesRetenues: 3, activitesNonDateesEcartees: 0 },
+      tronque: { sections: false, sectionsRetirees: false, activites: false },
     },
     "/v2/roadprogress/carte/projets/c1/ouvrages": {
       methode: "Ouvrages du référentiel rattachés au tronçon principal du chantier ou au tronçon d'une de ses sections en vigueur. Ce rattachement ne dit pas que l'ouvrage est dans l'emprise des travaux.",
@@ -72,7 +73,8 @@ function donnees() {
     },
     "/v2/roadprogress/sections/s1": {
       section: section("s1"), chantier: { id: "c1", intitule: "Reconstruction de la RN1 Coyah - Kindia (section 2)", statut: "EN_COURS", region: "Kindia", referenceReseauNational: "RN1#2" },
-      portion: null, activites: [activite("a1", "s1", "VALIDE", "2026-03-05T00:00:00Z"), activite("a2", "s1", "A_VALIDER", null)], etats: etats(1, 1), inventaire: null,
+      portion: { id: "p1", debutM: 200, finM: 800, revetement: "Bitume", etat: "MOYEN", praticabilite: null, observeeLe: "2026-10-01T00:00:00Z", statutValidation: "VALIDE", remplaceeLe: null, source: "Terrain" },
+      activites: [activite("a1", "s1", "VALIDE", "2026-03-05T00:00:00Z"), activite("a2", "s1", "A_VALIDER", null)], etats: etats(1, 1), inventaire: null,
     },
     "/v2/roadprogress/carte/referentiel": {
       provenance: "Référentiel routier (module Tronçons) : lecture du patrimoine ouverte aux comptes connectés, périmètre régional appliqué.",
@@ -87,6 +89,29 @@ function donnees() {
       dateReference: null,
       ouvrages: [{ id: "or1", nom: "Pont référentiel", type: "PONT", etat: "BON", pk: 3, code: null, tronconId: "t1", tronconCode: "RN1-01", lat: 9.6, lon: -13.6, ligne: null, repris: false, derniereInspectionDate: null, localise: true }],
       total: 1, sansLocalisation: 0, tronque: false, limite: 500,
+    },
+    // Dossiers 360 : lectures du module source pour la fiche ouvrage, fiche activite et detail d'observation.
+    "/inspections": { data: [{ id: "i1", dateInspection: "2026-11-05T00:00:00Z", type: "GENERALE", etatObserve: "MOYEN", defautsConstates: "Fissure transversale sur le tablier", recommandations: "Surveiller l'évolution et colmater", constatDefauts: "DEFAUTS_RELEVES", methodeObservation: "VISUELLE_A_PIED", statutValidation: "VALIDE", lat: 9.64, lon: -13.59, precisionM: 5, photos: ["a.jpg"], inspecteur: { nomComplet: "Inspecteur synthétique" }, missionId: null }], total: 1 },
+    "/v2/roadprogress/ouvrages/o1/ordres-travaux": {
+      ouvrage: { id: "o1", nom: "Pont de Kolente" },
+      ordres: [{ id: "ot1", numero: "OT-2026-001", titre: "Réfection du tablier", typeIntervention: "REHABILITATION", statut: "EN_COURS", priorite: "HAUTE", dateEcheance: "2026-06-01T00:00:00Z", dateDebutReel: "2026-03-01T00:00:00Z", dateFinReelle: null, createdAt: "2026-02-20T00:00:00Z" }],
+      tronque: false,
+    },
+    "/v2/roadprogress/activites/a3": {
+      activite: { id: "a3", sectionId: null, code: "TERRASSEMENT", libelle: "Terrassement", ordre: 3, debutLe: "2026-04-01T00:00:00Z", finLe: null, source: "Rapport de mission", notes: null, statutValidation: "A_CORRIGER", auteur: "Agent synthétique", documenteeLe: "2026-12-01T00:00:00Z", version: 2 },
+      chantier: { id: "c1", intitule: "Reconstruction de la RN1 Coyah - Kindia (section 2)", statut: "EN_COURS", regionId: 3 },
+      section: null,
+      validations: [
+        { id: "v1", statutAvant: "VALIDE", statutApres: "A_CORRIGER", decideA: "2026-04-02T00:00:00Z", decidePar: "Validateur synthétique", commentaire: "Préciser les bornes", source: "roadprogress:gouvernance" },
+      ],
+      pieces: { disponible: false, raison: "Aucune pièce rattachée : le schéma ne porte pas de lien média-activité (rattachement prévu par un lot ultérieur)." },
+    },
+    "/v2/observations/obs-1": {
+      id: "obs-1", type: "DEGRADATION", statut: "VALIDEE", gravite: "MOYENNE", description: "Nid-de-poule au PK 12", observeA: "2026-04-03T00:00:00Z",
+      valideeA: "2026-04-04T00:00:00Z", motifRejet: null, lat: 9.64, lon: -13.59, precisionM: 8, pk: 12.4, rattachementOrigine: "CHOISI_PAR_L_AGENT",
+      mission: { id: "m1", code: "M-2026-04", intitule: "Tournée Kindia" }, agent: { nomComplet: "Agent synthétique" },
+      medias: [{ id: "md1", type: "PHOTO" }],
+      validations: [{ id: "vo1", statutAvant: "PROPOSEE", statutApres: "VALIDEE", decideA: "2026-04-04T00:00:00Z", commentaire: null, decidePar: { nomComplet: "Validateur synthétique" } }],
     },
   };
 }
@@ -145,7 +170,7 @@ describe("vue nationale", () => {
 });
 
 describe("vue d'un projet", () => {
-  it("sections dessinees si localisees, repere par etats sans couleur seule, fiche avec provenance et avancement qualifie", async () => {
+  it("la synthese s'affiche par defaut : provenance, avancement qualifie, dernier constat et fraicheur ; la carte dessine les sections", async () => {
     rendre("/chantiers/evolution?projet=c1");
     expect(await screen.findByRole("heading", { name: /Reconstruction de la RN1/ })).toBeInTheDocument();
     // s2 n'a pas de geometrie : une seule ligne de section, un seul repere de section.
@@ -155,45 +180,82 @@ describe("vue d'un projet", () => {
     expect(within(reperes[0]).getByRole("img")).toHaveAccessibleName("Section : 1 déclarée, à valider, 1 validée");
     expect(screen.getByText(/saisi à la main dans le module Chantiers/)).toBeInTheDocument();
     expect(screen.getByText(/RN1#2 : Reconstruction en cours/)).toBeInTheDocument();
-    expect(screen.getByText(/Localisation non disponible : le tronçon n'a pas de tracé/)).toBeInTheDocument();
-    expect(within(screen.getByRole("complementary", { name: "Fiche" })).getByText(/Renvoyée en correction/)).toBeInTheDocument();
-    expect(screen.getByText(/ne dit pas que l'ouvrage est dans l'emprise/)).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /Médias et chronologie documentée/ })).toBeInTheDocument();
+    expect(screen.getByText(/date métier la plus récente des activités documentées/)).toBeInTheDocument();
+    expect(screen.getByText(/mise à jour du module, date système/)).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Synthèse" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("heading", { name: /Présenter ce projet/ })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /Exporter le rapport du projet/ })).toBeInTheDocument();
     // La fiche ne montre aucun champ financier (l'en-tete de page, lui, dit qu'aucun montant n'est montre).
     expect(screen.getByRole("complementary", { name: "Fiche" }).textContent).not.toMatch(/entreprise|bailleur|montant|GNF|contrat/i);
   });
 
-  it("une section choisie ouvre sa fiche de consultation et l'adresse le garde", async () => {
+  it("l'onglet Carte et sections liste les sections en vigueur et les retirees avec leur motif, dans l'adresse", async () => {
     rendre("/chantiers/evolution?projet=c1");
+    await screen.findByRole("heading", { name: /Reconstruction de la RN1/ });
+    await userEvent.click(screen.getByRole("tab", { name: "Carte et sections" }));
+    await waitFor(() => expect(adresse).toContain("onglet=sections"));
+    expect(await screen.findByRole("button", { name: /RN1-02 · de 200 m à 800 m/ })).toBeInTheDocument();
+    expect(screen.getByText(/Localisation non disponible : le tronçon n'a pas de tracé/)).toBeInTheDocument();
+    expect(screen.getByText(/Sections retirées \(1\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Retirée le 30\/11\/2026 : Section fusionnée avec la section suivante/)).toBeInTheDocument();
+    // Synthese : l'onglet par defaut ne s'ecrit pas dans l'adresse.
+    await userEvent.click(screen.getByRole("tab", { name: "Synthèse" }));
+    await waitFor(() => expect(adresse).not.toContain("onglet="));
+  });
+
+  it("une section choisie ouvre sa fiche de consultation et l'adresse le garde", async () => {
+    rendre("/chantiers/evolution?projet=c1&onglet=sections");
     await userEvent.click(await screen.findByRole("button", { name: /RN1-02 · de 200 m à 800 m/ }));
     expect(await screen.findByRole("heading", { name: /Section RN1-02/ })).toBeInTheDocument();
     expect(adresse).toContain("section=s1");
     expect(screen.getByText("Dates non renseignées")).toBeInTheDocument();
+    expect(screen.getByText(/Historique de la section/)).toBeInTheDocument();
+    expect(screen.getByText(/l'ÉTAT DE LA ROUTE/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /fiche du tronçon/ })).toHaveAttribute("href", "/geoportail?select=troncon&id=t1");
   });
 
-  it("un ouvrage renvoie a la fiche source du geoportail, sans la refaire", async () => {
-    rendre("/chantiers/evolution?projet=c1");
+  it("un ouvrage renvoie a la fiche source du geoportail, sans la refaire, et porte inspections et interventions de ses modules sources", async () => {
+    rendre("/chantiers/evolution?projet=c1&onglet=ouvrages");
     await screen.findByRole("heading", { name: /Reconstruction de la RN1/ });
+    expect(screen.getByText(/ne dit pas que l'ouvrage est dans l'emprise/)).toBeInTheDocument();
+    expect(screen.getByText(/jamais présentée comme une association confirmée/)).toBeInTheDocument();
     await userEvent.click(await within(screen.getByRole("complementary", { name: "Fiche" })).findByRole("button", { name: /Pont : Pont de Kolente/ }));
     expect(await screen.findByRole("link", { name: /fiche de l'ouvrage/ })).toHaveAttribute("href", "/geoportail?select=ouvrage&id=o1");
     expect(screen.getByText(/aucune phase d'ouvrage n'est configurée/)).toBeInTheDocument();
+    // Inspections du module source : date, inspecteur, etat observe, defauts, recommandations.
+    expect(screen.getByText(/Historique des inspections \(1\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Inspecteur synthétique/)).toBeInTheDocument();
+    expect(screen.getByText(/Fissure transversale sur le tablier/)).toBeInTheDocument();
+    expect(screen.getByText(/Surveiller l'évolution et colmater/)).toBeInTheDocument();
+    expect(screen.getByText(/précision déclarée 5 m/)).toBeInTheDocument();
+    // Interventions associees par la cle metier ouvrageId.
+    expect(screen.getByText(/Interventions associées \(1\)/)).toBeInTheDocument();
+    expect(screen.getByText(/OT-2026-001/)).toBeInTheDocument();
+    expect(screen.getByText(/par sa clé métier/)).toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: "Fiche" }).textContent).not.toMatch(/entreprise|bailleur|montant|GNF/i);
   });
 
-  it("recherche PK sur les PK declares seulement", async () => {
-    rendre("/chantiers/evolution?projet=c1");
+  it("sans le module Inspections, l'historique des inspections est refuse et dit le module manquant", async () => {
+    h.statut["/inspections"] = 403;
+    rendre("/chantiers/evolution?projet=c1&onglet=ouvrages");
+    await userEvent.click(await within(screen.getByRole("complementary", { name: "Fiche" })).findByRole("button", { name: /Pont : Pont de Kolente/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/module Inspections, absent de vos modules/);
+  });
+
+  it("recherche PK sur les PK declares seulement (onglet Ouvrages)", async () => {
+    rendre("/chantiers/evolution?projet=c1&onglet=ouvrages");
     await userEvent.type(await screen.findByLabelText("PK en kilomètres"), "12");
     await userEvent.click(screen.getByRole("button", { name: "Chercher" }));
     expect(await screen.findByText(/est dans l'intervalle déclaré du chantier/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Pont de Kolente \(PK 12,4\)/ })).toBeInTheDocument();
   });
 
-  it("filtre la chronologie sur une période et transmet les bornes au serveur", async () => {
+  it("filtre la chronologie sur une période et transmet les bornes au serveur (onglet Médias)", async () => {
     const url = "/v2/roadprogress/projets/c1/chronologie";
     h.reponses[url] = { bornes: { debut: "2026-04-01T00:00:00.000Z", fin: "2026-04-01T23:59:59.999Z" }, evenements: [{ type: "ACTIVITE", date: "2026-04-01T12:00:00.000Z", id: "a1", activite: "Terrassement", code: "TERRASSEMENT", sectionId: "s1" }], sansDate: { activites: 0, photos: 0, missions: 0 }, note: "Événements documentés." };
     rendre("/chantiers/evolution?projet=c1");
+    await screen.findByRole("heading", { name: /Reconstruction de la RN1/ });
+    await userEvent.click(screen.getByRole("tab", { name: "Médias" }));
     await screen.findByRole("heading", { name: /Médias et chronologie documentée/ });
     fireEvent.change(await screen.findByLabelText("Chronologie — du"), { target: { value: "2026-04-01" } });
     fireEvent.change(await screen.findByLabelText("Chronologie — au"), { target: { value: "2026-04-01" } });
@@ -207,6 +269,99 @@ describe("vue d'un projet", () => {
     h.statut["/v2/roadprogress/carte/projets/c1"] = 404;
     rendre("/chantiers/evolution?projet=c1");
     expect(await screen.findByRole("alert")).toHaveTextContent(/pas dans votre périmètre/);
+  });
+});
+
+// ============================ Lot 2 IQ : dossiers 360 (onglets, qualite, activite, terrain) ============================
+
+describe("dossiers 360 (Lot 2 IQ)", () => {
+  it("la fiche d'une activite se lit en lecture seule avec son historique de validation, l'adresse conserve l'onglet", async () => {
+    rendre("/chantiers/evolution?projet=c1&onglet=activites");
+    await userEvent.click(await screen.findByRole("button", { name: /Terrassement, début le 01\/04\/2026.*ouvrir la fiche de l'activité/ }));
+    expect(await screen.findByRole("heading", { name: /Activité : Terrassement/ })).toBeInTheDocument();
+    expect(adresse).toContain("activite=a3");
+    expect(adresse).toContain("onglet=activites");
+    expect(screen.getByText(/Validée → Renvoyée en correction par Validateur synthétique/)).toBeInTheDocument();
+    expect(screen.getByText(/« Préciser les bornes »/)).toBeInTheDocument();
+    expect(screen.getByText(/version 2/)).toBeInTheDocument();
+    expect(screen.getByText(/Aucune pièce rattachée/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Ouvrir le module Chantiers \(saisie et validation\)/ })).toHaveAttribute("href", "/chantiers");
+    // Retour : l'activite disparait de l'adresse, l'onglet reste.
+    await userEvent.click(screen.getByRole("button", { name: "Retour à la fiche" }));
+    await waitFor(() => expect(adresse).not.toContain("activite="));
+    expect(adresse).toContain("onglet=activites");
+    expect(screen.getByRole("tab", { name: "Activités" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("le bloc Qualite enonce completude, fraicheur, conflits, localisation incertaine et donnees sans date, sans score", async () => {
+    rendre("/chantiers/evolution?projet=c1&onglet=qualite");
+    await screen.findByText(/Fraîcheur : dernière date connue par type de donnée/);
+    expect(screen.getByText(/Constats calculés à l'affichage/)).toBeInTheDocument();
+    expect(screen.getByText(/Aucun score ni pourcentage/)).toBeInTheDocument();
+    expect(screen.getByText(/1 section\(s\) sur 2 sans localisation/)).toBeInTheDocument();
+    expect(screen.getByText(/10\/12\/2026 \(mise à jour du module Chantiers, date système\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Localisation incertaine/)).toBeInTheDocument();
+    expect(screen.getByText(/pas de géométrie propre : le projet se dessine par ses sections en vigueur/)).toBeInTheDocument();
+    expect(screen.getByText(/1 section\(s\) retirée\(s\) du chantier/)).toBeInTheDocument();
+    expect(screen.getByText(/2 activité\(s\) sans date|1 activité\(s\) sans aucune date/)).toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: "Fiche" }).textContent).not.toMatch(/avancement global|score de/i);
+  });
+
+  it("l'onglet Inspections et observations liste observations et missions avec mission, auteur et detail du module source", async () => {
+    const url = "/v2/roadprogress/projets/c1/chronologie";
+    h.reponses[url] = {
+      bornes: { debut: null, fin: null },
+      evenements: [
+        { type: "OBSERVATION", date: "2026-04-03T00:00:00.000Z", id: "obs-1", statut: "VALIDEE", nature: "DEGRADATION", missionId: "m1", missionCode: "M-2026-04", missionIntitule: "Tournée Kindia", agent: "Agent synthétique" },
+        { type: "MISSION", date: "2026-04-01T00:00:00.000Z", id: "m1", code: "M-2026-04", intitule: "Tournée Kindia" },
+      ],
+      sansDate: { activites: 0, photos: 0, missions: 0 },
+      note: "Événements documentés.",
+    };
+    rendre("/chantiers/evolution?projet=c1&onglet=terrain");
+    await screen.findByText(/Observations \(1\)/);
+    expect(screen.getByText(/par Agent synthétique/)).toBeInTheDocument();
+    expect(screen.getByText(/M-2026-04 \(Tournée Kindia\)/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Afficher le détail" }));
+    expect(await screen.findByText(/Nid-de-poule au PK 12/)).toBeInTheDocument();
+    expect(screen.getByText(/précision déclarée 8 m/)).toBeInTheDocument();
+    expect(screen.getByText(/CHOISI PAR L AGENT|tronçon choisi par l'agent/i)).toBeInTheDocument();
+    expect(screen.getByText(/M-2026-04 · Tournée Kindia/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Ouvrir dans le module Inspections \(terrain\)/ })).toHaveAttribute("href", "/inspections/terrain/observations");
+    expect(screen.getByText(/les défauts du module Défauts ne sont rattachés ni au chantier ni à une section/)).toBeInTheDocument();
+  });
+
+  it("les onglets se pilotent au clavier (fleches) et l'onglet Mesures reste non disponible avec sa raison", async () => {
+    rendre("/chantiers/evolution?projet=c1");
+    await screen.findByRole("tab", { name: "Synthèse" });
+    const mesures = screen.getByRole("tab", { name: "Mesures" });
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Synthèse" }), { key: "End" });
+    expect(screen.getByRole("tab", { name: "Qualité des données" })).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Qualité des données" }), { key: "Home" });
+    expect(screen.getByRole("tab", { name: "Synthèse" })).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Synthèse" }), { key: "ArrowRight" });
+    expect(screen.getByRole("tab", { name: "Carte et sections" })).toHaveAttribute("aria-selected", "true");
+    await userEvent.click(mesures);
+    expect(screen.getByText(/Mesures non disponible/)).toBeInTheDocument();
+    expect(screen.getByText(/prévu au Lot 5 du cahier des charges/)).toBeInTheDocument();
+  });
+
+  it("l'onglet Chronologie liste les evenements dates et groupe a part ceux sans date", async () => {
+    const url = "/v2/roadprogress/projets/c1/chronologie";
+    h.reponses[url] = {
+      bornes: { debut: null, fin: null },
+      evenements: [
+        { type: "ACTIVITE", date: "2026-03-05T00:00:00.000Z", id: "a1", activite: "Terrassement", code: "TERRASSEMENT", sectionId: "s1" },
+        { type: "PHOTO", date: null, mediaId: "md1", fichier: "p.jpg", observationId: "obs-1" },
+      ],
+      sansDate: { activites: 0, photos: 1, missions: 0 },
+      note: "Les événements portent leur date métier.",
+    };
+    rendre("/chantiers/evolution?projet=c1&onglet=chronologie");
+    expect(await screen.findByText(/Les événements portent leur date métier\./)).toBeInTheDocument();
+    expect(screen.getByText(/1 événement\(s\) daté\(s\), 1 sans date groupé\(s\) à part/)).toBeInTheDocument();
+    expect(screen.getByText(/Événements sans date \(1\)/)).toBeInTheDocument();
+    expect(screen.getByText(/aucune date ne leur est attribuée/)).toBeInTheDocument();
   });
 });
 
