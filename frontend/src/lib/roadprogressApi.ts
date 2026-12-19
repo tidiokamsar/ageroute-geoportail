@@ -78,7 +78,7 @@ export interface FicheProjetRp {
 
 export type EvenementRp =
   | { type: "ACTIVITE"; date: string | null; id: string; activite: string; code: string; sectionId: string | null; statutValidation?: StatutValidationRp; debutLe?: string | null; finLe?: string | null }
-  | { type: "OBSERVATION"; date: string; id: string; statut: string; nature: string }
+  | { type: "OBSERVATION"; date: string; id: string; statut: string; nature: string; missionId?: string | null; missionCode?: string | null; missionIntitule?: string | null; agent?: string | null }
   | { type: "PHOTO"; date: string | null; deposeLe?: string; mimeType?: string; mediaId: string; fichier: string; observationId: string; lat?: number | null; lon?: number | null; precisionM?: number | null; cap?: number | null }
   | { type: "AUDIO"; date: string | null; deposeLe: string; mimeType: string; mediaId: string; fichier: string; observationId: string; lat?: number | null; lon?: number | null; precisionM?: number | null }
   | { type: "PHOTO_OT"; date: string; mediaId: string; fichier: string; prise: string; otId: string; lat?: number | null; lon?: number | null }

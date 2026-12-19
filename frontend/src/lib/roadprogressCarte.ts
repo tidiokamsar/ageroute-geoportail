@@ -143,13 +143,17 @@ export interface ReponseCarteProjet {
     avancementSaisi: number; statut: string; statutLocalisation: string; statutValidation: string | null;
     dateDebutPrevue: string | null; dateFinPrevue: string | null; dateDebutReelle: string | null; dateFinReelle: string | null;
     referenceReseauNational: string | null; region: { id: number; nom: string } | null;
+    /** Derniere mise a jour du projet dans son module source (fraicheur, §6.1) : date systeme, distincte des dates metier. */
+    updatedAt: string | null;
   };
   provenance: { systeme: string; inventaire: Inventaire | null };
   emprise: Geometrie;
   sections: SectionCarte[];
+  /** Sections RETIREES du chantier (§6.1) : liste avec motif, jamais dessinees. */
+  sectionsRetirees: Section[];
   activitesHorsSection: Activite[];
-  comptes: { sections: number; sectionsSansGeometrie: number; activitesDocumentees: number; activitesRetenues: number; activitesNonDateesEcartees: number };
-  tronque: { sections: boolean; activites: boolean };
+  comptes: { sections: number; sectionsRetirees: number; sectionsSansGeometrie: number; activitesDocumentees: number; activitesRetenues: number; activitesNonDateesEcartees: number };
+  tronque: { sections: boolean; sectionsRetirees: boolean; activites: boolean };
 }
 
 export interface OuvrageProjet {
@@ -169,6 +173,111 @@ export interface ReponseFicheSection {
 }
 
 export interface EntreeCatalogue { code: string; libelle: string; description: string | null; ordre: number; actif: boolean }
+
+// ------------------------------------------------------------------ dossiers 360 (Lot 2 IQ : §6 du cahier)
+
+/** Onglets de la fiche projet (§6.1) ; `mesures` reste « non disponible » (le modele arrive au Lot 5). */
+export const ONGLETS_PROJET = [
+  "synthese", "sections", "activites", "ouvrages", "mesures", "medias", "terrain", "documents", "chronologie", "qualite",
+] as const;
+export type OngletProjet = (typeof ONGLETS_PROJET)[number];
+
+export const LIBELLES_ONGLET: Record<OngletProjet, string> = {
+  synthese: "Synthèse",
+  sections: "Carte et sections",
+  activites: "Activités",
+  ouvrages: "Ouvrages",
+  mesures: "Mesures",
+  medias: "Médias",
+  terrain: "Inspections et observations",
+  documents: "Documents",
+  chronologie: "Chronologie",
+  qualite: "Qualité des données",
+};
+
+/** Lit `onglet=` de l'adresse. Absent ou inconnu : Synthèse. */
+export function lireOnglet(p: URLSearchParams): OngletProjet {
+  const v = p.get("onglet");
+  return v && (ONGLETS_PROJET as readonly string[]).includes(v) ? (v as OngletProjet) : "synthese";
+}
+
+export interface ValidationActivite {
+  id: string;
+  statutAvant: string | null;
+  statutApres: string;
+  decideA: string;
+  decidePar: string | null;
+  commentaire: string | null;
+  source: string | null;
+}
+
+/** Fiche d'une activité (§6.4) : vue détaillée en lecture seule, avec l'historique de sa validation. */
+export interface ReponseActivite {
+  activite: Activite & { version: number };
+  chantier: { id: string; intitule: string; statut: string; regionId: number };
+  section: { id: string; debutM: number | null; finM: number | null; retireLe: string | null; troncon: { id: string; code: string; nom: string } } | null;
+  validations: ValidationActivite[];
+  pieces: { disponible: false; raison: string };
+}
+
+export interface OrdreOuvrage {
+  id: string;
+  numero: string;
+  titre: string;
+  typeIntervention: string;
+  statut: string;
+  priorite: string;
+  dateEcheance: string | null;
+  dateDebutReel: string | null;
+  dateFinReelle: string | null;
+  createdAt: string;
+}
+
+export interface ReponseOuvrageOrdres {
+  ouvrage: { id: string; nom: string };
+  ordres: OrdreOuvrage[];
+  tronque: boolean;
+}
+
+/** Inspection d'un ouvrage servie par le module source (`GET /api/inspections?ouvrageId=`) : on ne type que ce que la fiche lit. */
+export interface InspectionOuvrage {
+  id: string;
+  dateInspection: string;
+  type: string | null;
+  etatObserve: string;
+  defautsConstates: string | null;
+  recommandations: string | null;
+  constatDefauts: string | null;
+  methodeObservation: string | null;
+  statutValidation: string | null;
+  lat: number | null;
+  lon: number | null;
+  precisionM: number | null;
+  photos: string[];
+  inspecteur?: { nomComplet: string } | null;
+  missionId?: string | null;
+}
+
+/** Détail d'une observation servie par le module source (`GET /api/v2/observations/:id`) : on ne type que ce que la fiche lit. */
+export interface ObservationDetail {
+  id: string;
+  type: string;
+  statut: string;
+  gravite: string | null;
+  description: string | null;
+  observeA: string;
+  valideeA: string | null;
+  motifRejet: string | null;
+  lat: number | null;
+  lon: number | null;
+  precisionM: number | null;
+  pk: number | null;
+  rattachementOrigine: string | null;
+  mission?: { id: string; code: string; intitule: string } | null;
+  agent?: { nomComplet: string } | null;
+  medias?: { id: string; type: string }[];
+  validations?: { id: string; statutAvant: string | null; statutApres: string; decideA: string; commentaire: string | null; decidePar?: { nomComplet: string } | null }[];
+}
 
 // ------------------------------------------------------------------ couches de reference (Lot 1 : unification)
 
