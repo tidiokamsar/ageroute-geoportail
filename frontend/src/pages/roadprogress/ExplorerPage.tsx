@@ -16,6 +16,7 @@ import { OngletChronologie, OngletDocuments, useChronologiePartagee } from "./Ch
 import { PanneauCouches, type EtatVoirieLocale } from "./PanneauCouches";
 import { PanneauFiltres } from "./PanneauFiltres";
 import { GalerieChronologie } from "./GalerieChronologie";
+import { PreuvesProjet } from "./PreuvesProjet";
 import { PresentationProjet } from "./PresentationProjet";
 import { ExportProjet } from "./ExportProjet";
 import { QualiteProjet } from "./QualiteProjet";
@@ -358,7 +359,13 @@ export function ExplorerPage() {
               onChoisirActivite={choisirActivite}
               onFermer={fermerProjet}
               contenus={{
-                medias: <GalerieChronologie key={`archives-${projetId}`} projetId={projetId} onLocaliser={localiserEvenement} />,
+                // Lot 3 IQ : l'index des preuves (métadonnées, filtres, rattachements confirmés,
+                // règle de prudence) au-dessus des archives et de la chronologie existantes,
+                // qui restent telles quelles (comparaison, film, notes audio, documents).
+                medias: <>
+                  <PreuvesProjet projetId={projetId} ouvrages={(ouvrages.data?.ouvrages ?? []).map((o) => ({ id: o.id, nom: o.nom }))} />
+                  <GalerieChronologie key={`archives-${projetId}`} projetId={projetId} onLocaliser={localiserEvenement} />
+                </>,
                 terrain: <TerrainProjet evenements={chrono.data?.evenements ?? []} />,
                 documents: <OngletDocuments documents={(chrono.data?.evenements ?? []).filter((e): e is Extract<import("../../lib/roadprogressApi").EvenementRp, { type: "DOCUMENT" }> => e.type === "DOCUMENT")} tronque={chrono.data?.tronqueDocuments} />,
                 chronologie: <OngletChronologie evenements={chrono.data?.evenements ?? []} note={chrono.data?.note} />,

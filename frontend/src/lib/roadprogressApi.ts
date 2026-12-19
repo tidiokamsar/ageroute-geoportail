@@ -94,6 +94,64 @@ export interface ChronologieRp {
   note: string;
 }
 
+// ------------------------------------------------------------------ preuves (Lot 3 IQ : §8 du cahier)
+
+/** Un média de l'index des preuves : MÉTADONNES seulement, le fichier passe par /api/photos/:fichier. */
+export interface PreuveRp {
+  id: string;
+  source: "OBSERVATION" | "DEFAUT" | "ORDRE_TRAVAUX" | "DOCUMENT" | "OUVRAGE";
+  type: "PHOTO" | "AUDIO" | "PHOTO_OT" | "DEFAUT" | "PIECE" | "OUVRAGE";
+  fichier: string;
+  moduleSource: "inspections" | "ordres-travaux" | "documents" | "ouvrages";
+  vignette: string | null;
+  identite: { mimeType: string | null; tailleOctets: number | null; sha256: string | null; format: string | null };
+  temps: { captureLe: string | null; deposeLe: string | null; valideLe: string | null };
+  position: { lat: number | null; lon: number | null; precisionM: number | null; cap: number | null; source: string | null };
+  auteur: string | null;
+  rattachement: {
+    typeLien: "CONFIRME";
+    detail: string;
+    observationId?: string;
+    defautId?: string;
+    otId?: string;
+    documentId?: string;
+    ouvrageId?: string | null;
+    tronconId?: string;
+  };
+  etatConstat: { statut: string; date: string | null; decidePar: string | null } | null;
+}
+
+export interface ReponsePreuvesRp {
+  medias: PreuveRp[];
+  comptes: { observations: number; defauts: number; ordresTravaux: number; documents: number; ouvrages: number; total: number };
+  tronque: { observations: boolean; defauts: boolean; ordresTravaux: boolean; documents: boolean; ouvrages: boolean };
+  modules: { inspections: boolean; "ordres-travaux": boolean; documents: boolean; ouvrages: boolean };
+  capacites: {
+    vignettes: { disponible: boolean; raison: string };
+    video: { disponible: boolean; raison: string };
+    liensProposes: { disponible: boolean; raison: string };
+  };
+  note: string;
+}
+
+export interface FiltresPreuves {
+  type?: string;
+  captureDu?: string;
+  captureAu?: string;
+  deposeDu?: string;
+  deposeAu?: string;
+  statut?: string;
+  ouvrage?: string;
+}
+
+export async function lirePreuvesProjet(id: string, filtres: FiltresPreuves = {}): Promise<ReponsePreuvesRp> {
+  try {
+    return (await api.get<ReponsePreuvesRp>(`/v2/roadprogress/projets/${id}/medias`, { params: filtres })).data;
+  } catch (e) {
+    return extraireErreur(e);
+  }
+}
+
 export interface SceneRp {
   id: string;
   ordre: number;
